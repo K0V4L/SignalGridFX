@@ -1,5 +1,5 @@
 // Uruchomienie backtestu z aplikacji: 2 lata świec z cTrader Open API (albo dane symulowane), wszystkie strategie
-// (Signal Grid na M15/H1/H4, scalping na M5, wybicie londyńskie na M15), te same reguły co na żywo (shared/backtest.js),
+// (Swing H4 na M15/H1/H4, scalping na M5, wybicie londyńskie na M15), te same reguły co na żywo (shared/backtest.js),
 // zapis wyniki.csv, transakcje.csv i README.md.
 'use strict';
 const fs = require('fs'), path = require('path');

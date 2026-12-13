@@ -6,7 +6,7 @@
    Bez aplikacji albo bez logowania działa symulacja (świeca trwa wtedy 3 s zamiast 15 min).
    Sygnał jest sprawdzany tylko na zamkniętej świecy, tym samym kodem co backtest (shared/fx.js).
    Ocena na bieżąco (orb, werdykty) liczona jest dodatkowo co sekundę z formującej się świecy, ale sama nie daje sygnału.
-   Strategie (shared/strategies.js): wszystkie liczone są na każdej zamkniętej świecy swojego interwału (Signal Grid i wybicie
+   Strategie (shared/strategies.js): wszystkie liczone są na każdej zamkniętej świecy swojego interwału (Swing H4 i wybicie
    londyńskie na M15, scalping na M5). Sygnały wybranej strategii idą jako 'signal' (lista, wykres, powiadomienia, handel),
    sygnały pozostałych jako 'signal-bg' — tylko do dziennika, żeby każda strategia zbierała własne próbne transakcje.
 */

@@ -12,7 +12,7 @@ Wygląd i obsługa są wzorowane na Signal Grid Crypto: dashboard z panelami, kt
 |---|---|
 | **Dane** | Kwotowania bid/ask i świece z cTradera (`macos/broker.js`). Logowanie OAuth, tokeny i Client Secret szyfrowane w pęku kluczy macOS (`safeStorage`). Tryb symulacji bez sieci. |
 | **Sygnały** | 6 ważonych wskaźników (RSI, MACD, momentum, z-score, zmienność ATR, trend) → ocena −1…+1. Sygnał, gdy na **zamkniętej świecy M15** ocena przekroczy **±0,38** (próg jak w Crypto). Kupno i sprzedaż są równorzędne. |
-| **Strategie** | Do wyboru w nagłówku albo w menu **Sygnały → Strategia**: **Signal Grid** (domyślna, opisana wyżej), **Scalping M5** (trend EMA20/EMA50 na M5, cofnięcie do EMA20, RSI(7), tylko sesja Londynu/NY; SL 1,2×ATR, TP 1,5×SL, wyjście po 60 min) i **Wybicie sesji londyńskiej** (zakres 00:00–07:00 czasu Londynu, pierwsze zamknięcie poza zakresem 07:00–10:00, SL w środku zakresu, TP 2×SL, wyjście o 16:00). Scalping i wybicie pomijają sygnał, gdy spread + prowizja > 20% / 15% SL. Kod: `shared/strategies.js`. |
+| **Strategie** | Do wyboru w nagłówku albo w menu **Sygnały → Strategia**: **Swing H4** (domyślna, opisana wyżej: sygnał na M15 z filtrem trendu H4), **Scalping M5** (trend EMA20/EMA50 na M5, cofnięcie do EMA20, RSI(7), tylko sesja Londynu/NY; SL 1,2×ATR, TP 1,5×SL, wyjście po 60 min) i **Wybicie sesji londyńskiej** (zakres 00:00–07:00 czasu Londynu, pierwsze zamknięcie poza zakresem 07:00–10:00, SL w środku zakresu, TP 2×SL, wyjście o 16:00). Scalping i wybicie pomijają sygnał, gdy spread + prowizja > 20% / 15% SL. Kod: `shared/strategies.js`. |
 | **Filtr H4** | KUP zgodny z trendem, gdy na H4 EMA20 > EMA50; SPRZEDAJ, gdy EMA20 < EMA50. |
 | **SL / TP** | SL = 1,5 × ATR(14), TP = 3 × SL (R:R 1:3). |
 | **Rynek** | Weekend zamknięty (niedziela 17:00 → piątek 17:00 czasu Nowego Jorku), panel sesji Azja / Londyn / Nowy Jork, kalendarz danych makro o dużym wpływie (NFP, CPI, banki centralne) i **wyciszanie** sygnałów 30 min przed i po. |
@@ -35,7 +35,7 @@ Szczegóły dla użytkownika są w legendzie aplikacji (przycisk „? Legenda”
 | Katalog | Zawartość |
 |---|---|
 | `shared/fx.js` | pary, pipsy, koszty, wskaźniki, ocena, filtr H4, SL/TP — **ten sam kod na żywo i w backteście** |
-| `shared/strategies.js` | strategie (Signal Grid, scalping M5, wybicie londyńskie) i limit kosztów — też wspólne dla życia, dziennika i backtestu |
+| `shared/strategies.js` | strategie (Swing H4, scalping M5, wybicie londyńskie) i limit kosztów — też wspólne dla życia, dziennika i backtestu |
 | `shared/market.js` | godziny rynku, sesje, kalendarz makro i wyciszanie |
 | `shared/backtest.js` | backtest, CSV i README z wynikami |
 | `web/` | dashboard: `core.js` (rynek, świece, sygnały), `verdict.js` (agenci i werdykty), `journal.js` (dziennik), `layout.js` (okna paneli), `panels/*.js` (10 paneli), `app.js` (start) |
