@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#151a3a"/><stop offset="1" stop-color="#05070d"/></linearGradient>
+    <radialGradient id="glow" cx="0.72" cy="0.28" r="0.6"><stop offset="0" stop-color="#8f7bff" stop-opacity=".45"/><stop offset="1" stop-color="#8f7bff" stop-opacity="0"/></radialGradient>
+    <linearGradient id="line" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#4cc9f0"/><stop offset="1" stop-color="#37e2a6"/></linearGradient>
+    <clipPath id="sq"><rect x="100" y="100" width="824" height="824" rx="185"/></clipPath>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/>
+  <g clip-path="url(#sq)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#glow)"/>
+    <g stroke="#ffffff" stroke-opacity=".07" stroke-width="3">
+      <path d="M100 306H924M100 512H924M100 718H924M306 100V924M512 100V924M718 100V924"/>
+    </g>
+    <!-- świece -->
+    <g stroke-width="10" stroke-linecap="round">
+      <line x1="230" y1="560" x2="230" y2="760" stroke="#ff5d73"/><rect x="204" y="600" width="52" height="120" rx="8" fill="#ff5d73"/>
+      <line x1="340" y1="520" x2="340" y2="700" stroke="#37e2a6"/><rect x="314" y="560" width="52" height="110" rx="8" fill="#37e2a6"/>
+      <line x1="450" y1="560" x2="450" y2="720" stroke="#ff5d73"/><rect x="424" y="590" width="52" height="90" rx="8" fill="#ff5d73"/>
+      <line x1="560" y1="440" x2="560" y2="640" stroke="#37e2a6"/><rect x="534" y="470" width="52" height="140" rx="8" fill="#37e2a6"/>
+      <line x1="670" y1="360" x2="670" y2="540" stroke="#37e2a6"/><rect x="644" y="390" width="52" height="120" rx="8" fill="#37e2a6"/>
+    </g>
+    <!-- linia trendu z sygnałem -->
+    <polyline points="190,700 330,600 450,640 580,470 700,380 810,270" fill="none" stroke="url(#line)" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="810" cy="270" r="44" fill="#37e2a6"/><circle cx="810" cy="270" r="80" fill="none" stroke="#37e2a6" stroke-opacity=".45" stroke-width="10"/>
+    <path d="M790 284 L810 250 L830 284 Z" fill="#05070d"/>
+  </g>
+  <text x="196" y="320" font-family="Helvetica Neue, Arial, sans-serif" font-weight="800" font-size="190" fill="#ffffff" letter-spacing="-4">FX</text>
+</svg>
