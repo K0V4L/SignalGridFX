@@ -6,6 +6,9 @@
    Bez aplikacji albo bez logowania działa symulacja (świeca trwa wtedy 3 s zamiast 15 min).
    Sygnał jest sprawdzany tylko na zamkniętej świecy, tym samym kodem co backtest (shared/fx.js).
    Ocena na bieżąco (orb, werdykty) liczona jest dodatkowo co sekundę z formującej się świecy, ale sama nie daje sygnału.
+   Strategie (shared/strategies.js): wszystkie liczone są na każdej zamkniętej świecy swojego interwału (Signal Grid i wybicie
+   londyńskie na M15, scalping na M5). Sygnały wybranej strategii idą jako 'signal' (lista, wykres, powiadomienia, handel),
+   sygnały pozostałych jako 'signal-bg' — tylko do dziennika, żeby każda strategia zbierała własne próbne transakcje.
 */
 const C = {
   bg: '#07090f', panel: '#0c1019', grid: '#1a2130', line: '#243047', ink: '#d7e0ef', dim: '#6c7a93',
@@ -20,18 +23,20 @@ const INDICATORS = FX.INDICATORS;
 
 const SIM = (() => {
   const S = {
-    mode: 'init', tf: 'M15', tickMs: 250, simBarMs: 3000, t: 0,
+    mode: 'init', tf: 'M15', strategy: STRAT.DEFAULT, tickMs: 250, simBarMs: 3000, t: 0,
     assets: [], signals: [], events: [], calSrc: 'reguła', calUpdated: 0, account: null, conn: { state: 'off' },
     stats: { signals: 0, buy: 0, sell: 0, muted: 0, closed: 0, filtered: 0 },
     _h: {}, on(e, f) { (this._h[e] = this._h[e] || []).push(f); }, emit(e, d) { (this._h[e] || []).forEach(f => { try { f(d); } catch (err) { console.error(err); } }); },
     asset(sym) { return this.assets.find(a => a.sym === sym); }
   };
+  try { const v = localStorage.getItem('sgfx-strategia'); if (v && STRAT.BY[v]) S.strategy = v; } catch (e) {}
+  S.setStrategy = id => { if (!STRAT.BY[id] || id === S.strategy) return; S.strategy = id; try { localStorage.setItem('sgfx-strategia', id); } catch (e) {} S.emit('strategy', id); };
   const dur = () => FX.TF_MIN[S.tf] * 60e3; // czas świecy (w symulacji tylko na osi wykresu)
   let sid = 1000;
   for (const p of FX.PAIRS) {
     S.assets.push({ sym: p.sym, name: p.name, color: p.color, pip: p.pip, digits: p.digits, cost: { pip: p.pip, rate: FX.COMMISSION_RATE },
       bid: p.seed, ask: p.seed + p.spread * p.pip, mid: p.seed, spread: p.spread, spreadHist: [], dayOpen: p.seed,
-      bars: [], cur: null, h4: [], h4cur: null, hist: [], ind: {}, score: 0, scoreHist: [], atr: 0, ev: null, trend: null,
+      bars: [], cur: null, m5: [], m5cur: null, m5LastT: 0, lastSig: {}, h4: [], h4cur: null, hist: [], ind: {}, score: 0, scoreHist: [], atr: 0, ev: null, trend: null,
       lastSignal: null, lastEvalT: 0, muted: null, open: true, drift: 0, regime: 'range', vol: p.vol, quoteT: 0 });
   }
   for (const a of S.assets) for (const k of INDICATORS) a.ind[k] = 0;
@@ -46,19 +51,24 @@ const SIM = (() => {
     a.ind = e.ind; a.score = e.score; a.atr = e.atr; a.scoreHist.push(e.score); if (a.scoreHist.length > 600) a.scoreHist.shift();
   }
   function marketNow() { return Date.now(); }
-  function check(a, tClose) {
-    refreshClosed(a);
-    const e = a.ev; if (!e || Math.abs(e.score) <= FX.CFG.threshold) return null;
-    const now = marketNow();
-    if (a.lastSignal && (now - a.lastSignal.ts) / 1000 < FX.CFG.cooldownSec) return null;
-    const side = e.score > 0 ? 'BUY' : 'SELL', entry = side === 'BUY' ? a.ask : a.bid, L = FX.levels(side, entry, e.atr);
+  // sygnały wszystkich strategii danego interwału na zamkniętej świecy
+  function checkTf(a, tf, tClose) { for (const st of STRAT.forTf(tf)) check(a, st.id, tClose, tf === 'M5' ? a.m5 : a.bars, tf); }
+  function check(a, id, tClose, bars, tf) {
+    if (id === 'grid' && tf === S.tf) refreshClosed(a);
+    const e = STRAT.evaluateLast(id, bars, tf); if (!e) return null;
+    const now = marketNow(), prev = a.lastSig[id];
+    if (prev && (now - prev.ts) / 1000 < FX.CFG.cooldownSec) return null;
+    const st = STRAT.get(id), side = e.side, entry = side === 'BUY' ? a.ask : a.bid, d = side === 'BUY' ? 1 : -1, L = { sl: entry - d * e.slDist, tp: entry + d * e.tpDist };
     const muted = MARKET.mutedBy(a.sym, now, S.events, FX.CFG.muteBeforeMin, FX.CFG.muteAfterMin);
     const closed = S.mode === 'live' && !MARKET.isOpen(a.sym, now);
-    const tr = a.trend, pass = FX.passH4(side, tr), pip = a.cost.pip || a.pip;
-    const sig = { id: ++sid, sym: a.sym, side, score: e.score, conf: FX.confidence(e.score), price: entry, bid: a.bid, ask: a.ask, spread: a.spread,
-      atr: e.atr, sl: L.sl, tp: L.tp, slPips: L.slDist / pip, tpPips: L.tpDist / pip, comm: FX.commissionPips(a.sym, entry, a.cost),
-      reasons: FX.topReasons(e.ind), trendH4: tr ? tr.up : null, passH4: pass, muted: muted ? muted.title + ' (' + muted.ccy + ')' : null, closed,
-      live: S.mode === 'live', tf: S.tf, barT: tClose, ts: now, t: S.t, time: new Date(now), sessions: MARKET.activeSessions(now).map(s => s.name) };
+    const tr = a.trend, pass = FX.passH4(side, tr), pip = a.cost.pip || a.pip, comm = FX.commissionPips(a.sym, entry, a.cost), slPips = e.slDist / pip;
+    const costly = !STRAT.costOk(id, slPips, a.spread + comm), active = id === S.strategy;
+    const sig = { id: ++sid, strat: id, stratName: st.short, active, sym: a.sym, side, score: e.score, conf: FX.confidence(e.score), price: entry, bid: a.bid, ask: a.ask, spread: a.spread,
+      atr: e.atr, sl: L.sl, tp: L.tp, slPips, tpPips: e.tpDist / pip, comm, exp: e.exp || null, costShare: STRAT.costShare(slPips, a.spread + comm), costly,
+      reasons: e.reasons, trendH4: tr ? tr.up : null, passH4: pass, muted: muted ? muted.title + ' (' + muted.ccy + ')' : null, closed,
+      live: S.mode === 'live', tf, barT: tClose, ts: now, t: S.t, time: new Date(now), sessions: MARKET.activeSessions(now).map(s => s.name) };
+    a.lastSig[id] = sig;
+    if (!active) { S.emit('signal-bg', sig); return sig; }
     a.lastSignal = sig; S.signals.unshift(sig); if (S.signals.length > 300) S.signals.pop();
     S.stats.signals++; S.stats[side === 'BUY' ? 'buy' : 'sell']++; if (sig.muted) S.stats.muted++; if (!pass) S.stats.filtered++;
     S.emit('signal', sig);
@@ -86,6 +96,9 @@ const SIM = (() => {
       a.drift = drift; a.bid = px; a.spread = P.spread; a.ask = px + a.spread * a.pip; a.dayOpen = a.bars[a.bars.length - 97].c;
       for (let i = 0; i < 300; i++) a.hist.push(a.bars[n - 300 + i].c);
       a.bars = a.bars.slice(-400); a.lastEvalT = a.bars[a.bars.length - 1].t;
+      // M5 (scalping): osobna historia z mniejszą zmiennością, kończąca się na tej samej cenie
+      const d5 = 5 * 60e3, v5 = a.vol / Math.sqrt(3); a.m5 = []; let q = px;
+      for (let i = 0; i < 400; i++) { const c = q, o = c - gauss() * v5, h = Math.max(o, c) + Math.abs(gauss()) * v5 * 0.5, l = Math.min(o, c) - Math.abs(gauss()) * v5 * 0.5; a.m5.unshift({ t: simClock + n * d - (i + 1) * d5, o, h, l, c }); q = o; }
       refreshClosed(a); preview(a);
     }
     simClock += n * d; simH4n = n % 16;
@@ -102,6 +115,12 @@ const SIM = (() => {
       a.ask = a.bid + a.spread * a.pip; pushMid(a); a.quoteT = Date.now();
       if (!a.cur) a.cur = { t: bt, o: a.bid, h: a.bid, l: a.bid, c: a.bid };
       a.cur.h = Math.max(a.cur.h, a.bid); a.cur.l = Math.min(a.cur.l, a.bid); a.cur.c = a.bid;
+      const sub = Math.floor(((simTicks - 1) % per) / (per / 3)), t5 = bt + sub * 5 * 60e3; // trzy świece M5 w jednej M15
+      if (!a.m5cur || a.m5cur.t !== t5) a.m5cur = { t: t5, o: a.bid, h: a.bid, l: a.bid, c: a.bid };
+      a.m5cur.h = Math.max(a.m5cur.h, a.bid); a.m5cur.l = Math.min(a.m5cur.l, a.bid); a.m5cur.c = a.bid;
+    }
+    if (simTicks % (per / 3) === 0) for (const a of S.assets) { // zamknięcie świecy M5
+      if (!a.m5cur) continue; const t5 = a.m5cur.t; a.m5.push(a.m5cur); if (a.m5.length > 400) a.m5.shift(); a.m5cur = null; checkTf(a, 'M5', t5 + 5 * 60e3);
     }
     if (simTicks % per === 0) { // zamknięcie świecy
       simH4n++;
@@ -110,7 +129,7 @@ const SIM = (() => {
         if (!a.h4cur) a.h4cur = { ...a.cur }; else { a.h4cur.h = Math.max(a.h4cur.h, a.cur.h); a.h4cur.l = Math.min(a.h4cur.l, a.cur.l); a.h4cur.c = a.cur.c; }
         if (simH4n % 16 === 0) { a.h4.push(a.h4cur); if (a.h4.length > 300) a.h4.shift(); a.h4cur = null; }
         a.cur = null; a.lastEvalT = bt;
-        check(a, bt + d);
+        checkTf(a, S.tf, bt + d);
       }
       simClock += d; S.emit('bar', { tf: S.tf });
     }
@@ -138,12 +157,18 @@ const SIM = (() => {
       const a = S.asset(m.sym); if (!a || !Array.isArray(m.bars)) return;
       if (m.tf === 'H4') { a.h4 = m.bars.slice(-300); a.trend = FX.trendH4(a.h4); return; }
       if (m.tf === 'D1') { const b = m.bars[m.bars.length - 1]; if (b) a.dayOpen = b.o; return; }
+      if (m.tf === 'M5' && S.tf !== 'M5') { // scalping: osobny strumień świec M5
+        const prev5 = a.m5LastT; a.m5 = m.bars.slice(-400); const l5 = a.m5[a.m5.length - 1]; if (!l5) return;
+        if (!prev5) { a.m5LastT = l5.t; return; }
+        if (l5.t > prev5) { a.m5LastT = l5.t; const d5 = 5 * 60e3; if (Date.now() - (l5.t + d5) < d5) checkTf(a, 'M5', l5.t + d5); }
+        return;
+      }
       if (m.tf !== S.tf) return;
       const prevLast = a.lastEvalT; a.bars = m.bars.slice(-400);
       const last = a.bars[a.bars.length - 1]; if (!last) return;
       if (!a.hist.length) for (const b of a.bars.slice(-300)) a.hist.push(b.c);
       if (!prevLast) { a.lastEvalT = last.t; refreshClosed(a); preview(a); return; } // historia startowa: bez sygnałów wstecz
-      if (last.t > prevLast) { a.lastEvalT = last.t; const d = dur(); if (Date.now() - (last.t + d) < d) check(a, last.t + d); else refreshClosed(a); S.emit('bar', { tf: S.tf, sym: a.sym }); }
+      if (last.t > prevLast) { a.lastEvalT = last.t; const d = dur(); if (Date.now() - (last.t + d) < d) checkTf(a, S.tf, last.t + d); else refreshClosed(a); S.emit('bar', { tf: S.tf, sym: a.sym }); }
     }
   }
   function liveStep() {

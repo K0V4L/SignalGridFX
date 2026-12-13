@@ -5,6 +5,7 @@
 // Limity: ryzyko na transakcję w % salda (wielkość z odległości SL), dzienna strata w % (potem blokada do północy),
 // maks. 3 pozycje, jedna na parę, dźwignia najwyżej 1:10 (łączna wartość pozycji ≤ 10 × saldo).
 // SL/TP idą razem ze zleceniem do brokera; gdy pozycja nie ma ich po wykonaniu, aplikacja je dopisuje albo zamyka pozycję.
+// Strategie z limitem czasu (scalping, wybicie londyńskie): pozycja bez SL/TP do tej chwili jest zamykana po cenie rynkowej (sprawdzane co 10 s).
 'use strict';
 const fs = require('fs'), path = require('path');
 const FX = require('./shared/fx.js');
@@ -17,8 +18,9 @@ const GATE = { demoClosed: 10, confirmed: 5 };
 
 function createTrader({ dir, broker, confirm = async () => false, notify = () => {}, onChange = () => {}, now = () => Date.now(), log = () => {} }) {
   const file = path.join(dir, 'handel.json');
-  let st = { settings: { ...DEF }, counters: { demoClosed: 0, confirmed: {} }, day: null, history: [] };
+  let st = { settings: { ...DEF }, counters: { demoClosed: 0, confirmed: {} }, day: null, history: [], expiry: {} };
   try { const s = JSON.parse(fs.readFileSync(file, 'utf8')); st = { ...st, ...s, settings: { ...DEF, ...(s.settings || {}) }, counters: { demoClosed: 0, confirmed: {}, ...(s.counters || {}) } }; } catch {}
+  if (!st.expiry || typeof st.expiry !== 'object') st.expiry = {};
   st.settings.enabled = false; // po uruchomieniu aplikacji handel zawsze startuje wyłączony
   let asking = false, busy = false;
   const save = () => { try { fs.writeFileSync(file, JSON.stringify(st, null, 1)); } catch {} };
@@ -70,6 +72,8 @@ function createTrader({ dir, broker, confirm = async () => false, notify = () =>
     if (s.accountId !== a.id) return skip('zmieniono konto: włącz handel ponownie');
     if (sig.closed || !MARKET.isOpen(sig.sym, now())) return skip('rynek zamknięty');
     if (sig.muted) return skip('wyciszony: ' + sig.muted);
+    if (sig.costly) return skip(`spread + prowizja to ${Math.round((sig.costShare || 0) * 100)}% SL — za drogo dla tej strategii`);
+    if (sig.exp && sig.exp <= now() + 60e3) return skip('za mało czasu do wyjścia po czasie');
     if (s.useH4 && !sig.passH4) return skip(sig.trendH4 == null ? 'brak danych trendu H4' : 'kierunek przeciw trendowi H4');
     if (sig.conf < s.minConf) return skip(`pewność ${Math.round(sig.conf * 100)}% < ${Math.round(s.minConf * 100)}%`);
     if (a.isLive && !gates().liveUnlocked) return skip('konto live jeszcze zablokowane');
@@ -104,7 +108,8 @@ function createTrader({ dir, broker, confirm = async () => false, notify = () =>
         try { await broker.amendSLTP(pos.id, sl, tp); pos.sl = sl; pos.tp = tp; hist('uwaga', `${sig.sym}: broker nie potwierdził SL/TP, dopisano je osobno.`); }
         catch (e) { try { await broker.closePosition(pos.id, pos.units); } catch {} hist('błąd', `${sig.sym}: nie udało się ustawić SL/TP (${e.message}), pozycja zamknięta.`); notify('Pozycja zamknięta', `${sig.sym}: brak SL/TP u brokera.`); return { error: 'brak SL/TP' }; }
       }
-      hist('zlecenie', `${sig.side === 'BUY' ? 'KUP' : 'SPRZEDAJ'} ${sig.sym} ${pos.units} jedn. @ ${pos.price} · SL ${pos.sl} · TP ${pos.tp} (${a.isLive ? 'LIVE' : 'demo'}, ${s.exec === 'auto' ? 'automat' : 'potwierdzone'})`, { sym: sig.sym });
+      if (sig.exp) st.expiry[pos.id] = sig.exp;
+      hist('zlecenie', `${sig.stratName ? sig.stratName + ': ' : ''}${sig.side === 'BUY' ? 'KUP' : 'SPRZEDAJ'} ${sig.sym} ${pos.units} jedn. @ ${pos.price} · SL ${pos.sl} · TP ${pos.tp}${sig.exp ? ' · wyjście najpóźniej ' + new Date(sig.exp).toTimeString().slice(0, 5) : ''} (${a.isLive ? 'LIVE' : 'demo'}, ${s.exec === 'auto' ? 'automat' : 'potwierdzone'})`, { sym: sig.sym });
       notify(`Zlecenie: ${sig.side === 'BUY' ? 'KUP' : 'SPRZEDAJ'} ${sig.sym}`, `${pos.units} jedn. @ ${pos.price} · SL ${pos.sl} · TP ${pos.tp}`);
       await broker.reconcile().catch(() => {});
       return { ok: true, pos };
@@ -152,14 +157,22 @@ function createTrader({ dir, broker, confirm = async () => false, notify = () =>
       for (const p of appPositions()) { try { await broker.closePosition(p.id, p.units); hist('STOP', `Zamykam ${p.sym} (${p.units} jedn.)`); } catch (e) { hist('błąd', `Nie udało się zamknąć ${p.sym}: ${e.message}`); } } }
     changed();
   }
-  async function poll() { if (!broker.connected()) return; rollDay(); await broker.reconcile().catch(() => {}); checkDailyLoss(); changed(); }
+  // wyjście po czasie: zamknięcie pozycji, której minął limit strategii
+  async function expire() {
+    const open = appPositions(), ids = new Set(open.map(p => String(p.id)));
+    for (const id of Object.keys(st.expiry)) if (!ids.has(String(id))) delete st.expiry[id];
+    for (const p of open) { const exp = st.expiry[p.id]; if (!exp || exp > now()) continue;
+      try { await broker.closePosition(p.id, p.units); delete st.expiry[p.id]; hist('czas', `${p.sym}: minął limit czasu strategii, pozycja zamknięta po cenie rynkowej.`, { sym: p.sym }); }
+      catch (e) { hist('błąd', `${p.sym}: nie udało się zamknąć po czasie: ${e.message}`); } }
+  }
+  async function poll() { if (!broker.connected()) return; rollDay(); await broker.reconcile().catch(() => {}); await expire(); checkDailyLoss(); changed(); }
   function status() {
     rollDay(); const d = dayPnl(), a = acct();
     return { settings: { ...st.settings }, gates: gates(), asking, account: a ? { id: a.id, login: a.login, isLive: a.isLive, ccy: broker.ccy, balance: broker.balance } : null,
       positions: appPositions().map(p => ({ ...p, upnl: upnl(p) })), others: (broker.positions || []).filter(p => p.label !== LABEL).length,
       day: { ...d, limit: (st.day.startBalance || broker.balance || 0) * st.settings.dailyLossPct / 100, halted: st.day.halted }, history: st.history.slice(0, 120), connected: broker.connected() };
   }
-  return { onSignal, setSettings, kill, poll, status, size, _st: () => st, LABEL, GATE };
+  return { onSignal, setSettings, kill, poll, expire, status, size, _st: () => st, LABEL, GATE };
 }
 
 module.exports = { createTrader, DEF, CAP, GATE, LABEL };

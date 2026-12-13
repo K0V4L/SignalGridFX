@@ -120,7 +120,7 @@ test('backtest: raport CSV i README oznaczają rodzaj danych', () => {
   const to = Date.UTC(2026, 10, 1), from = to - 120 * 86400e3, res = [];
   for (const tf of ['H1', 'H4']) { const bars = BT.synthBars('GBP/USD', tf, from - 40 * 86400e3, to, 5), h4 = BT.synthBars('GBP/USD', 'H4', from - 80 * 86400e3, to, 5); res.push(BT.run({ sym: 'GBP/USD', tf, bars, h4, from, events: MARKET.nfpRule(from, to) })); }
   const csv = BT.summaryCsv(res, 'symulacja'); const lines = csv.trim().split('\n');
-  assert.strictEqual(lines.length, 1 + 2 * 2); assert.ok(lines[0].startsWith('dane,para,interwal,wariant')); assert.ok(lines[1].startsWith('symulacja,GBP/USD,H1,bez filtra'));
+  assert.strictEqual(lines.length, 1 + 2 * 2); assert.ok(lines[0].startsWith('dane,strategia,para,interwal,wariant')); assert.ok(lines[1].startsWith('symulacja,Signal Grid,GBP/USD,H1,bez filtra'));
   assert.ok(BT.tradesCsv(res, 'symulacja').split('\n')[0].includes('pips_netto'));
   const md = BT.readme(res, { real: false }); assert.ok(md.includes('SYMULACJA')); assert.ok(md.includes('kup i trzymaj') || md.includes('Kup i trzymaj'));
   const md2 = BT.readme(res, { real: true, dataLabel: 'cTrader demo' }); assert.ok(md2.includes('prawdziwa historia cen z cTrader Open API'));

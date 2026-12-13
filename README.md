@@ -12,12 +12,13 @@ Wygląd i obsługa są wzorowane na Signal Grid Crypto: dashboard z panelami, kt
 |---|---|
 | **Dane** | Kwotowania bid/ask i świece z cTradera (`macos/broker.js`). Logowanie OAuth, tokeny i Client Secret szyfrowane w pęku kluczy macOS (`safeStorage`). Tryb symulacji bez sieci. |
 | **Sygnały** | 6 ważonych wskaźników (RSI, MACD, momentum, z-score, zmienność ATR, trend) → ocena −1…+1. Sygnał, gdy na **zamkniętej świecy M15** ocena przekroczy **±0,38** (próg jak w Crypto). Kupno i sprzedaż są równorzędne. |
+| **Strategie** | Do wyboru w nagłówku albo w menu **Sygnały → Strategia**: **Signal Grid** (domyślna, opisana wyżej), **Scalping M5** (trend EMA20/EMA50 na M5, cofnięcie do EMA20, RSI(7), tylko sesja Londynu/NY; SL 1,2×ATR, TP 1,5×SL, wyjście po 60 min) i **Wybicie sesji londyńskiej** (zakres 00:00–07:00 czasu Londynu, pierwsze zamknięcie poza zakresem 07:00–10:00, SL w środku zakresu, TP 2×SL, wyjście o 16:00). Scalping i wybicie pomijają sygnał, gdy spread + prowizja > 20% / 15% SL. Kod: `shared/strategies.js`. |
 | **Filtr H4** | KUP zgodny z trendem, gdy na H4 EMA20 > EMA50; SPRZEDAJ, gdy EMA20 < EMA50. |
 | **SL / TP** | SL = 1,5 × ATR(14), TP = 3 × SL (R:R 1:3). |
 | **Rynek** | Weekend zamknięty (niedziela 17:00 → piątek 17:00 czasu Nowego Jorku), panel sesji Azja / Londyn / Nowy Jork, kalendarz danych makro o dużym wpływie (NFP, CPI, banki centralne) i **wyciszanie** sygnałów 30 min przed i po. |
 | **Koszty** | Prawdziwy spread z cTradera (kupno po ask, sprzedaż po bid) + prowizja IC Markets Raw (3 USD za stronę od 100 000 USD, albo stawka podana przez cTrader dla symbolu). Wyniki w **pipsach**. |
-| **Dziennik** | Każdy niewyciszony sygnał na prawdziwych cenach staje się próbną transakcją (bez pieniędzy). Warianty bez filtra i z filtrem H4, próg opłacalności, ocena przewagi dopiero po **30** rozliczonych, eksport CSV. |
-| **Backtest** | 2 lata świec M15, H1 i H4 z cTradera, te same reguły i koszty, porównanie z „kup i trzymaj”. Wynik: `wyniki.csv`, `transakcje.csv` i `README.md` prostym językiem (folder Dokumenty/Signal Grid FX). |
+| **Dziennik** | Każdy niewyciszony sygnał na prawdziwych cenach staje się próbną transakcją (bez pieniędzy). Zbiera wszystkie strategie naraz, każdą osobno (wybrana strategia decyduje tylko o liście sygnałów, powiadomieniach i zleceniach). Warianty bez filtra i z filtrem H4, próg opłacalności, ocena przewagi dopiero po **30** rozliczonych, eksport CSV. |
+| **Backtest** | 2 lata świec M5, M15, H1 i H4 z cTradera, wszystkie strategie, te same reguły i koszty, porównanie z „kup i trzymaj”. Wynik: `wyniki.csv`, `transakcje.csv` i `README.md` prostym językiem (folder Dokumenty/Signal Grid FX). |
 | **Handel** | Domyślnie **wyłączony**. Kolejność: konto demo → tryb z potwierdzeniem → automat. Limity: ryzyko na transakcję w % konta, dzienna strata, maks. 3 pozycje, dźwignia najwyżej 1:10, SL/TP wysyłane do brokera razem ze zleceniem, STOP ⌥⌘K. |
 
 Szczegóły dla użytkownika są w legendzie aplikacji (przycisk „? Legenda”, ⇧⌘/). Przy zmianie progów lub limitów zaktualizuj też legendę w `web/index.html`.
@@ -34,6 +35,7 @@ Szczegóły dla użytkownika są w legendzie aplikacji (przycisk „? Legenda”
 | Katalog | Zawartość |
 |---|---|
 | `shared/fx.js` | pary, pipsy, koszty, wskaźniki, ocena, filtr H4, SL/TP — **ten sam kod na żywo i w backteście** |
+| `shared/strategies.js` | strategie (Signal Grid, scalping M5, wybicie londyńskie) i limit kosztów — też wspólne dla życia, dziennika i backtestu |
 | `shared/market.js` | godziny rynku, sesje, kalendarz makro i wyciszanie |
 | `shared/backtest.js` | backtest, CSV i README z wynikami |
 | `web/` | dashboard: `core.js` (rynek, świece, sygnały), `verdict.js` (agenci i werdykty), `journal.js` (dziennik), `layout.js` (okna paneli), `panels/*.js` (10 paneli), `app.js` (start) |
@@ -63,4 +65,5 @@ Aplikacja sprawdza najnowsze wydanie przy starcie i co 6 godzin (menu **Aktualiz
 
 - **Sprawdzone testami bez sieci**: wskaźniki i ocena, SL/TP, pipsy i prowizja, godziny rynku i sesje (z czasem letnim), wyciszanie makro, backtest (wejście po ask, SL przed TP w tej samej świecy, koszty), dziennik (KUP i SPRZEDAJ, rozliczenie po przerwie), klient cTrader i logowanie OAuth na atrapie serwera, limity handlu, kolejność demo → potwierdzanie → automat, STOP.
 - **Jeszcze niesprawdzone na prawdziwym serwerze cTrader**: połączenie, pobieranie historii i zlecenia na koncie demo. Wymaga Client ID/Secret i pierwszego uruchomienia na Macu.
+- **Scalping i wybicie londyńskie** są sprawdzone tylko testami na danych sztucznych (reguły, godziny z czasem letnim, koszty, wyjście po czasie). Parametry to założenia. Przy scalpingu koszty są szczególnie ważne, a stały spread w backteście raczej zawyża wynik.
 - **Przewaga sygnałów jest nieznana**. Najpierw backtest na prawdziwych danych i co najmniej 30 rozliczonych transakcji w dzienniku, potem konto demo.

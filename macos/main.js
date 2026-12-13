@@ -9,6 +9,7 @@ const { createBroker } = require('./broker');
 const { createTrader } = require('./trader');
 const { createCalendar } = require('./calendar');
 const { runBacktest } = require('./backtest-run');
+const STRAT = require('./shared/strategies.js');
 
 const cfgFile = () => path.join(app.getPath('userData'), 'ustawienia.json');
 let cfg = { bounds: { width: 1600, height: 1000 }, source: 'ctrader', notify: true, minConf: 0.6, autoUpdate: true };
@@ -55,11 +56,11 @@ let menuT = null; const buildMenuSoon = () => { clearTimeout(menuT); menuT = set
 // powiadomienia systemowe o sygnałach (maks. 1 na 20 s, tylko pewność >= minConf, bez wyciszonych)
 let lastNote = 0;
 function notifySignal(s) {
-  if (!cfg.notify || s.muted || s.closed || s.conf < cfg.minConf || !Notification.isSupported() || Date.now() - lastNote < 20000) return;
+  if (!cfg.notify || s.muted || s.closed || s.costly || s.conf < cfg.minConf || !Notification.isSupported() || Date.now() - lastNote < 20000) return;
   lastNote = Date.now();
   const buy = s.side === 'BUY', d = s.sym.includes('JPY') ? 3 : s.sym.startsWith('XAU') ? 2 : 5;
   const n = new Notification({ title: `${buy ? '▲ KUP' : '▼ SPRZEDAJ'} ${s.sym}${s.live ? '' : ' (symulacja)'}`,
-    body: `Cena ${s.price.toFixed(d)} · SL ${s.slPips.toFixed(1)} / TP ${s.tpPips.toFixed(1)} pips · pewność ${Math.round(s.conf * 100)}%${s.passH4 ? '' : ' · przeciw H4'}` });
+    body: `${s.stratName ? s.stratName + ' · ' : ''}Cena ${s.price.toFixed(d)} · SL ${s.slPips.toFixed(1)} / TP ${s.tpPips.toFixed(1)} pips · pewność ${Math.round(s.conf * 100)}%${s.passH4 ? '' : ' · przeciw H4'}` });
   n.on('click', () => { win.show(); win.focus(); }); n.show();
 }
 
@@ -74,8 +75,8 @@ async function confirmTrade(sig, text, st) {
     const r = await dialog.showMessageBox(win, {
       type: 'question', buttons: [sig.side === 'BUY' ? 'Kup' : 'Sprzedaj', 'Pomiń'], defaultId: 1, cancelId: 1, signal: ac.signal,
       message: (st.isLive ? '⚠︎ KONTO LIVE · ' : '[DEMO] ') + text,
-      detail: `Sygnał ${sig.side === 'BUY' ? 'KUP' : 'SPRZEDAJ'} ${sig.sym} @ ${sig.price} · pewność ${Math.round(sig.conf * 100)}%` + (sig.verdict != null ? ` · werdykt ${sig.verdict} (${sig.decision})` : '') +
-        `\nSL ${sig.slPips.toFixed(1)} pips i TP ${sig.tpPips.toFixed(1)} pips zostaną ustawione u brokera razem ze zleceniem.\nOkienko zamknie się samo po ${st.confirmSec} s (bez zlecenia). To nie jest porada inwestycyjna.`
+      detail: (sig.stratName ? `Strategia: ${sig.stratName}\n` : '') + `Sygnał ${sig.side === 'BUY' ? 'KUP' : 'SPRZEDAJ'} ${sig.sym} @ ${sig.price} · pewność ${Math.round(sig.conf * 100)}%` + (sig.verdict != null ? ` · werdykt ${sig.verdict} (${sig.decision})` : '') +
+        `\nSL ${sig.slPips.toFixed(1)} pips i TP ${sig.tpPips.toFixed(1)} pips zostaną ustawione u brokera razem ze zleceniem.` + (sig.exp ? `\nJeśli do ${new Date(sig.exp).toTimeString().slice(0, 5)} pozycja nie dojdzie do SL ani TP, aplikacja zamknie ją po cenie rynkowej.` : '') + `\nOkienko zamknie się samo po ${st.confirmSec} s (bez zlecenia). To nie jest porada inwestycyjna.`
     });
     return r.response === 0 && !ac.signal.aborted;
   } catch { return false; } finally { clearTimeout(t); }
@@ -144,6 +145,7 @@ function buildMenu() {
     ] },
     { label: 'Sygnały', submenu: [
       { label: 'Powiadomienia systemowe', type: 'checkbox', checked: cfg.notify, click: m => { cfg.notify = m.checked; save(); } },
+      { label: 'Strategia', submenu: STRAT.LIST.map(s => ({ label: s.name, type: 'radio', checked: (cfg.strategy || STRAT.DEFAULT) === s.id, click: () => { cfg.strategy = s.id; save(); page(`SG_STRATEGY(${JSON.stringify(s.id)})`); } })) },
       { label: 'Minimalna pewność powiadomień', submenu: [0.5, 0.6, 0.7, 0.8].map(v => ({ label: Math.round(v * 100) + '%', type: 'radio', checked: cfg.minConf === v, click: () => { cfg.minConf = v; save(); } })) }
     ] },
     { label: 'Handel', submenu: [
@@ -156,7 +158,7 @@ function buildMenu() {
       { label: 'Wyłącznik awaryjny (STOP)', accelerator: 'Alt+CmdOrCtrl+K', click: emergencyStop }
     ] },
     { label: 'Backtest', submenu: [
-      { label: 'Backtest na prawdziwych danych (2 lata, M15/H1/H4)', enabled: ct.state === 'live' && !btRunning, click: () => backtest(true) },
+      { label: 'Backtest na prawdziwych danych (2 lata, wszystkie strategie)', enabled: ct.state === 'live' && !btRunning, click: () => backtest(true) },
       { label: 'Backtest na danych symulowanych (podgląd raportu)', enabled: !btRunning, click: () => backtest(false) },
       { type: 'separator' },
       { label: 'Otwórz folder wyników', click: () => { const d = lastBacktest && lastBacktest.dir || path.join(app.getPath('documents'), NAME); fs.mkdirSync(d, { recursive: true }); shell.openPath(d); } }
@@ -224,6 +226,7 @@ ipcMain.handle('fx:cmd', async (e, name, args) => {
   if (name === 'account' || name === 'trade-open') return openTradeWindow();
   if (name === 'kill') return emergencyStop();
   if (name === 'backtest') return backtest(!!(args && args.real));
+  if (name === 'strategy') { const id = args && args.id; if (STRAT.BY[id] && cfg.strategy !== id) { cfg.strategy = id; save(); buildMenuSoon(); } return; }
   if (name === 'backtest-open') { const d = lastBacktest && lastBacktest.dir; if (d) shell.openPath(d); return; }
   return null;
 });
@@ -233,7 +236,7 @@ ipcMain.on('fx:signal', (e, sig) => {
   if (trader) trader.onSignal(sig).catch(err => log('trade', err.message));
 });
 ipcMain.handle('fx:history', async (e, sym, tf, from, to) => {
-  if (!fromMain(e) || !broker.connected() || !['M1', 'M15', 'H1', 'H4'].includes(tf)) return null;
+  if (!fromMain(e) || !broker.connected() || !['M1', 'M5', 'M15', 'H1', 'H4'].includes(tf)) return null;
   const bars = await broker.history(sym, tf, from, Math.min(to, Date.now()));
   return bars.filter(b => b.t + (tf === 'M1' ? 60e3 : 0) <= Date.now());
 });

@@ -121,6 +121,7 @@ html.fit,html.fit body{overflow-y:hidden}
   <div class="brand"><div class="logo">FX</div><div><h1>Signal Grid FX</h1><small id="sub">sygnały KUP/SPRZEDAJ dla rynku forex</small></div></div>
   <span class="live" id="mode">ŁĄCZENIE…</span>
   <label class="src">Źródło <select id="src"><option value="ctrader">cTrader (IC Markets)</option><option value="symulacja">Symulacja (bez sieci)</option></select></label>
+  <label class="src" title="Reguła, z której biorą się sygnały na liście, powiadomienia i zlecenia. Dziennik zbiera próbne transakcje wszystkich strategii naraz.">Strategia <select id="strat"></select></label>
   <span class="acct" id="acct" role="button" tabindex="0" title="Konto cTrader: logowanie i wybór konta (⌥⌘L)" hidden></span>
   <span class="sess" id="sess"></span>
   <div id="trade" role="button" tabindex="0" title="Handel — kliknij, aby otworzyć ustawienia i pozycje (⌥⌘T)"><span id="tradetxt"></span><button id="tradestop" title="Wyłącznik awaryjny (⌥⌘K)">STOP</button></div>
@@ -138,8 +139,8 @@ html.fit,html.fit body{overflow-y:hidden}
   <section class="panel" style="--a:orb" data-panel="orb"><header>Orb · pary i wskaźniki<em>przeciągnij: obrót</em></header><div class="body"></div></section>
   <section class="panel" style="--a:verdicts" data-panel="verdicts"><header>Werdykty · ocena 0–100<em>router agentów</em></header><div class="body"></div></section>
   <section class="panel" style="--a:calendar" data-panel="calendar"><header>Kalendarz makro · wyciszanie<em>duży wpływ</em></header><div class="body"></div></section>
-  <section class="panel" style="--a:journal" data-panel="journal"><header>Dziennik sygnałów · próbne transakcje w pipsach<em>bez filtra i z filtrem H4</em></header><div class="body"></div></section>
-  <section class="panel" style="--a:backtest" data-panel="backtest"><header>Backtest · 2 lata, M15 / H1 / H4<em>z kosztami</em></header><div class="body"></div></section>
+  <section class="panel" style="--a:journal" data-panel="journal"><header>Dziennik sygnałów · próbne transakcje w pipsach<em>każda strategia osobno</em></header><div class="body"></div></section>
+  <section class="panel" style="--a:backtest" data-panel="backtest"><header>Backtest · 2 lata, wszystkie strategie<em>z kosztami</em></header><div class="body"></div></section>
 </main>
 <div class="foot"><span id="note">Sygnały są podpowiedzią z prostych reguł na wskaźnikach. Dziennik i backtest liczą transakcje próbne (bez pieniędzy). To nie jest porada inwestycyjna i nie ma obietnicy zysku.</span><span id="sigcount"></span></div>
 <div class="leg" id="leg" hidden role="dialog" aria-modal="true" aria-labelledby="legt"><article>
@@ -160,6 +161,14 @@ html.fit,html.fit body{overflow-y:hidden}
 <li><b>SL i TP</b> od razu przy sygnale: SL = <b>1,5 × ATR(14)</b> (typowy zakres świecy), TP = <b>3 × SL</b> (R:R 1:3). Jedna wygrana pokrywa trzy przegrane.</li>
 <li><b>Filtr trendu H4</b>: na świecach 4-godzinnych KUP zgodny z trendem, gdy EMA20 &gt; EMA50; SPRZEDAJ, gdy EMA20 &lt; EMA50. Sygnał przeciw trendowi jest pokazywany, ale nie wchodzi do wariantu „z filtrem” ani do handlu (gdy filtr włączony).</li>
 <li><b>Werdykt 0–100</b> co sekundę dla każdej pary: agenci <b>Trend</b>, <b>Rewersja</b>, <b>Zmienność</b>, <b>Tarcza</b> (ryzyko: szeroki spread, dane makro, zamknięty rynek, kierunek przeciw H4), <b>Przewaga</b> (szansa dojścia do TP przed SL z symulacji Monte Carlo) i <b>Router</b>: <span class="k">ALERT</span> ≥ 70 · <span class="w">OBSERWUJ</span> 45–69 · POMIŃ &lt; 45 · <span class="s">BLOKADA</span>, gdy Tarcza &lt; 30. Werdykt opisuje sytuację na bieżąco; sam nie jest sygnałem. Orb pokazuje to samo jako chmurę: dalej od środka = wyższy werdykt, góra = KUP, dół = SPRZEDAJ.</li></ul>
+<h3>3a. Strategie do wyboru</h3>
+<p>Strategię wybiera się w nagłówku (pole „Strategia”) albo w menu <b>Sygnały → Strategia</b>. Od niej zależą sygnały na liście, powiadomienia i zlecenia. <b>Dziennik zbiera próbne transakcje wszystkich trzech strategii naraz</b>, każdą osobno, więc można je porównać bez przełączania.</p>
+<table><tr><td>Signal Grid</td><td>M15</td><td>opisana wyżej ocena 6 wskaźników, próg ±0,38, SL 1,5×ATR, TP 3×SL (domyślna)</td></tr>
+<tr><td>Scalping M5</td><td>M5</td><td>trend EMA20 nad/pod EMA50 na M5, cena cofa się do EMA20 i wraca w kierunku trendu, RSI(7) bez skrajności; tylko w sesji Londynu lub Nowego Jorku. SL 1,2×ATR, TP 1,5×SL, a jeśli przez 60 min nie dojdzie do żadnego, pozycja jest zamykana po cenie rynkowej</td></tr>
+<tr><td>Wybicie sesji londyńskiej</td><td>M15</td><td>zakres cen z nocy 00:00–07:00 czasu Londynu (w Polsce 01:00–08:00). Pierwsze zamknięcie świecy nad zakresem (KUP) albo pod nim (SPRZEDAJ) między 07:00 a 10:00 Londynu, najwyżej raz dziennie na parę. SL w środku zakresu, TP 2×SL, wyjście najpóźniej o 16:00 Londynu. Zakres za wąski albo za szeroki (poniżej 2 lub powyżej 12 × ATR) = brak sygnału</td></tr></table>
+<ul><li><b>Koszty przy krótkich ruchach.</b> W scalpingu i wybiciu SL jest mały, więc spread i prowizja to duża część każdej transakcji. Sygnał jest pomijany (szary napis „koszt … SL”), gdy spread + prowizja przekraczają <b>20% SL</b> (scalping) albo <b>15% SL</b> (wybicie). Próg opłacalności jest też wyższy niż w Signal Grid: przy R:R 1:1,5 trzeba trafiać w około 40–45% transakcji, przy 1:2 w około 35–40%, zanim liczy się koszty.</li>
+<li>Filtr trendu H4, wyciszanie przy danych makro i weekend działają tak samo dla wszystkich strategii. Ocena w orbie i panelu „Ocena” to zawsze ocena wskaźników (Signal Grid).</li>
+<li>Progi i parametry nowych strategii to <b>założenia</b>, a nie wynik optymalizacji. Czy któraś ma przewagę, pokaże dopiero backtest na prawdziwych danych i dziennik.</li></ul>
 <h3>4. Godziny rynku, sesje i dane makro</h3>
 <ul><li>Forex działa od <b>niedzieli 17:00 do piątku 17:00 czasu Nowego Jorku</b> (w Polsce zwykle niedziela 23:00 → piątek 23:00). W weekend rynek jest zamknięty: nie ma sygnałów ani zleceń. Złoto ma codzienną przerwę 17:00–18:00 NY.</li>
 <li>Panel „Sesje” pokazuje Azję (Tokio 9–18), Londyn (8–17) i Nowy Jork (8–17) w lokalnym czasie tych miast, przeliczone na Twój zegar.</li>
@@ -168,12 +177,12 @@ html.fit,html.fit body{overflow-y:hidden}
 <ul><li>Wyniki są w <b>pipsach</b>: 0,0001 dla par z USD/EUR/GBP/CHF/AUD/CAD, 0,01 dla par z JPY, 0,1 USD dla złota (albo wartość, którą poda cTrader).</li>
 <li>Koszt transakcji = <b>prawdziwy spread z cTradera</b> (kupno po ask, sprzedaż po bid) + <b>prowizja IC Markets Raw</b>: 3 USD za stronę od 100 000 USD obrotu (gdy cTrader poda własną stawkę dla symbolu, ma ona pierwszeństwo).</li></ul>
 <h3>6. Dziennik sygnałów (sprawdzanie przed handlem)</h3>
-<ul><li>Każdy niewyciszony sygnał na <b>prawdziwych cenach</b> staje się <b>próbną transakcją</b> (bez pieniędzy) z tym samym SL/TP i kosztami. Wynik: TP albo SL, w pipsach netto.</li>
+<ul><li>Każdy niewyciszony sygnał na <b>prawdziwych cenach</b> staje się <b>próbną transakcją</b> (bez pieniędzy) z tym samym SL/TP i kosztami. Wynik: TP, SL albo CZAS (wyjście po czasie w scalpingu i wybiciu), w pipsach netto. Strategię, której statystyki widać, wybiera się u góry panelu.</li>
 <li>Dwa warianty obok siebie: <b>bez filtra</b> i <b>z filtrem H4</b>; w każdym najwyżej jedna otwarta próbna pozycja na parę.</li>
 <li><b>Próg opłacalności</b> (żółta kreska) to trafność, przy której wychodzi się na zero po kosztach, przy R:R 1:3 około 25–30%. Ocena przewagi pojawia się dopiero po <b>30 rozliczonych</b> transakcjach, a „przewaga prawdopodobna” tylko wtedy, gdy cały 95% przedział niepewności jest nad progiem.</li>
 <li><b>Eksport CSV</b> zapisuje wszystkie wpisy. Sygnały z symulacji nigdy nie trafiają do dziennika.</li></ul>
 <h3>7. Backtest</h3>
-<ul><li>Pobiera z cTradera <b>2 lata świec M15, H1 i H4</b> dla 8 par i sprawdza te same reguły co na żywo, z kosztami, w porównaniu z „kup i trzymaj”. Wyniki: <code>wyniki.csv</code>, <code>transakcje.csv</code> i <code>README.md</code> prostym językiem, w folderze Dokumenty/Signal Grid FX.</li>
+<ul><li>Pobiera z cTradera <b>2 lata świec M5, M15, H1 i H4</b> dla 8 par i sprawdza te same reguły co na żywo, dla każdej strategii osobno (Signal Grid na M15, H1 i H4, scalping na M5, wybicie na M15), z kosztami, w porównaniu z „kup i trzymaj”. Wyniki: <code>wyniki.csv</code>, <code>transakcje.csv</code> i <code>README.md</code> prostym językiem, w folderze Dokumenty/Signal Grid FX.</li>
 <li>Spread w backteście to średni spread zmierzony na żywo (albo typowy dla IC Markets, gdy brak pomiaru), bo historyczne świece nie zawierają spreadu. Z danych makro w historii znany jest tylko przybliżony termin NFP.</li></ul>
 <h3>8. Handel (opcjonalny, domyślnie wyłączony)</h3>
 <ul><li>Kolejność jest wymuszona: najpierw <b>konto demo IC Markets</b>, na nim <b>tryb z potwierdzeniem</b> (okienko przy każdym zleceniu), dopiero potem <b>automat</b>. Konto live odblokowuje się po 10 zamkniętych transakcjach na demo, a automat po 5 potwierdzonych zleceniach na danym koncie.</li>

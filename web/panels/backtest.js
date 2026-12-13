@@ -1,4 +1,5 @@
-/* Panel: Backtest — wyniki ostatniego backtestu (M15, H1, H4; bez filtra i z filtrem H4) w porównaniu z „kup i trzymaj”.
+/* Panel: Backtest — wyniki ostatniego backtestu wszystkich strategii (Signal Grid M15/H1/H4, scalping M5, wybicie londyńskie M15;
+   bez filtra i z filtrem H4) w porównaniu z „kup i trzymaj”.
    W aplikacji macOS backtest pobiera 2 lata świec z cTrader Open API i zapisuje wyniki.csv, transakcje.csv i README.md.
    Bez połączenia można uruchomić wersję na danych symulowanych — wtedy wszystko jest wyraźnie oznaczone jako symulacja. */
 const BTVIEW = (() => {
@@ -18,30 +19,31 @@ const BTVIEW = (() => {
     set({ state: 'running', text: 'Liczę na danych symulowanych…' });
     setTimeout(() => {
       const to = Date.now(), from = to - 730 * 86400e3, res = [];
-      for (const tf of ['M15', 'H1', 'H4']) for (const [i, p] of FX.PAIRS.entries()) {
-        const bars = BT.synthBars(p.sym, tf, from - 40 * 86400e3, to, 11 + i), h4 = BT.synthBars(p.sym, 'H4', from - 80 * 86400e3, to, 11 + i);
-        res.push(BT.run({ sym: p.sym, tf, bars, h4, events: MARKET.nfpRule(from, to), from }));
+      for (const [i, p] of FX.PAIRS.entries()) {
+        const h4 = BT.synthBars(p.sym, 'H4', from - 80 * 86400e3, to, 11 + i), data = { H4: h4 };
+        for (const st of STRAT.LIST) for (const tf of st.btTfs) {
+          const bars = data[tf] || (data[tf] = BT.synthBars(p.sym, tf, from - 40 * 86400e3, to, 11 + i));
+          res.push(BT.run({ strat: st.id, sym: p.sym, tf, bars, h4, events: MARKET.nfpRule(from, to), from }));
+        }
       }
       set(summarize(res, false, 'symulacja (bez sieci)'));
     }, 30);
   }
   function summarize(res, real, dataLabel) {
-    const rows = []; for (const tf of ['M15', 'H1', 'H4']) { const R = res.filter(r => r.tf === tf); if (!R.length) continue;
-      for (const v of ['A', 'B']) { const s = BT.combine(R, v); rows.push({ tf, v, n: s.n, hit: s.hit, be: s.be, sum: s.sum, dd: s.maxDD, bh: R.reduce((x, r) => x + r.buyHoldPips, 0), verdict: s.verdict }); } }
-    return { state: 'done', real, dataLabel, when: Date.now(), rows };
+    return { state: 'done', real, dataLabel, when: Date.now(), rows: BT.summaryRows(res) };
   }
   function render() {
     const fx = window.fx, s = state, running = s && s.state === 'running';
-    let h = `<div class="btns"><button class="p" data-a="real" ${!fx || running ? 'disabled' : ''} title="${fx ? 'Pobiera 2 lata świec M15, H1 i H4 z cTradera (potrzebne logowanie)' : 'Dostępne w aplikacji macOS'}">Backtest na prawdziwych danych (2 lata)</button>`
+    let h = `<div class="btns"><button class="p" data-a="real" ${!fx || running ? 'disabled' : ''} title="${fx ? 'Pobiera 2 lata świec M5, M15, H1 i H4 z cTradera (potrzebne logowanie; M5 trwa dłużej)' : 'Dostępne w aplikacji macOS'}">Backtest na prawdziwych danych (2 lata)</button>`
       + `<button data-a="sim" ${running ? 'disabled' : ''}>Na danych symulowanych</button>${fx && s && s.dir ? '<button data-a="open">Otwórz folder wyników</button>' : ''}</div>`;
-    if (!s) h += '<div class="m">Brak wyników. Backtest przechodzi po historii świec i sprawdza, jak wypadłyby te same sygnały co na żywo: z kosztami, z SL/TP i w porównaniu z „kup i trzymaj”.</div>';
+    if (!s) h += '<div class="m">Brak wyników. Backtest przechodzi po historii świec i sprawdza, jak wypadłyby te same sygnały co na żywo, dla każdej strategii osobno: z kosztami, z SL/TP i w porównaniu z „kup i trzymaj”.</div>';
     else if (running) h += `<div class="w">${UI.esc(s.text || 'Trwa backtest…')}</div>`;
     else if (s.state === 'error') h += `<div class="d">Backtest przerwany: ${UI.esc(s.text)}</div>`;
     else {
       h += `<div class="lab ${s.real ? 'r' : 's'}">${s.real ? 'Prawdziwe dane: ' + UI.esc(s.dataLabel) : 'SYMULACJA: to nie są prawdziwe ceny, tylko podgląd raportu'} · ${new Date(s.when).toLocaleString('pl-PL')}</div>`;
-      h += '<table><thead><tr><th>interwał</th><th>wariant</th><th>transakcje</th><th>trafność</th><th>próg</th><th>suma pips</th><th>obsunięcie</th><th>kup i trzymaj</th></tr></thead><tbody>'
-        + s.rows.map(r => `<tr><td>${r.tf}</td><td>${r.v === 'A' ? 'bez filtra' : 'filtr H4'}</td><td>${r.n}</td><td class="${r.verdict.k === 'up' ? 'u' : r.verdict.k === 'down' ? 'd' : ''}">${r.hit == null ? '–' : pl(r.hit * 100) + '%'}</td><td>${pl(r.be * 100)}%</td><td class="${r.sum >= 0 ? 'u' : 'd'}">${UI.pips(r.sum, 0)}</td><td>${pl(r.dd, 0)}</td><td class="${r.bh >= 0 ? 'u' : 'd'}">${UI.pips(r.bh, 0)}</td></tr>`).join('') + '</tbody></table>';
-      h += '<div class="m">Suma pipsów z 8 par (pipsy różnych par są warte różne kwoty, więc to orientacja). Trafność to odsetek TP; przewaga dopiero, gdy cały 95% przedział jest nad progiem. Szczegóły w README.md przy wynikach. Wynik z przeszłości nie jest obietnicą zysku.</div>';
+      h += '<table><thead><tr><th>strategia</th><th>interwał</th><th>wariant</th><th>transakcje</th><th>trafność</th><th>próg</th><th>suma pips</th><th>obsunięcie</th><th>kup i trzymaj</th></tr></thead><tbody>'
+        + s.rows.map(r => `<tr><td${r.strat === SIM.strategy ? ' style="color:var(--acc)"' : ''} title="${r.costly ? r.costly + ' sygnałów pominiętych, bo koszt był za duży względem SL' : ''}">${UI.esc(STRAT.get(r.strat || 'grid').short)}</td><td>${r.tf}</td><td>${r.v === 'A' ? 'bez filtra' : 'filtr H4'}</td><td>${r.n}</td><td class="${r.verdict.k === 'up' ? 'u' : r.verdict.k === 'down' ? 'd' : ''}">${r.hit == null ? '–' : pl(r.hit * 100) + '%'}</td><td>${pl(r.be * 100)}%</td><td class="${r.sum >= 0 ? 'u' : 'd'}">${UI.pips(r.sum, 0)}</td><td>${pl(r.dd, 0)}</td><td class="${r.bh >= 0 ? 'u' : 'd'}">${UI.pips(r.bh, 0)}</td></tr>`).join('') + '</tbody></table>';
+      h += '<div class="m">Trafność to odsetek transakcji na plusie po kosztach. Próg zależy od R:R strategii (1:3 Signal Grid, 1:2 wybicie, 1:1,5 scalping). Przy scalpingu spread i prowizja zjadają dużą część małego ruchu, a w backteście spread jest stały, więc realnie może być gorzej. Suma pipsów z 8 par (pipsy różnych par są warte różne kwoty, więc to orientacja). Przewaga dopiero, gdy cały 95% przedział jest nad progiem. Szczegóły w README.md przy wynikach. Wynik z przeszłości nie jest obietnicą zysku.</div>';
     }
     root.innerHTML = h;
   }

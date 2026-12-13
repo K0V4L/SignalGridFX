@@ -7,9 +7,9 @@ const { createClient, decodeBars, PT, PERIOD, SIDE, HOSTS } = require('./ctrader
 const oauth = require('./oauth');
 const FX = require('./shared/fx.js');
 
-const TF_MS = { M1: 60e3, M15: 15 * 60e3, H1: 3600e3, H4: 4 * 3600e3, D1: 86400e3 };
+const TF_MS = { M1: 60e3, M5: 5 * 60e3, M15: 15 * 60e3, H1: 3600e3, H4: 4 * 3600e3, D1: 86400e3 };
 // bezpieczne okna jednego zapytania o świece (cTrader ogranicza zakres czasu zależnie od interwału)
-const CHUNK = { M1: 3 * 86400e3, M15: 28 * 86400e3, H1: 100 * 86400e3, H4: 300 * 86400e3, D1: 1000 * 86400e3 };
+const CHUNK = { M1: 3 * 86400e3, M5: 10 * 86400e3, M15: 28 * 86400e3, H1: 100 * 86400e3, H4: 300 * 86400e3, D1: 1000 * 86400e3 };
 const COMMISSION_TYPE = { USD_PER_MILLION_USD: 1, USD_PER_LOT: 2, PERCENTAGE_OF_VALUE: 3, QUOTE_CCY_PER_LOT: 4 };
 const EXEC = { ACCEPTED: 2, FILLED: 3, REPLACED: 4, CANCELLED: 5, EXPIRED: 6, REJECTED: 7, PARTIAL: 11 };
 const num = x => x == null ? x : Number(x);
@@ -127,8 +127,8 @@ function createBroker({ dir, crypt, openExternal = () => {}, WebSocketImpl, fetc
     B.emit('symbols', Object.values(B.symbols).map(S => ({ sym: S.sym, pip: S.pip, digits: S.digits, rate: S.cost && S.cost.rate != null ? S.cost.rate : undefined, commissionPipsRT: S.cost && S.cost.commissionPipsRT != null ? S.cost.commissionPipsRT : undefined, src: S.cost ? 'ctrader' : undefined })));
     // 4) kwotowania na żywo
     await c.send(PT.SUBSCRIBE_SPOTS_REQ, { ctidTraderAccountId: pick.id, symbolId: ids });
-    // 5) historia świec: interwał sygnałów, H4 (filtr) i D1 (otwarcie dnia)
-    for (const sym of Object.keys(B.symbols)) for (const [k, cnt] of [[tf, 400], ['H4', 300], ['D1', 3]]) {
+    // 5) historia świec: interwał sygnałów, M5 (scalping), H4 (filtr) i D1 (otwarcie dnia)
+    for (const sym of Object.keys(B.symbols)) for (const [k, cnt] of [[tf, 400], ...(tf !== 'M5' ? [['M5', 400]] : []), ['H4', 300], ['D1', 3]]) {
       const bars = await B.history(sym, k, now() - TF_MS[k] * (k === 'D1' ? 5 : cnt * 1.6), now()); B.bars[sym + k] = closedOnly(bars, k).slice(-cnt); B.emit('bars', { sym, tf: k, bars: B.bars[sym + k] });
     }
     await B.reconcile().catch(() => {});
@@ -146,7 +146,7 @@ function createBroker({ dir, crypt, openExternal = () => {}, WebSocketImpl, fetc
   // po zamknięciu świecy pobierz ostatnie zamknięte świece (te same, które widzi backtest)
   async function refreshBars() {
     if (B.state !== 'live') return;
-    for (const k of [tf, 'H4', 'D1']) {
+    for (const k of [...new Set([tf, 'M5', 'H4', 'D1'])]) {
       const boundary = Math.floor(now() / TF_MS[k]) * TF_MS[k];
       if (lastBarFetch[k] === boundary || now() - boundary < 2500) continue;
       lastBarFetch[k] = boundary;

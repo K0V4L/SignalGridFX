@@ -8,7 +8,13 @@
 (function (root) {
   const fmtCache = {};
   // przesunięcie strefy czasowej (min) w danej chwili
+  // wynik zapamiętywany na pełną godzinę UTC (zmiany czasu w tych strefach wypadają o pełnej godzinie UTC) — backtest liczy to setki tysięcy razy
+  const offCache = new Map();
   function tzOffset(tz, t) {
+    const key = tz + Math.floor(t / 3600e3), hit = offCache.get(key); if (hit !== undefined) return hit;
+    const v = tzOffsetRaw(tz, t); if (offCache.size > 200000) offCache.clear(); offCache.set(key, v); return v;
+  }
+  function tzOffsetRaw(tz, t) {
     const f = fmtCache[tz] || (fmtCache[tz] = new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }));
     const p = {}; for (const x of f.formatToParts(new Date(t))) p[x.type] = x.value;
     const asUtc = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute, +p.second);

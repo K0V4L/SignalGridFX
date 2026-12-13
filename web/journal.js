@@ -6,6 +6,9 @@
    Rozliczenie: KUP zamyka się na cenie bid, SPRZEDAJ na cenie ask. Po przerwie (aplikacja zamknięta) otwarte pozycje
    są rozliczane ze świec M1 z cTradera; gdy świeca dotknęła SL i TP naraz, liczony jest SL.
    Wynik w pipsach netto. Ocena przewagi dopiero po 30 rozliczonych transakcjach. Ceny z symulacji nigdy tu nie trafiają.
+   Strategie: dziennik zbiera sygnały wszystkich strategii naraz (pole strat; stare wpisy = Signal Grid), każda ma własne statystyki
+   i własny limit jednej otwartej pozycji na parę. Strategie z limitem czasu zamykają próbną pozycję po cenie rynkowej (wynik CZAS).
+   Sygnał, przy którym spread + prowizja to za duża część SL (costly), nie jest zapisywany.
    Zapis w localStorage 'sgfx-dziennik-v1', eksport CSV. */
 const JOURNAL = (() => {
   const KEY = 'sgfx-dziennik-v1', MAX = 5000;
@@ -16,16 +19,17 @@ const JOURNAL = (() => {
   let dirty = false;
   J.save = () => { dirty = false; try { store().setItem(KEY, JSON.stringify(J.data)); } catch (e) {} };
   const changed = () => { dirty = true; try { J.onchange && J.onchange(J); } catch (e) {} };
-  const isOpen = (sym, v) => J.data.entries.some(e => e.st === 'open' && e.sym === sym && e[v]);
+  const stratOf = e => e.strat || 'grid';
+  const isOpen = (sym, v, strat) => J.data.entries.some(e => e.st === 'open' && e.sym === sym && e[v] && stratOf(e) === strat);
 
   // sig: obiekt sygnału z core.js; zwraca wpis albo null
   J.record = (sig, { now = Date.now(), src = '', decision = null } = {}) => {
     if (!J.data) J.load();
-    if (!sig || !sig.live || sig.muted || sig.closed || !(sig.price > 0) || !(sig.atr > 0)) return null;
-    const inA = !isOpen(sig.sym, 'inA'), inB = sig.passH4 === true && !isOpen(sig.sym, 'inB');
+    if (!sig || !sig.live || sig.muted || sig.closed || sig.costly || !(sig.price > 0) || !(sig.atr > 0)) return null;
+    const strat = sig.strat || 'grid', inA = !isOpen(sig.sym, 'inA', strat), inB = sig.passH4 === true && !isOpen(sig.sym, 'inB', strat);
     if (!inA && !inB) return null;
     const p = FX.pair(sig.sym), pip = (sig.pip || p.pip);
-    const e = { id: ++J.data.seq, t: now, sym: sig.sym, side: sig.side, src, px: sig.price, bid: sig.bid, ask: sig.ask, spread: +(+sig.spread || 0).toFixed(2),
+    const e = { id: ++J.data.seq, t: now, strat, exp: sig.exp || null, sym: sig.sym, side: sig.side, src, px: sig.price, bid: sig.bid, ask: sig.ask, spread: +(+sig.spread || 0).toFixed(2),
       comm: +(+sig.comm || 0).toFixed(3), pip, conf: +(+sig.conf || 0).toFixed(3), score: +(+sig.score || 0).toFixed(3), dec: decision, tf: sig.tf,
       trend: sig.trendH4, inA, inB, sl: sig.sl, tp: sig.tp, slPips: +sig.slPips.toFixed(1), tpPips: +sig.tpPips.toFixed(1),
       st: 'open', chk: now, exitT: null, exitPx: null, pips: null, gap: false };
@@ -41,7 +45,8 @@ const JOURNAL = (() => {
     for (const e of J.data.entries) { if (e.st !== 'open' || e.sym !== sym) continue;
       if (now - e.chk > 90e3) { if (!J.histFail) continue; e.gap = true; } // po przerwie najpierw rozliczenie ze świec M1
       if (e.side === 'BUY') { if (bid <= e.sl) close(e, 'SL', e.sl, now); else if (bid >= e.tp) close(e, 'TP', e.tp, now); else e.chk = now; }
-      else { if (ask >= e.sl) close(e, 'SL', e.sl, now); else if (ask <= e.tp) close(e, 'TP', e.tp, now); else e.chk = now; } }
+      else { if (ask >= e.sl) close(e, 'SL', e.sl, now); else if (ask <= e.tp) close(e, 'TP', e.tp, now); else e.chk = now; }
+      if (e.st === 'open' && e.exp && now >= e.exp) close(e, 'CZAS', e.side === 'BUY' ? bid : ask, now); }
   };
   // rozliczenie ze świec M1 (bid). Dla SPRZEDAJ cena ask ≈ bid + spread z chwili wejścia.
   J.applyBars = (e, bars) => {
@@ -49,6 +54,7 @@ const JOURNAL = (() => {
     for (const b of bars) { const end = b.t + 60e3; if (end <= e.chk) continue; if (b.t < e.t - 60e3) continue;
       if (e.side === 'BUY') { if (b.l <= e.sl) { close(e, 'SL', e.sl, end); return true; } if (b.h >= e.tp) { close(e, 'TP', e.tp, end); return true; } }
       else { if (b.h + sp >= e.sl) { close(e, 'SL', e.sl, end); return true; } if (b.l + sp <= e.tp) { close(e, 'TP', e.tp, end); return true; } }
+      if (e.exp && end >= e.exp) { close(e, 'CZAS', e.side === 'BUY' ? b.c : b.c + sp, end); return true; }
       e.chk = end; }
     return false;
   };
@@ -68,24 +74,24 @@ const JOURNAL = (() => {
       changed(); J.save();
     } finally { catching = false; }
   };
-  // v: 'inA' (bez filtra) | 'inB' (z filtrem H4)
-  J.stats = v => {
-    const E = (J.data || J.load()).entries.filter(e => e[v]), closed = E.filter(e => e.st !== 'open');
-    const tpE = closed.filter(e => e.st === 'TP'), slE = closed.filter(e => e.st === 'SL'), n = closed.length, tp = tpE.length;
-    const sum = closed.reduce((s, e) => s + e.pips, 0), [lo, hi] = FX.wilson(tp, n);
-    // próg opłacalności: ze średniego zysku i straty (po kosztach); bez danych z planowanych SL/TP
-    const avgW = tp ? tpE.reduce((s, e) => s + e.pips, 0) / tp : null, avgL = slE.length ? -slE.reduce((s, e) => s + e.pips, 0) / slE.length : null;
-    const plan = E.length ? E.reduce((s, e) => s + FX.breakeven(e.tpPips - e.comm, e.slPips + e.comm), 0) / E.length : 0.25;
+  // v: 'inA' (bez filtra) | 'inB' (z filtrem H4); strat: id strategii (domyślnie wszystkie Signal Grid)
+  J.stats = (v, strat = 'grid') => {
+    const E = (J.data || J.load()).entries.filter(e => e[v] && stratOf(e) === strat), closed = E.filter(e => e.st !== 'open');
+    const winE = closed.filter(e => e.pips > 0), lossE = closed.filter(e => !(e.pips > 0)), n = closed.length, w = winE.length, tp = closed.filter(e => e.st === 'TP').length;
+    const sum = closed.reduce((s, e) => s + e.pips, 0), [lo, hi] = FX.wilson(w, n);
+    // trafność = odsetek transakcji na plusie po kosztach; próg opłacalności ze średniego zysku i straty, bez danych z planowanych SL/TP
+    const avgW = w ? winE.reduce((s, e) => s + e.pips, 0) / w : null, avgL = lossE.length ? -lossE.reduce((s, e) => s + e.pips, 0) / lossE.length : null;
+    const plan = E.length ? E.reduce((s, e) => s + FX.breakeven(e.tpPips - e.comm, e.slPips + e.comm), 0) / E.length : 1 / (1 + (typeof STRAT !== 'undefined' ? STRAT.get(strat).rr : FX.CFG.rr));
     const be = avgW != null && avgL != null && avgW + avgL > 0 ? FX.breakeven(avgW, avgL) : plan;
-    return { n, tp, sl: n - tp, open: E.length - n, all: E.length, hit: n ? tp / n : null, avg: n ? sum / n : null, sum, lo, hi, be,
+    return { n, tp, sl: closed.filter(e => e.st === 'SL').length, time: closed.filter(e => e.st === 'CZAS').length, wins: w, open: E.length - n, all: E.length, hit: n ? w / n : null, avg: n ? sum / n : null, sum, lo, hi, be,
       buy: E.filter(e => e.side === 'BUY').length, sell: E.filter(e => e.side === 'SELL').length };
   };
   J.verdict = s => FX.edgeVerdict(s, s.be);
   J.csv = () => {
     const iso = t => t ? new Date(t).toISOString() : '', num = (x, d = 7) => x == null ? '' : String(+(+x).toPrecision(d));
-    const rows = [['id', 'czas_sygnalu', 'para', 'kierunek', 'interwal', 'zrodlo', 'cena_wejscia', 'bid', 'ask', 'spread_pips', 'prowizja_pips', 'pewnosc', 'ocena', 'werdykt', 'trend_h4',
+    const rows = [['id', 'czas_sygnalu', 'strategia', 'para', 'kierunek', 'interwal', 'zrodlo', 'cena_wejscia', 'bid', 'ask', 'spread_pips', 'prowizja_pips', 'pewnosc', 'ocena', 'werdykt', 'trend_h4',
       'wariant_bez_filtra', 'wariant_z_filtrem_h4', 'sl', 'tp', 'sl_pips', 'tp_pips', 'wynik', 'czas_wyjscia', 'cena_wyjscia', 'wynik_pips_netto', 'minuty', 'luka_w_danych']];
-    for (const e of [...J.data.entries].reverse()) rows.push([e.id, iso(e.t), e.sym, e.side === 'BUY' ? 'KUP' : 'SPRZEDAJ', e.tf || '', e.src, num(e.px), num(e.bid), num(e.ask), e.spread, e.comm, e.conf, e.score, e.dec || '',
+    for (const e of [...J.data.entries].reverse()) rows.push([e.id, iso(e.t), typeof STRAT !== 'undefined' ? STRAT.get(stratOf(e)).short : stratOf(e), e.sym, e.side === 'BUY' ? 'KUP' : 'SPRZEDAJ', e.tf || '', e.src, num(e.px), num(e.bid), num(e.ask), e.spread, e.comm, e.conf, e.score, e.dec || '',
       e.trend === true ? 'wzrost' : e.trend === false ? 'spadek' : 'brak', e.inA ? 1 : 0, e.inB ? 1 : 0, num(e.sl), num(e.tp), e.slPips, e.tpPips,
       e.st === 'open' ? 'otwarta' : e.st, iso(e.exitT), num(e.exitPx), e.pips == null ? '' : e.pips, e.exitT ? Math.round((e.exitT - e.t) / 60e3) : '', e.gap ? 1 : 0]);
     return rows.map(r => r.map(x => /[",;\n]/.test(String(x)) ? '"' + String(x).replace(/"/g, '""') + '"' : x).join(',')).join('\n') + '\n';
@@ -95,6 +101,7 @@ const JOURNAL = (() => {
     J.load();
     S.on('signal', s => { const v = typeof VERD !== 'undefined' && VERD.by ? VERD.by[s.sym] : null;
       const e = J.record(s, { src: S.account ? (S.account.isLive ? 'cTrader live' : 'cTrader demo') : '', decision: v ? v.decision : null }); s.journaled = !!e; });
+    S.on('signal-bg', s => { const e = J.record(s, { src: S.account ? (S.account.isLive ? 'cTrader live' : 'cTrader demo') : '' }); s.journaled = !!e; });
     S.on('tick', () => { if (S.mode !== 'live') return; const now = Date.now(); for (const a of S.assets) J.mark(a.sym, a.bid, a.ask, now); });
     setInterval(() => { if (dirty) J.save(); }, 10e3);
     if (typeof addEventListener !== 'undefined') addEventListener('beforeunload', () => { if (dirty) J.save(); });
