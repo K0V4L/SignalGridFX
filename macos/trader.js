@@ -118,7 +118,9 @@ function createTrader({ dir, broker, confirm = async () => false, notify = () =>
 
   // zamknięcie pozycji (z dowolnego powodu) — zdarzenie wykonania z cTradera
   function onExecution(p) {
-    const pos = p.position, deal = p.deal; if (!pos || !pos.tradeData || pos.tradeData.label !== LABEL) return;
+    const pos = p.position, deal = p.deal;
+    const fresh = () => Promise.all([broker.reconcile(), broker.refreshTrader && broker.refreshTrader()]).then(changed).catch(() => {});
+    if (!pos || !pos.tradeData || pos.tradeData.label !== LABEL) return void fresh(); // pozycja otwarta ręcznie: tylko odśwież portfel
     const cpd = deal && deal.closePositionDetail;
     if (cpd) {
       const md = Number(cpd.moneyDigits || broker.moneyDigits || 2), v = (Number(cpd.grossProfit || 0) + Number(cpd.swap || 0) + Number(cpd.commission || 0)) / 10 ** md;
@@ -128,7 +130,7 @@ function createTrader({ dir, broker, confirm = async () => false, notify = () =>
       hist('zamknięta', `${sym}: ${v >= 0 ? '+' : ''}${v.toFixed(2)} ${broker.ccy || ''} (z prowizją i swapem)`, { sym, pnl: v });
       checkDailyLoss();
     }
-    broker.reconcile().then(changed).catch(() => {});
+    fresh();
   }
   broker.on('execution', onExecution);
 
@@ -165,14 +167,32 @@ function createTrader({ dir, broker, confirm = async () => false, notify = () =>
       try { await broker.closePosition(p.id, p.units); delete st.expiry[p.id]; hist('czas', `${p.sym}: minął limit czasu strategii, pozycja zamknięta po cenie rynkowej.`, { sym: p.sym }); }
       catch (e) { hist('błąd', `${p.sym}: nie udało się zamknąć po czasie: ${e.message}`); } }
   }
-  async function poll() { if (!broker.connected()) return; rollDay(); await broker.reconcile().catch(() => {}); await expire(); checkDailyLoss(); changed(); }
+  async function poll() { if (!broker.connected()) return; rollDay(); await broker.reconcile().catch(() => {}); if (broker.refreshTrader) await broker.refreshTrader().catch(() => {}); await expire(); checkDailyLoss(); changed(); }
   function status() {
     rollDay(); const d = dayPnl(), a = acct();
     return { settings: { ...st.settings }, gates: gates(), asking, account: a ? { id: a.id, login: a.login, isLive: a.isLive, ccy: broker.ccy, balance: broker.balance } : null,
       positions: appPositions().map(p => ({ ...p, upnl: upnl(p) })), others: (broker.positions || []).filter(p => p.label !== LABEL).length,
       day: { ...d, limit: (st.day.startBalance || broker.balance || 0) * st.settings.dailyLossPct / 100, halted: st.day.halted }, history: st.history.slice(0, 120), connected: broker.connected() };
   }
-  return { onSignal, setSettings, kill, poll, expire, status, size, _st: () => st, LABEL, GATE };
+  // Portfel: stan całego konta (także pozycje otwarte ręcznie). Kapitał = saldo + wynik otwartych pozycji (z prowizją i swapem).
+  function wallet() {
+    const a = acct(), ccy = broker.ccy || '';
+    if (!a || !broker.connected()) return { connected: false };
+    let missing = 0;
+    const positions = (broker.positions || []).map(p => {
+      const gross = p.sym && broker.quotes[p.sym] && broker.quotes[p.sym].bid > 0 ? upnl(p) : null; if (gross == null) missing++;
+      const q = p.sym && broker.quotes[p.sym], nowPx = q ? (p.side === 'BUY' ? q.bid : q.ask) : null;
+      return { id: p.id, sym: p.sym || null, symbolId: p.symbolId, side: p.side, units: p.units, price: p.price, now: nowPx, sl: p.sl, tp: p.tp, openT: p.openT,
+        app: p.label === LABEL, swap: p.swap || 0, commission: p.commission || 0, usedMargin: p.usedMargin || 0, pnl: gross == null ? null : gross + (p.swap || 0) + (p.commission || 0) };
+    });
+    const open = positions.reduce((s, p) => s + (p.pnl || 0), 0), margin = positions.reduce((s, p) => s + p.usedMargin, 0);
+    const balance = broker.balance != null ? broker.balance : null, equity = balance == null ? null : balance + open;
+    rollDay(); const d = dayPnl();
+    return { connected: true, account: { id: a.id, login: a.login, isLive: !!a.isLive, broker: a.broker || '' }, ccy, balance, equity, open, margin,
+      free: equity == null ? null : equity - margin, level: margin > 0 && equity != null ? equity / margin * 100 : null, leverage: broker.leverage || null,
+      positions, missing, day: { pnl: d.pnl, limit: (st.day.startBalance || balance || 0) * st.settings.dailyLossPct / 100, halted: st.day.halted }, t: now() };
+  }
+  return { onSignal, setSettings, kill, poll, expire, status, wallet, size, _st: () => st, LABEL, GATE };
 }
 
 module.exports = { createTrader, DEF, CAP, GATE, LABEL };

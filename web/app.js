@@ -46,6 +46,7 @@
       if (m.type === 'backtest') return BTVIEW.set(m.data);
       if (m.type === 'update') return window.SG_UPD && SG_UPD(m.k, m.text, m.ms);
       if (m.type === 'trade') return window.SG_TRADE && SG_TRADE(m.data);
+      if (m.type === 'wallet') return window.SG_WALLET && SG_WALLET(m.data);
       if (m.type === 'status') { showAccount(m); if (m.state === 'live' && fallback && want === 'ctrader') location.reload(); if (started && SIM.mode === 'live') mode.textContent = m.state === 'live' ? 'NA ŻYWO · CTRADER' : 'PONOWNE ŁĄCZENIE…'; }
       SIM.onFx(m);
       if (m.type === 'bars' && want === 'ctrader' && !started && SIM.conn.state === 'live') maybeLive();
@@ -71,10 +72,10 @@
     begin();
   }
   function begin() { draw(); tape(); SIM.on('signal', tape); Panels.start(); }
-  if (want === 'symulacja' || !fx) startSim(fx ? 'wybrana symulacja' : 'otwarte poza aplikacją');
+  if (want === 'symulacja' || !fx) { startSim(fx ? 'wybrana symulacja' : 'otwarte poza aplikacją'); if (fx) fx.cmd('hello').then(st => { if (st) { SIM.onFx({ type: 'status', ...st }); showAccount(st); } }); } // portfel i konto działają też przy symulacji
   else {
     mode.textContent = 'ŁĄCZENIE: CTRADER…';
-    fx.cmd('hello').then(st => { if (st && st.state !== 'live' && st.state !== 'connecting') startSim(st.text || 'nie zalogowano'); });
+    fx.cmd('hello').then(st => { if (st) { SIM.onFx({ type: 'status', ...st }); showAccount(st); } if (st && st.state !== 'live' && st.state !== 'connecting') startSim(st.text || 'nie zalogowano'); });
     setTimeout(() => { if (!started) startSim(SIM.conn.text || 'brak odpowiedzi'); }, 30000);
   }
   setTimeout(() => { if (window.__errs && window.__errs.length) { $('errs').style.display = 'block'; $('errs').textContent = window.__errs.join('\n'); } }, 3000);

@@ -104,3 +104,18 @@ test('STOP: wyłącza handel i opcjonalnie zamyka tylko pozycje aplikacji', asyn
   assert.strictEqual(T.status().settings.enabled, false); assert.deepStrictEqual(B.closes.map(c => c[0]), [501]); assert.ok(B.positions.some(p => p.id === 999));
   assert.deepStrictEqual(await T.onSignal(sig()), { skip: 'handel wyłączony' });
 });
+
+test('portfel: saldo, kapitał z wynikiem otwartych pozycji (z prowizją i swapem), depozyt, pozycje ręczne', () => {
+  const B = stubBroker(), T = mk(B);
+  B.positions = [
+    { id: 1, sym: 'EUR/USD', symbolId: 1, side: 'BUY', units: 10000, price: 1.099, sl: 1.098, tp: 1.102, label: 'SGFX', usedMargin: 220, swap: -0.5, commission: -0.66 },
+    { id: 2, sym: null, symbolId: 77, side: 'SELL', units: 1000, price: 2000, sl: null, tp: null, label: '', usedMargin: 100, swap: 0, commission: 0 }
+  ];
+  const w = T.wallet();
+  assert.strictEqual(w.connected, true); assert.strictEqual(w.balance, 10000);
+  // EUR/USD: (1,1 − 1,099) × 10 000 = 10 USD, minus swap 0,5 i prowizja 0,66
+  assert.ok(Math.abs(w.positions[0].pnl - 8.84) < 1e-9); assert.strictEqual(w.positions[0].app, true);
+  assert.strictEqual(w.positions[1].pnl, null); assert.strictEqual(w.positions[1].app, false); assert.strictEqual(w.missing, 1);
+  assert.ok(Math.abs(w.equity - 10008.84) < 1e-9); assert.strictEqual(w.margin, 320); assert.ok(Math.abs(w.free - 9688.84) < 1e-9);
+  B.connected = () => false; assert.deepStrictEqual(T.wallet(), { connected: false });
+});
