@@ -1,4 +1,4 @@
-// Strategie: Signal Grid (domyślna), scalping M5 i poranne wybicie sesji londyńskiej — reguły, koszty, wyjście po czasie, backtest, dziennik, handel.
+// Strategie: Swing H4 (domyślna), scalping M5 i poranne wybicie sesji londyńskiej — reguły, koszty, wyjście po czasie, backtest, dziennik, handel.
 'use strict';
 const test = require('node:test'), assert = require('node:assert');
 const fs = require('fs'), os = require('os'), path = require('path');
@@ -18,13 +18,13 @@ function londonDay(y, m, d, { lo = 1.1000, hi = 1.1020, after = k => 1.1010, pre
   return { bars, day0, i07: bars.findIndex(b => b.t === day0 + 7 * 3600e3) };
 }
 
-test('lista strategii: Signal Grid domyślna, scalping na M5, wybicie na M15', () => {
+test('lista strategii: Swing H4 domyślna, scalping na M5, wybicie na M15', () => {
   assert.strictEqual(STRAT.DEFAULT, 'grid'); assert.deepStrictEqual(STRAT.LIST.map(s => s.id), ['grid', 'scalp', 'london']);
   assert.strictEqual(STRAT.get('nieznana').id, 'grid'); assert.strictEqual(STRAT.get('scalp').tf, 'M5'); assert.strictEqual(STRAT.get('london').tf, 'M15');
   assert.deepStrictEqual(STRAT.forTf('M15').map(s => s.id), ['grid', 'london']);
 });
 
-test('Signal Grid przez strategie = dotychczasowe reguły (próg, SL 1,5×ATR, TP 3×SL)', () => {
+test('Swing H4 przez strategie = dotychczasowe reguły (próg, SL 1,5×ATR, TP 3×SL)', () => {
   const bars = BT.synthBars('EUR/USD', 'M15', Date.UTC(2026, 1, 2), Date.UTC(2026, 2, 2), 7), S = FX.series(bars), at = STRAT.prepare('grid', bars);
   let n = 0;
   for (let i = 0; i < bars.length; i++) { const s = S[i], g = at(i);
@@ -122,7 +122,7 @@ test('dziennik: każda strategia osobno, drogie sygnały pomijane, wyjście po c
   for (let k = 1; k <= 60; k++) J.mark('EUR/USD', 1.1003, 1.10032, now + k * 60e3); assert.strictEqual(e.st, 'CZAS'); assert.ok(Math.abs(e.pips - ((1.1003 - 1.10002) / 0.0001 - 0.66)) < 0.01);
   assert.strictEqual(g.st, 'open', 'Signal Grid nie ma limitu czasu');
   const S = J.stats('inA', 'scalp'), G = J.stats('inA', 'grid'); assert.strictEqual(S.n, 1); assert.strictEqual(S.time, 1); assert.strictEqual(S.wins, 1); assert.strictEqual(G.n, 0);
-  // stary wpis bez pola strat liczy się jako Signal Grid
+  // stary wpis bez pola strat liczy się jako Swing H4
   J.data.entries.push({ ...g, id: 999, strat: undefined, st: 'TP', pips: 44 }); assert.strictEqual(J.stats('inA').n, 1);
   // po przerwie: wyjście po czasie ze świec M1
   const t0 = Date.now() - 3 * 3600e3, e2 = J.record(jsig({ sym: 'GBP/USD', price: 1.25002, bid: 1.25, ask: 1.25002, sl: 1.24942, tp: 1.25092, exp: t0 + 120e3 }), { now: t0 });

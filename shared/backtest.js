@@ -7,7 +7,7 @@
    - sygnały wyciszone wokół danych makro i najwyżej jedna otwarta pozycja na parę,
    - dwa warianty: „bez filtra” i „z filtrem H4” (EMA20/EMA50 na świecach H4), obie strony KUP i SPRZEDAJ,
    - porównanie z „kup i trzymaj” w tym samym okresie.
-   Strategia do wyboru (shared/strategies.js): domyślnie „Signal Grid”, do tego scalping M5 i poranne wybicie sesji londyńskiej.
+   Strategia do wyboru (shared/strategies.js): domyślnie „Swing H4”, do tego scalping M5 i poranne wybicie sesji londyńskiej.
    Strategie z wyjściem po czasie zamykają pozycję na zamknięciu świecy, w której minął czas (KUP po bid, SPRZEDAJ po ask) — wynik „CZAS”.
    Sygnał jest pomijany, gdy spread + prowizja przekraczają dozwolony udział w SL strategii (koszt_za_duzy).
    Wynik w pipsach.
@@ -147,7 +147,7 @@
       L.push('');
     }
     L.push('## Jak to czytać', '',
-      '- **Trafność** to odsetek transakcji zakończonych na plusie po kosztach. Próg opłacalności zależy od strategii: przy R:R 1:3 (Signal Grid) około 25–30%, przy 1:2 (wybicie) około 35–40%, przy 1:1,5 (scalping) około 40–45%, po kosztach jeszcze wyżej (dokładny próg w tabeli).',
+      '- **Trafność** to odsetek transakcji zakończonych na plusie po kosztach. Próg opłacalności zależy od strategii: przy R:R 1:3 (Swing H4) około 25–30%, przy 1:2 (wybicie) około 35–40%, przy 1:1,5 (scalping) około 40–45%, po kosztach jeszcze wyżej (dokładny próg w tabeli).',
       '- **Przedział 95%** mówi, jak bardzo trafność może być przypadkowa. Dopiero gdy cały przedział jest nad progiem, można mówić o prawdopodobnej przewadze. Poniżej 30 rozliczonych transakcji nie oceniamy wcale.',
       '- **Największe obsunięcie** to najgłębszy spadek wyniku od szczytu: tyle trzeba było przetrzymać po drodze.',
       '- Wynik z przeszłości nie mówi, co będzie dalej. To test reguł, a nie obietnica zysku i nie porada inwestycyjna.', '');

@@ -1,4 +1,4 @@
-/* Panel: Backtest — wyniki ostatniego backtestu wszystkich strategii (Signal Grid M15/H1/H4, scalping M5, wybicie londyńskie M15;
+/* Panel: Backtest — wyniki ostatniego backtestu wszystkich strategii (Swing H4 na M15/H1/H4, scalping M5, wybicie londyńskie M15;
    bez filtra i z filtrem H4) w porównaniu z „kup i trzymaj”.
    W aplikacji macOS backtest pobiera 2 lata świec z cTrader Open API i zapisuje wyniki.csv, transakcje.csv i README.md.
    Bez połączenia można uruchomić wersję na danych symulowanych — wtedy wszystko jest wyraźnie oznaczone jako symulacja. */
@@ -43,7 +43,7 @@ const BTVIEW = (() => {
       h += `<div class="lab ${s.real ? 'r' : 's'}">${s.real ? 'Prawdziwe dane: ' + UI.esc(s.dataLabel) : 'SYMULACJA: to nie są prawdziwe ceny, tylko podgląd raportu'} · ${new Date(s.when).toLocaleString('pl-PL')}</div>`;
       h += '<table><thead><tr><th>strategia</th><th>interwał</th><th>wariant</th><th>transakcje</th><th>trafność</th><th>próg</th><th>suma pips</th><th>obsunięcie</th><th>kup i trzymaj</th></tr></thead><tbody>'
         + s.rows.map(r => `<tr><td${r.strat === SIM.strategy ? ' style="color:var(--acc)"' : ''} title="${r.costly ? r.costly + ' sygnałów pominiętych, bo koszt był za duży względem SL' : ''}">${UI.esc(STRAT.get(r.strat || 'grid').short)}</td><td>${r.tf}</td><td>${r.v === 'A' ? 'bez filtra' : 'filtr H4'}</td><td>${r.n}</td><td class="${r.verdict.k === 'up' ? 'u' : r.verdict.k === 'down' ? 'd' : ''}">${r.hit == null ? '–' : pl(r.hit * 100) + '%'}</td><td>${pl(r.be * 100)}%</td><td class="${r.sum >= 0 ? 'u' : 'd'}">${UI.pips(r.sum, 0)}</td><td>${pl(r.dd, 0)}</td><td class="${r.bh >= 0 ? 'u' : 'd'}">${UI.pips(r.bh, 0)}</td></tr>`).join('') + '</tbody></table>';
-      h += '<div class="m">Trafność to odsetek transakcji na plusie po kosztach. Próg zależy od R:R strategii (1:3 Signal Grid, 1:2 wybicie, 1:1,5 scalping). Przy scalpingu spread i prowizja zjadają dużą część małego ruchu, a w backteście spread jest stały, więc realnie może być gorzej. Suma pipsów z 8 par (pipsy różnych par są warte różne kwoty, więc to orientacja). Przewaga dopiero, gdy cały 95% przedział jest nad progiem. Szczegóły w README.md przy wynikach. Wynik z przeszłości nie jest obietnicą zysku.</div>';
+      h += '<div class="m">Trafność to odsetek transakcji na plusie po kosztach. Próg zależy od R:R strategii (1:3 Swing H4, 1:2 wybicie, 1:1,5 scalping). Przy scalpingu spread i prowizja zjadają dużą część małego ruchu, a w backteście spread jest stały, więc realnie może być gorzej. Suma pipsów z 8 par (pipsy różnych par są warte różne kwoty, więc to orientacja). Przewaga dopiero, gdy cały 95% przedział jest nad progiem. Szczegóły w README.md przy wynikach. Wynik z przeszłości nie jest obietnicą zysku.</div>';
     }
     root.innerHTML = h;
   }

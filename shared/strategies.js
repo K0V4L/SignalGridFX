@@ -4,7 +4,7 @@
    prepare(id, bars) → at(i): sygnał na zamknięciu świecy i albo null:
      { side:'BUY'|'SELL', score:−1…+1, atr, slDist, tpDist (w cenie, od ceny wejścia), exp (ms: wyjście po czasie albo null), reasons:[{name,value}] }
 
-   1) grid    — Signal Grid (obecna, domyślna): 6 wskaźników → ocena, próg ±0,38 na M15, SL 1,5×ATR, TP 3×SL.
+   1) grid    — Swing H4 (obecna, domyślna; dawniej „Signal Grid”): 6 wskaźników → ocena, próg ±0,38 na M15, SL 1,5×ATR, TP 3×SL.
    2) scalp   — Scalping M5: trend EMA20/EMA50 na M5, cofnięcie do EMA20 i powrót, RSI(7) bez skrajności,
                 tylko w sesji Londynu albo Nowego Jorku; SL 1,2×ATR(14), TP 1,5×SL, wyjście po czasie po 60 min.
    3) london  — Poranne wybicie z sesji londyńskiej (M15): zakres cen z nocy 00:00–07:00 czasu Londynu,
@@ -26,7 +26,7 @@
   };
 
   const LIST = [
-    { id: 'grid', name: 'Signal Grid (ocena wskaźników)', short: 'Signal Grid', tf: 'M15', btTfs: ['M15', 'H1', 'H4'], rr: FX.CFG.rr, maxCostShare: null,
+    { id: 'grid', name: 'Swing H4 (ocena wskaźników)', short: 'Swing H4', tf: 'M15', btTfs: ['M15', 'H1', 'H4'], rr: FX.CFG.rr, maxCostShare: null,
       desc: `6 wskaźników → ocena −1…+1, sygnał po przekroczeniu ±${String(FX.CFG.threshold).replace('.', ',')} na zamkniętej świecy M15. SL ${String(FX.CFG.slAtr).replace('.', ',')}×ATR, TP ${FX.CFG.rr}×SL.` },
     { id: 'scalp', name: 'Scalping M5', short: 'Scalping M5', tf: 'M5', btTfs: ['M5'], rr: CFG.scalp.rr, maxCostShare: CFG.scalp.maxCostShare,
       desc: 'Trend EMA20/EMA50 na M5, cofnięcie do EMA20 i powrót w kierunku trendu, RSI(7) bez skrajności, tylko w sesji Londynu lub Nowego Jorku. SL 1,2×ATR, TP 1,5×SL, wyjście po 60 min. Pomija sygnał, gdy spread + prowizja > 20% SL.' },
@@ -38,7 +38,7 @@
   const get = id => BY[id] || BY[DEFAULT];
   const forTf = tf => LIST.filter(s => s.tf === tf);
 
-  // ===== 1) Signal Grid =====
+  // ===== 1) Swing H4 (id grid) =====
   function prepGrid(bars) {
     const S = FX.series(bars);
     return i => {

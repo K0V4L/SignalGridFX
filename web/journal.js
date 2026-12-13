@@ -6,7 +6,7 @@
    Rozliczenie: KUP zamyka się na cenie bid, SPRZEDAJ na cenie ask. Po przerwie (aplikacja zamknięta) otwarte pozycje
    są rozliczane ze świec M1 z cTradera; gdy świeca dotknęła SL i TP naraz, liczony jest SL.
    Wynik w pipsach netto. Ocena przewagi dopiero po 30 rozliczonych transakcjach. Ceny z symulacji nigdy tu nie trafiają.
-   Strategie: dziennik zbiera sygnały wszystkich strategii naraz (pole strat; stare wpisy = Signal Grid), każda ma własne statystyki
+   Strategie: dziennik zbiera sygnały wszystkich strategii naraz (pole strat; stare wpisy = Swing H4), każda ma własne statystyki
    i własny limit jednej otwartej pozycji na parę. Strategie z limitem czasu zamykają próbną pozycję po cenie rynkowej (wynik CZAS).
    Sygnał, przy którym spread + prowizja to za duża część SL (costly), nie jest zapisywany.
    Zapis w localStorage 'sgfx-dziennik-v1', eksport CSV. */
@@ -74,7 +74,7 @@ const JOURNAL = (() => {
       changed(); J.save();
     } finally { catching = false; }
   };
-  // v: 'inA' (bez filtra) | 'inB' (z filtrem H4); strat: id strategii (domyślnie wszystkie Signal Grid)
+  // v: 'inA' (bez filtra) | 'inB' (z filtrem H4); strat: id strategii (domyślnie Swing H4)
   J.stats = (v, strat = 'grid') => {
     const E = (J.data || J.load()).entries.filter(e => e[v] && stratOf(e) === strat), closed = E.filter(e => e.st !== 'open');
     const winE = closed.filter(e => e.pips > 0), lossE = closed.filter(e => !(e.pips > 0)), n = closed.length, w = winE.length, tp = closed.filter(e => e.st === 'TP').length;
