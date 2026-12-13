@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Signal Grid FX</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;800&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#07090f;--panel:#0c1019;--line:#1c2537;--ink:#d7e0ef;--dim:#6c7a93;--buy:#37e2a6;--sell:#ff5d73;--acc:#8f7bff;--warn:#ffcc4d;--cyan:#4cc9f0;
+  --mono:'JetBrains Mono',ui-monospace,Menlo,monospace;--sans:'Space Grotesk',system-ui,sans-serif}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.4 var(--mono);overflow-x:clip}
+body{background:radial-gradient(1200px 600px at 70% -10%,#16123a55,transparent),radial-gradient(900px 500px at 0% 100%,#0b3a3a33,transparent),var(--bg)}
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:14px 28px;padding:12px 16px;border-bottom:1px solid var(--line);background:#090c14cc;position:sticky;top:0;z-index:5;backdrop-filter:blur(6px)}
+.brand{display:flex;align-items:center;gap:10px}
+.logo{width:34px;height:34px;border-radius:9px;background:conic-gradient(from 200deg,var(--buy),var(--acc),var(--sell),var(--buy));display:grid;place-items:center;font:800 13px var(--sans);color:#07090f}
+.brand h1{margin:0;font:700 18px/1.05 var(--sans);letter-spacing:.01em}
+.brand small{display:block;color:var(--dim);font-size:11px}
+.kpis{display:flex;flex-wrap:wrap;gap:10px 24px;margin-left:auto}
+.kpi b{display:block;font-size:15px;font-weight:600}.kpi span{color:var(--dim);font-size:11px}
+.clock{font:600 18px var(--mono)}
+.live.sim{color:var(--warn)}.live.sim:before{background:var(--warn);box-shadow:0 0 10px var(--warn)}
+.src{display:inline-flex;align-items:center;gap:8px;color:var(--dim);font-size:11px}
+.src select{font:600 13px var(--mono);color:var(--ink);background:#111827;border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-height:36px}
+.src select:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.live{display:inline-flex;align-items:center;gap:6px;color:var(--sell);font-weight:600;font-size:11px}
+.live:before{content:"";width:8px;height:8px;border-radius:50%;background:var(--sell);box-shadow:0 0 10px var(--sell);animation:blink 1.2s infinite}
+@keyframes blink{50%{opacity:.25}}
+.tape{overflow:hidden;white-space:nowrap;border-bottom:1px solid var(--line);background:#0a0e17;height:28px;display:flex;align-items:center}
+.tape .rail{flex:none;display:inline-flex;gap:34px;font-size:12px;will-change:transform}.tape .rail>span{flex:none}
+.tape .rail i{font-style:normal;color:var(--dim)}.tape .b{color:var(--buy)}.tape .s{color:var(--sell)}
+main{display:grid;gap:10px;padding:10px;grid-template-columns:repeat(4,minmax(0,1fr));
+  grid-template-areas:"quotes chart chart chart" "score feed feed sessions" "orb orb verdicts calendar" "journal journal journal backtest";
+  grid-template-rows:340px 320px 480px 440px}
+.panel{grid-area:var(--a);background:linear-gradient(180deg,#0e1320,#0a0e17);border:1px solid var(--line);border-radius:10px;display:flex;flex-direction:column;overflow:hidden;position:relative}
+.panel>header{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line);font-size:11px;font-weight:600;color:#aab6cc;text-transform:none}
+.panel>header:before{content:"";width:6px;height:6px;border-radius:2px;background:var(--acc)}
+.panel>header em{margin-left:auto;font-style:normal;color:var(--dim);font-weight:400}
+.panel .body{flex:1;position:relative;overflow:hidden}
+.foot{display:flex;flex-wrap:wrap;gap:6px 22px;padding:10px 16px 18px;color:var(--dim);font-size:11px;border-top:1px solid var(--line)}
+@media(max-width:1100px){main{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-areas:"quotes quotes" "chart chart" "score sessions" "feed feed" "orb orb" "verdicts calendar" "journal journal" "backtest backtest";grid-template-rows:330px 340px 330px 320px 440px 440px 460px 380px}}
+@media(max-width:640px){main{grid-template-columns:minmax(0,1fr);grid-template-areas:"quotes" "chart" "score" "feed" "sessions" "calendar" "verdicts" "orb" "journal" "backtest";grid-template-rows:330px 320px 330px 320px 300px 360px 440px 380px 520px 420px}
+  .kpis{margin-left:0}}
+@media(prefers-reduced-motion:reduce){.live:before{animation:none}}
+.panel>header{cursor:default;user-select:none}
+main.free{display:block;position:relative}
+main.free .panel{position:absolute;transition:left .18s,top .18s,width .18s,height .18s}
+main.free .panel>header{cursor:grab}
+main.free .panel.dragging,main.free .panel.resizing{transition:none;z-index:10;box-shadow:0 18px 50px #000a;border-color:var(--acc)}
+main.free .panel.dragging>header{cursor:grabbing}
+.panel[hidden]{display:none}
+.ph{position:absolute;border:1px dashed var(--acc);border-radius:10px;background:#8f7bff14;pointer-events:none;transition:all .12s}
+.pc{margin-left:8px;width:22px;height:22px;border:0;border-radius:6px;background:transparent;color:var(--dim);font:16px/1 var(--sans);cursor:pointer;flex:none}
+.pc:hover,.pc:focus-visible{background:#ff5d7326;color:var(--sell);outline:none}
+.rs{display:none;position:absolute;right:0;bottom:0;width:16px;height:16px;cursor:nwse-resize;z-index:3;
+  background:linear-gradient(135deg,transparent 50%,var(--dim) 50%,var(--dim) 58%,transparent 58%,transparent 70%,var(--dim) 70%,var(--dim) 78%,transparent 78%)}
+main.free .rs{display:block}
+.pm{position:relative}
+.pm>button{font:600 13px var(--mono);color:var(--ink);background:#111827;border:1px solid var(--line);border-radius:8px;padding:8px 12px;min-height:36px;cursor:pointer}
+.pm>button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.pm .pop{position:absolute;right:0;top:calc(100% + 6px);z-index:20;min-width:260px;max-height:calc(100vh - 90px);overflow:auto;background:#0e1320;border:1px solid var(--line);border-radius:10px;padding:8px;box-shadow:0 18px 50px #000a;display:grid;gap:2px}
+.pm .pop[hidden]{display:none}
+.pm label{display:flex;gap:8px;align-items:center;padding:6px 8px;border-radius:6px;cursor:pointer;font-size:12px}
+.pm label:hover{background:#ffffff0a}
+.pm input{accent-color:var(--acc)}
+.pm .pop button{margin-top:6px;font:600 12px var(--mono);color:var(--ink);background:#111827;border:1px solid var(--line);border-radius:7px;padding:8px;cursor:pointer}
+.pm small{color:var(--dim);font-size:11px;padding:6px 4px 2px}
+.pm .fitl{border-top:1px solid var(--line);margin-top:6px;padding-top:10px}
+html.fit,html.fit body{overflow-y:hidden}
+.pm .lys{display:grid;gap:4px;border-top:1px solid var(--line);margin-top:6px;padding-top:8px}
+.pm .lys b{font-size:11px;color:var(--dim);font-weight:600;padding:0 4px}
+.pm .lyr{display:flex;gap:4px}
+.pm .lyr button{flex:1;text-align:left;margin:0}
+.pm .lyr .lyx{flex:none;width:34px;text-align:center}
+.pm .lyr .lyx:hover{color:var(--sell)}
+.lyd{position:fixed;inset:0;z-index:50;background:#0008;display:grid;place-items:center}
+.lyd[hidden]{display:none}
+.lyd form{background:#0e1320;border:1px solid var(--line);border-radius:12px;padding:18px;width:min(360px,92vw);display:grid;gap:8px;box-shadow:0 24px 60px #000c}
+.lyd h2{margin:0 0 4px;font:700 16px var(--sans)}
+.lyd label{font-size:11px;color:var(--dim)}
+.lyd input{font:16px var(--mono);color:var(--ink);background:#111827;border:1px solid var(--line);border-radius:8px;padding:9px 10px}
+.lyd input:focus-visible,.lyd button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.lyd .lyw{margin:0;color:var(--warn);font-size:11px}
+.lyd div{display:flex;gap:8px;justify-content:flex-end;margin-top:6px}
+.lyd button{font:600 13px var(--mono);color:var(--ink);background:#111827;border:1px solid var(--line);border-radius:8px;padding:8px 14px;cursor:pointer;min-height:36px}
+.lyd button[type=submit]{background:var(--acc);border-color:var(--acc);color:#07090f}
+.lgb{font:600 13px var(--mono);color:var(--ink);background:#111827;border:1px solid var(--line);border-radius:8px;padding:8px 12px;min-height:36px;cursor:pointer}
+.lgb:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.leg{position:fixed;inset:0;z-index:70;background:#000a;display:grid;place-items:center;padding:16px}
+.leg[hidden]{display:none}
+.leg article{background:#0e1320;border:1px solid var(--line);border-radius:12px;width:min(760px,96vw);max-height:calc(100vh - 32px);overflow:auto;padding:20px 24px;box-shadow:0 24px 60px #000c;font:13px/1.55 var(--sans);color:var(--ink)}
+.leg header{display:flex;align-items:center;gap:12px;position:sticky;top:-20px;background:#0e1320;padding:4px 0 8px;margin-top:-4px}
+.leg h2{margin:0;font:700 19px var(--sans)}
+.leg header button{margin-left:auto;width:32px;height:32px;border:1px solid var(--line);border-radius:8px;background:#111827;color:var(--ink);font:18px/1 var(--sans);cursor:pointer}
+.leg header button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.leg h3{margin:18px 0 6px;font:700 14px var(--sans);color:#c9d3ea}
+.leg p,.leg ul{margin:0 0 8px}.leg ul{padding-left:20px}.leg li{margin:3px 0}
+.leg b{color:#fff}.leg .k{color:var(--buy)}.leg .s{color:var(--sell)}.leg .w{color:var(--warn)}
+.leg code{font:12px var(--mono);background:#111827;border-radius:4px;padding:1px 5px}
+.leg .warn{border:1px solid #6b5a16;background:#ffcc4d12;border-radius:8px;padding:10px 12px;margin-top:16px}
+#errs{position:fixed;bottom:0;left:0;right:0;background:#400;color:#fff;font-size:12px;white-space:pre-wrap;display:none;z-index:99;padding:6px}
+#upd{position:fixed;right:14px;bottom:44px;z-index:60;max-width:380px;padding:9px 13px;border-radius:9px;background:#141b2c;border:1px solid #2a3550;color:#cfd8ea;font-size:12px;box-shadow:0 8px 24px #0008;display:none;align-items:center;gap:8px}
+#upd.on{display:flex}#upd i{width:8px;height:8px;border-radius:50%;background:#6aa7ff;flex:none}
+#upd.ok i{background:var(--buy)}#upd.err i{background:var(--sell)}#upd.busy i{animation:updp 1s infinite}
+@keyframes updp{50%{opacity:.25}}
+#trade{display:none;align-items:center;gap:8px;font:600 11px var(--mono);padding:5px 6px 5px 10px;border-radius:8px;border:1px solid var(--line);background:#111827;cursor:pointer}
+#trade.on{display:inline-flex}#trade.demo{border-color:#6b5a16;color:var(--warn)}#trade.live{border-color:#7a2233;color:var(--sell)}#trade.halted{opacity:.75}
+#trade i{font-style:normal;color:var(--dim);font-weight:400}#trade button{font:700 11px var(--mono);padding:4px 8px;border-radius:6px;border:0;background:var(--sell);color:#07090f;cursor:pointer}
+#trade button:focus-visible,#trade:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.acct{font:600 11px var(--mono);color:var(--dim);display:inline-flex;gap:6px;align-items:center;padding:5px 9px;border:1px solid var(--line);border-radius:8px;background:#111827;cursor:pointer}
+.acct[hidden]{display:none}
+.acct b{color:var(--ink)}.acct.demo b{color:var(--warn)}.acct.live b{color:var(--sell)}
+.sess{font:600 11px var(--mono);color:var(--dim)}.sess b{color:var(--buy)}.sess b.c{color:var(--sell)}
+.leg table{border-collapse:collapse;margin:4px 0 8px}.leg td{padding:2px 10px 2px 0;font:12px var(--mono)}
+</style>
+</head>
+<body>
+<div id="upd"><i></i><span></span></div>
+<div class="top">
+  <div class="brand"><div class="logo">FX</div><div><h1>Signal Grid FX</h1><small id="sub">sygnały KUP/SPRZEDAJ dla rynku forex</small></div></div>
+  <span class="live" id="mode">ŁĄCZENIE…</span>
+  <label class="src">Źródło <select id="src"><option value="ctrader">cTrader (IC Markets)</option><option value="symulacja">Symulacja (bez sieci)</option></select></label>
+  <span class="acct" id="acct" role="button" tabindex="0" title="Konto cTrader: logowanie i wybór konta (⌥⌘L)" hidden></span>
+  <span class="sess" id="sess"></span>
+  <div id="trade" role="button" tabindex="0" title="Handel — kliknij, aby otworzyć ustawienia i pozycje (⌥⌘T)"><span id="tradetxt"></span><button id="tradestop" title="Wyłącznik awaryjny (⌥⌘K)">STOP</button></div>
+  <button class="lgb" id="legbtn" title="Jak działa aplikacja (w aplikacji: Pomoc → Legenda, ⇧⌘/)">? Legenda</button>
+  <div class="kpis" id="kpis"></div>
+  <div class="clock" id="clock">--:--:--</div>
+</div>
+<div class="tape"><div class="rail" id="rail"></div></div>
+<main>
+  <section class="panel" style="--a:quotes" data-panel="quotes"><header>Kwotowania · bid / ask / spread<em>8 par</em></header><div class="body"></div></section>
+  <section class="panel" style="--a:chart" data-panel="chart"><header>Wykres · świece, EMA20/50 i sygnały<em>ceny bid</em></header><div class="body"></div></section>
+  <section class="panel" style="--a:score" data-panel="score"><header>Ocena · wskaźniki → sygnał<em>wybrana para</em></header><div class="body"></div></section>
+  <section class="panel" style="--a:feed" data-panel="feed"><header>Sygnały na żywo<em>SL/TP w pipsach</em></header><div class="body"></div></section>
+  <section class="panel" style="--a:sessions" data-panel="sessions"><header>Sesje · Azja / Londyn / Nowy Jork<em>Twój czas</em></header><div class="body"></div></section>
+  <section class="panel" style="--a:orb" data-panel="orb"><header>Orb · pary i wskaźniki<em>przeciągnij: obrót</em></header><div class="body"></div></section>
+  <section class="panel" style="--a:verdicts" data-panel="verdicts"><header>Werdykty · ocena 0–100<em>router agentów</em></header><div class="body"></div></section>
+  <section class="panel" style="--a:calendar" data-panel="calendar"><header>Kalendarz makro · wyciszanie<em>duży wpływ</em></header><div class="body"></div></section>
+  <section class="panel" style="--a:journal" data-panel="journal"><header>Dziennik sygnałów · próbne transakcje w pipsach<em>bez filtra i z filtrem H4</em></header><div class="body"></div></section>
+  <section class="panel" style="--a:backtest" data-panel="backtest"><header>Backtest · 2 lata, M15 / H1 / H4<em>z kosztami</em></header><div class="body"></div></section>
+</main>
+<div class="foot"><span id="note">Sygnały są podpowiedzią z prostych reguł na wskaźnikach. Dziennik i backtest liczą transakcje próbne (bez pieniędzy). To nie jest porada inwestycyjna i nie ma obietnicy zysku.</span><span id="sigcount"></span></div>
+<div class="leg" id="leg" hidden role="dialog" aria-modal="true" aria-labelledby="legt"><article>
+<header><h2 id="legt">Legenda · jak działa Signal Grid FX</h2><button id="legx" aria-label="Zamknij legendę">×</button></header>
+<p>Aplikacja śledzi na bieżąco 8 par i podpowiada, kiedy kupić, a kiedy sprzedać: <b>EUR/USD, GBP/USD, USD/JPY, USD/CHF, AUD/USD, USD/CAD, EUR/JPY i XAU/USD</b> (złoto).</p>
+<h3>1. Skąd bierze dane</h3>
+<ul><li><b>cTrader (IC Markets)</b>: po zalogowaniu (menu Konto, ⌥⌘L) aplikacja łączy się z cTrader Open API i pobiera prawdziwe kwotowania bid/ask oraz świece. Może to być <b>konto demo</b> albo <b>live</b> — dane rynkowe są te same, różni się tylko to, czy w ogóle wolno handlować.</li>
+<li>Bez logowania albo po wybraniu „Symulacja” działa <b>symulacja rynku bez sieci</b> (napis SYMULACJA w nagłówku). W symulacji świeca trwa 3 s zamiast 15 min, żeby coś się działo.</li>
+<li>Kalendarz danych makro pobierany jest z publicznego kalendarza ekonomicznego (Forex Factory). Gdy jest niedostępny, aplikacja zna tylko przybliżony termin NFP (pierwszy piątek miesiąca).</li></ul>
+<h3>2. Co z nich liczy</h3>
+<p>Dla każdej pary, na świecach <b>M15</b>, liczy 6 wskaźników w skali od −1 (za sprzedażą) do +1 (za kupnem):</p>
+<table><tr><td>Momentum</td><td>20%</td><td>czy cena rośnie lub spada w ostatnich 10 świecach</td></tr><tr><td>Z-score</td><td>20%</td><td>jak daleko cena odjechała od średniej (oczekiwany powrót)</td></tr>
+<tr><td>MACD</td><td>18%</td><td>czy krótka średnia przyspiesza względem długiej</td></tr><tr><td>Trend</td><td>18%</td><td>EMA20 względem EMA50 na M15</td></tr>
+<tr><td>RSI</td><td>14%</td><td>czy rynek jest „wykupiony” albo „wyprzedany”</td></tr><tr><td>Zmienność ATR</td><td>10%</td><td>czy ruch nabiera siły (rośnie typowy zakres świecy)</td></tr></table>
+<p>Razem dają jedną <b>ocenę od −1 do +1</b>. Panel „Ocena” pokazuje, jak składa się dla wybranej pary.</p>
+<h3>3. Co konkretnie generuje</h3>
+<ul><li><b>Sygnał <span class="k">KUP</span> albo <span class="s">SPRZEDAJ</span></b>, gdy na <b>zamknięciu świecy</b> ocena przekroczy próg <b>±0,38</b> (jak w Signal Grid Crypto). Odstęp między sygnałami tej samej pary to 15 s, jak w Crypto; ponieważ sygnał sprawdzany jest raz na świecę, w praktyce to najwyżej jeden sygnał na świecę. <b>Pewność</b> = |ocena| × 1,4 (maks. 99%). Kupno i sprzedaż są traktowane tak samo.</li>
+<li><b>SL i TP</b> od razu przy sygnale: SL = <b>1,5 × ATR(14)</b> (typowy zakres świecy), TP = <b>3 × SL</b> (R:R 1:3). Jedna wygrana pokrywa trzy przegrane.</li>
+<li><b>Filtr trendu H4</b>: na świecach 4-godzinnych KUP zgodny z trendem, gdy EMA20 &gt; EMA50; SPRZEDAJ, gdy EMA20 &lt; EMA50. Sygnał przeciw trendowi jest pokazywany, ale nie wchodzi do wariantu „z filtrem” ani do handlu (gdy filtr włączony).</li>
+<li><b>Werdykt 0–100</b> co sekundę dla każdej pary: agenci <b>Trend</b>, <b>Rewersja</b>, <b>Zmienność</b>, <b>Tarcza</b> (ryzyko: szeroki spread, dane makro, zamknięty rynek, kierunek przeciw H4), <b>Przewaga</b> (szansa dojścia do TP przed SL z symulacji Monte Carlo) i <b>Router</b>: <span class="k">ALERT</span> ≥ 70 · <span class="w">OBSERWUJ</span> 45–69 · POMIŃ &lt; 45 · <span class="s">BLOKADA</span>, gdy Tarcza &lt; 30. Werdykt opisuje sytuację na bieżąco; sam nie jest sygnałem. Orb pokazuje to samo jako chmurę: dalej od środka = wyższy werdykt, góra = KUP, dół = SPRZEDAJ.</li></ul>
+<h3>4. Godziny rynku, sesje i dane makro</h3>
+<ul><li>Forex działa od <b>niedzieli 17:00 do piątku 17:00 czasu Nowego Jorku</b> (w Polsce zwykle niedziela 23:00 → piątek 23:00). W weekend rynek jest zamknięty: nie ma sygnałów ani zleceń. Złoto ma codzienną przerwę 17:00–18:00 NY.</li>
+<li>Panel „Sesje” pokazuje Azję (Tokio 9–18), Londyn (8–17) i Nowy Jork (8–17) w lokalnym czasie tych miast, przeliczone na Twój zegar.</li>
+<li>Wokół ważnych danych (<b>NFP, CPI, decyzje banków centralnych</b> i inne o dużym wpływie) sygnały pary są <b>wyciszane</b> od 30 min przed do 30 min po publikacji, dla walut z tej pary (złoto: USD). Wyciszony sygnał widać na szaro, ale nie trafia do dziennika ani do handlu.</li></ul>
+<h3>5. Pipsy i koszty</h3>
+<ul><li>Wyniki są w <b>pipsach</b>: 0,0001 dla par z USD/EUR/GBP/CHF/AUD/CAD, 0,01 dla par z JPY, 0,1 USD dla złota (albo wartość, którą poda cTrader).</li>
+<li>Koszt transakcji = <b>prawdziwy spread z cTradera</b> (kupno po ask, sprzedaż po bid) + <b>prowizja IC Markets Raw</b>: 3 USD za stronę od 100 000 USD obrotu (gdy cTrader poda własną stawkę dla symbolu, ma ona pierwszeństwo).</li></ul>
+<h3>6. Dziennik sygnałów (sprawdzanie przed handlem)</h3>
+<ul><li>Każdy niewyciszony sygnał na <b>prawdziwych cenach</b> staje się <b>próbną transakcją</b> (bez pieniędzy) z tym samym SL/TP i kosztami. Wynik: TP albo SL, w pipsach netto.</li>
+<li>Dwa warianty obok siebie: <b>bez filtra</b> i <b>z filtrem H4</b>; w każdym najwyżej jedna otwarta próbna pozycja na parę.</li>
+<li><b>Próg opłacalności</b> (żółta kreska) to trafność, przy której wychodzi się na zero po kosztach, przy R:R 1:3 około 25–30%. Ocena przewagi pojawia się dopiero po <b>30 rozliczonych</b> transakcjach, a „przewaga prawdopodobna” tylko wtedy, gdy cały 95% przedział niepewności jest nad progiem.</li>
+<li><b>Eksport CSV</b> zapisuje wszystkie wpisy. Sygnały z symulacji nigdy nie trafiają do dziennika.</li></ul>
+<h3>7. Backtest</h3>
+<ul><li>Pobiera z cTradera <b>2 lata świec M15, H1 i H4</b> dla 8 par i sprawdza te same reguły co na żywo, z kosztami, w porównaniu z „kup i trzymaj”. Wyniki: <code>wyniki.csv</code>, <code>transakcje.csv</code> i <code>README.md</code> prostym językiem, w folderze Dokumenty/Signal Grid FX.</li>
+<li>Spread w backteście to średni spread zmierzony na żywo (albo typowy dla IC Markets, gdy brak pomiaru), bo historyczne świece nie zawierają spreadu. Z danych makro w historii znany jest tylko przybliżony termin NFP.</li></ul>
+<h3>8. Handel (opcjonalny, domyślnie wyłączony)</h3>
+<ul><li>Kolejność jest wymuszona: najpierw <b>konto demo IC Markets</b>, na nim <b>tryb z potwierdzeniem</b> (okienko przy każdym zleceniu), dopiero potem <b>automat</b>. Konto live odblokowuje się po 10 zamkniętych transakcjach na demo, a automat po 5 potwierdzonych zleceniach na danym koncie.</li>
+<li>Limity: <b>ryzyko na transakcję</b> w % konta (domyślnie 0,5%, wielkość pozycji liczona z odległości SL), <b>dzienna strata</b> (domyślnie 2%, potem blokada do północy), <b>najwyżej 3 pozycje</b>, <b>dźwignia najwyżej 1:10</b> (łączna wartość pozycji ≤ 10 × kapitał), jedna pozycja na parę.</li>
+<li><b>SL i TP są ustawiane u brokera razem ze zleceniem.</b> Jeśli broker ich nie potwierdzi, aplikacja próbuje je dopisać, a gdy się nie uda, od razu zamyka pozycję.</li>
+<li>Zlecenia tylko z sygnałów na prawdziwych danych, nigdy z symulacji, nie w weekend i nie w oknie wyciszenia. <b>STOP</b> w nagłówku albo <b>⌥⌘K</b> to wyłącznik awaryjny.</li></ul>
+<h3>9. Okna paneli</h3>
+<p>Panele można przeciągać za nagłówek, zmieniać ich rozmiar (róg w prawym dole) i zamykać (×). Menu <b>Panele</b> w nagłówku przywraca zamknięte. <b>⌥⌘U</b> porządkuje panele (wypełnia puste miejsca), ⌥⌘0 przywraca domyślny układ, ⌥⌘S zapisuje własny układ.</p>
+<p class="warn"><b>Ważne:</b> to proste reguły na wskaźnikach technicznych, a nie sprawdzona strategia. Nie wiadomo, czy na prawdziwym rynku zarabiają. Najpierw backtest i dziennik (co najmniej 30 rozliczonych transakcji), potem konto demo. To nie jest porada inwestycyjna i nie ma obietnicy zysku.</p>
+</article></div>
+<script>
+{const d=document.getElementById('leg'),b=document.getElementById('legbtn');let back=null;
+ const open=()=>{if(!d.hidden)return;back=document.activeElement;d.hidden=false;document.getElementById('legx').focus()};
+ const close=()=>{d.hidden=true;if(back&&back.focus)back.focus()};
+ window.SG_LEGEND=()=>d.hidden?open():close();
+ b.addEventListener('click',open); document.getElementById('legx').addEventListener('click',close);
+ d.addEventListener('click',e=>{if(e.target===d)close()});
+ addEventListener('keydown',e=>{if(e.key==='Escape'&&!d.hidden)close();});}
+</script>
+<div id="errs"></div>
+<script>/*CORE*/</script>
+<script>/*PANELS*/</script>
+<script>/*APP*/</script>
+</body>
+</html>

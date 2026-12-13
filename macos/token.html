@@ -1,0 +1,14 @@
+<!DOCTYPE html><html lang="pl"><head><meta charset="utf-8"><title>Token GitHub</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self'">
+<style>body{margin:0;padding:20px;background:#0c1019;color:#d7e0ef;font:13px/1.5 -apple-system,system-ui,sans-serif}
+h1{font-size:15px;margin:0 0 8px}p{color:#9aa7bd;margin:0 0 12px}a{color:#8f7bff}
+input{width:100%;box-sizing:border-box;font:13px ui-monospace,Menlo,monospace;padding:9px 10px;border-radius:7px;border:1px solid #243047;background:#111827;color:#d7e0ef}
+.row{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
+button{font:600 13px -apple-system,system-ui;padding:7px 14px;border-radius:7px;border:1px solid #243047;background:#111827;color:#d7e0ef;cursor:pointer}
+button.p{background:#8f7bff;border-color:#8f7bff;color:#07090f}#st{color:#9aa7bd;margin-top:8px;min-height:18px}</style></head>
+<body><h1>Token GitHub do aktualizacji</h1>
+<p>Repozytorium jest prywatne. Utwórz token typu <b>fine-grained</b> z dostępem tylko do <code>K0V4L/SignalGridFX</code> i uprawnieniem <b>Contents: Read-only</b>, potem wklej go tutaj. Token jest szyfrowany w pęku kluczy macOS.</p>
+<input id="t" type="password" placeholder="github_pat_…" autocomplete="off" spellcheck="false">
+<div id="st"></div>
+<div class="row"><button id="clr">Usuń token</button><button id="cancel">Anuluj</button><button id="ok" class="p">Zapisz i sprawdź</button></div>
+<script src="token.js"></script></body></html>

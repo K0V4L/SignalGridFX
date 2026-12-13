@@ -1,0 +1,28 @@
+Signal Grid FX — instalacja na macOS
+====================================
+
+1. Rozpakuj ZIP pasujący do Twojego Maca:
+   - Signal-Grid-FX-macOS-arm64.zip — Mac z procesorem M1/M2/M3/M4 (Apple)
+   - Signal-Grid-FX-macOS-x64.zip   — starszy Mac z procesorem Intel
+   (Sprawdzisz w menu  → Ten Mac → „Układ” lub „Procesor”.)
+
+2. Przeciągnij „Signal Grid FX.app” do folderu Aplikacje.
+
+3. Aplikacja nie jest podpisana certyfikatem Apple, więc za pierwszym razem
+   otwórz Terminal i wklej jedną linię (zdejmuje blokadę kwarantanny i podpisuje lokalnie):
+
+   xattr -cr "/Applications/Signal Grid FX.app" && codesign --force --deep --sign - "/Applications/Signal Grid FX.app"
+
+4. Uruchom Signal Grid FX. Bez logowania działa symulacja.
+
+5. Połączenie z IC Markets (cTrader):
+   a) Na https://openapi.ctrader.com zarejestruj aplikację (Applications → Add new app).
+   b) W „Redirect URIs” dodaj dokładnie:  http://localhost:5718/callback
+   c) W Signal Grid FX: menu Konto → Połączenie z cTraderem… (⌥⌘L), wklej Client ID i Client Secret,
+      kliknij „Zaloguj przez cTrader” i zgódź się w przeglądarce. Domyślnie wybierane jest konto demo.
+
+6. Aktualizacje: menu Aktualizacje → Token GitHub… (token fine-grained z dostępem tylko do
+   K0V4L/SignalGridFX i uprawnieniem Contents: Read-only). Kolejne wersje instalują się same.
+
+Handel jest domyślnie wyłączony. Sygnały to proste reguły na wskaźnikach, bez potwierdzonej przewagi.
+To nie jest porada inwestycyjna.

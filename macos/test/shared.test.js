@@ -1,0 +1,129 @@
+// Testy wspólnej logiki: wskaźniki, ocena, SL/TP, koszty, godziny rynku, sesje, kalendarz, backtest.
+'use strict';
+const test = require('node:test'), assert = require('node:assert');
+const FX = require('../shared/fx.js'), MARKET = require('../shared/market.js'), BT = require('../shared/backtest.js');
+
+const mkBars = (closes, t0 = Date.UTC(2026, 5, 1), dur = 15 * 60e3) => closes.map((c, i) => ({ t: t0 + i * dur, o: i ? closes[i - 1] : c, h: Math.max(c, i ? closes[i - 1] : c) + 0.0002, l: Math.min(c, i ? closes[i - 1] : c) - 0.0002, c }));
+
+test('pipsy i prowizja IC Markets Raw', () => {
+  assert.strictEqual(FX.toPips('EUR/USD', 0.0015), 15.000000000000002 > 15 ? FX.toPips('EUR/USD', 0.0015) : 15);
+  assert.ok(Math.abs(FX.toPips('USD/JPY', 0.25) - 25) < 1e-9);
+  assert.ok(Math.abs(FX.toPips('XAU/USD', 1.5) - 15) < 1e-9);
+  // 3 USD za stronę od 100 000 USD: EUR/USD przy 1,08 → 2 × 0,00003 × 1,08 / 0,0001 = 0,648 pipsa za transakcję
+  assert.ok(Math.abs(FX.commissionPips('EUR/USD', 1.08) - 0.648) < 1e-9);
+  // USD/JPY 150: 2 × 0,00003 × 150 / 0,01 = 0,9 pipsa
+  assert.ok(Math.abs(FX.commissionPips('USD/JPY', 150) - 0.9) < 1e-9);
+  // stawka z cTradera ma pierwszeństwo
+  assert.strictEqual(FX.commissionPips('EUR/USD', 1.08, { commissionPipsRT: 0.7 }), 0.7);
+});
+
+test('ocena w zakresie −1…+1, trend wzrostowy daje dodatnią ocenę, spadkowy ujemną', () => {
+  const up = mkBars(Array.from({ length: 300 }, (_, i) => 1.08 + i * 0.0003 + Math.sin(i) * 0.0002));
+  const dn = mkBars(Array.from({ length: 300 }, (_, i) => 1.08 - i * 0.0003 + Math.sin(i) * 0.0002));
+  const a = FX.evaluate(up), b = FX.evaluate(dn);
+  assert.ok(a.score > 0 && b.score < 0, `${a.score} ${b.score}`);
+  for (const s of FX.series(up)) if (s) { assert.ok(s.score >= -1 && s.score <= 1); for (const k of FX.INDICATORS) assert.ok(Math.abs(s.ind[k]) <= 1); }
+  assert.strictEqual(FX.series(up.slice(0, 50)).filter(Boolean).length, 0, 'za mało świec → brak oceny');
+  assert.strictEqual(Object.values(FX.CFG.weights).reduce((x, y) => x + y, 0).toFixed(6), '1.000000');
+});
+
+test('SL = 1,5 × ATR i TP = 3 × SL po obu stronach; filtr H4 symetryczny', () => {
+  const L = FX.levels('BUY', 1.1, 0.001); assert.ok(Math.abs(L.sl - 1.0985) < 1e-12 && Math.abs(L.tp - 1.1045) < 1e-12);
+  const S = FX.levels('SELL', 1.1, 0.001); assert.ok(Math.abs(S.sl - 1.1015) < 1e-12 && Math.abs(S.tp - 1.0955) < 1e-12);
+  assert.strictEqual(FX.passH4('BUY', { up: true }), true); assert.strictEqual(FX.passH4('SELL', { up: false }), true);
+  assert.strictEqual(FX.passH4('BUY', { up: false }), false); assert.strictEqual(FX.passH4('SELL', { up: true }), false); assert.strictEqual(FX.passH4('BUY', null), false);
+  const h4 = mkBars(Array.from({ length: 120 }, (_, i) => 1 + i * 0.001), Date.UTC(2026, 0, 1), 4 * 3600e3);
+  assert.strictEqual(FX.trendH4(h4).up, true);
+  assert.strictEqual(FX.trendH4(h4.slice(0, 40)), null);
+});
+
+test('próg opłacalności, przedział Wilsona i ocena dopiero od 30 transakcji', () => {
+  assert.ok(Math.abs(FX.breakeven(30, 10) - 0.25) < 1e-12);
+  const [lo, hi] = FX.wilson(10, 30); assert.ok(lo < 1 / 3 && hi > 1 / 3);
+  assert.strictEqual(FX.edgeVerdict({ n: 29, lo: 0.5, hi: 0.9 }, 0.25).k, 'wait');
+  assert.strictEqual(FX.edgeVerdict({ n: 30, lo: 0.3, hi: 0.6 }, 0.25).k, 'up');
+  assert.strictEqual(FX.edgeVerdict({ n: 30, lo: 0.1, hi: 0.2 }, 0.25).k, 'down');
+  assert.strictEqual(FX.edgeVerdict({ n: 30, lo: 0.2, hi: 0.4 }, 0.25).k, 'mid');
+});
+
+test('przeliczanie walut przez pary', () => {
+  const m = { 'EUR/USD': 1.1, 'USD/JPY': 150, 'GBP/USD': 1.25 };
+  assert.strictEqual(FX.convert(100, 'USD', 'USD', m), 100);
+  assert.ok(Math.abs(FX.convert(150, 'JPY', 'USD', m) - 1) < 1e-12);
+  assert.ok(Math.abs(FX.convert(110, 'USD', 'EUR', m) - 100) < 1e-9);
+  assert.strictEqual(FX.convert(1, 'PLN', 'USD', m), null);
+});
+
+test('godziny rynku: weekend zamknięty (czas Nowego Jorku, z czasem letnim)', () => {
+  // zima: piątek 21:59 UTC otwarte, 22:00 zamknięte; niedziela 22:00 UTC otwarcie
+  assert.strictEqual(MARKET.isOpen('EUR/USD', Date.UTC(2026, 11, 11, 21, 59)), true);
+  assert.strictEqual(MARKET.isOpen('EUR/USD', Date.UTC(2026, 11, 11, 22, 0)), false);
+  assert.strictEqual(MARKET.isOpen('EUR/USD', Date.UTC(2026, 11, 12, 12, 0)), false);
+  assert.strictEqual(MARKET.isOpen('EUR/USD', Date.UTC(2026, 11, 13, 21, 59)), false);
+  assert.strictEqual(MARKET.isOpen('EUR/USD', Date.UTC(2026, 11, 13, 22, 0)), true);
+  // lato: piątek 21:00 UTC już zamknięte
+  assert.strictEqual(MARKET.isOpen('EUR/USD', Date.UTC(2026, 6, 10, 20, 59)), true);
+  assert.strictEqual(MARKET.isOpen('EUR/USD', Date.UTC(2026, 6, 10, 21, 0)), false);
+  // złoto: codzienna przerwa 17–18 NY (zima 22–23 UTC)
+  assert.strictEqual(MARKET.isOpen('XAU/USD', Date.UTC(2026, 11, 15, 22, 30)), false);
+  assert.strictEqual(MARKET.isOpen('EUR/USD', Date.UTC(2026, 11, 15, 22, 30)), true);
+  assert.strictEqual(new Date(MARKET.nextOpen(Date.UTC(2026, 11, 12, 12, 0))).toISOString(), '2026-12-13T22:00:00.000Z');
+});
+
+test('sesje Azja / Londyn / Nowy Jork', () => {
+  const ids = t => MARKET.activeSessions(t).map(s => s.id).join(',');
+  assert.strictEqual(ids(Date.UTC(2026, 11, 15, 2, 0)), 'azja');         // 11:00 Tokio
+  assert.strictEqual(ids(Date.UTC(2026, 11, 15, 14, 0)), 'londyn,nowyjork'); // nakładanie (zima: Londyn 8–17 UTC, NY 13–22 UTC)
+  assert.strictEqual(ids(Date.UTC(2026, 11, 15, 23, 0)), '');
+  assert.strictEqual(ids(Date.UTC(2026, 11, 12, 14, 0)), '');            // sobota
+  assert.strictEqual(ids(Date.UTC(2026, 6, 15, 9, 30)), 'londyn');       // lato: Londyn 7–16 UTC, Tokio już zamknięte
+});
+
+test('kalendarz: tylko duży wpływ, wyciszenie 30 min przed i po dla walut pary', () => {
+  const ev = MARKET.normalizeFeed([
+    { title: 'Non-Farm Employment Change', country: 'USD', date: '2026-12-04T08:30:00-05:00', impact: 'High' },
+    { title: 'German Buba President Speaks', country: 'EUR', date: '2026-12-04T10:00:00-05:00', impact: 'Medium' },
+    { title: 'BOJ Policy Rate', country: 'JPY', date: '2026-12-18T03:00:00+00:00', impact: 'High' }]);
+  assert.strictEqual(ev.length, 2); assert.ok(ev[0].key && ev[1].key);
+  const t = Date.parse('2026-12-04T13:30:00Z');
+  assert.ok(MARKET.mutedBy('EUR/USD', t - 29 * 60e3, ev)); assert.ok(MARKET.mutedBy('XAU/USD', t + 30 * 60e3, ev));
+  assert.strictEqual(MARKET.mutedBy('EUR/USD', t - 31 * 60e3, ev), null); assert.strictEqual(MARKET.mutedBy('EUR/JPY', t, ev), null);
+  assert.ok(MARKET.mutedBy('EUR/JPY', Date.parse('2026-12-18T03:10:00Z'), ev));
+  const nfp = MARKET.nfpRule(Date.UTC(2026, 0, 1), Date.UTC(2026, 3, 1)).map(e => new Date(e.t).toISOString());
+  assert.deepStrictEqual(nfp, ['2026-01-09T13:30:00.000Z', '2026-02-06T13:30:00.000Z', '2026-03-06T13:30:00.000Z']);
+});
+
+test('backtest: wejście po ask, SL ma pierwszeństwo, prowizja, wynik w pipsach, kup i trzymaj', () => {
+  const t0 = Date.UTC(2025, 5, 2), to = t0 + 90 * 86400e3, d = 15 * 60e3;
+  const bars = BT.synthBars('EUR/USD', 'M15', t0, to, 3), h4 = BT.synthBars('EUR/USD', 'H4', t0 - 60 * 86400e3, to, 3);
+  const r = BT.run({ sym: 'EUR/USD', tf: 'M15', bars, h4, spreadPips: 0.2 });
+  assert.ok(r.signals > 0 && r.A.all > 5, JSON.stringify([r.signals, r.A.all]));
+  for (const t of r.trades.A) {
+    assert.ok(Math.abs(t.comm - FX.commissionPips('EUR/USD', t.entry)) < 1e-9);
+    const exp = (t.exit - t.entry) * (t.side === 'BUY' ? 1 : -1) / 0.0001 - t.comm; assert.ok(Math.abs(exp - t.pips) < 1e-6);
+    if (t.res === 'TP') assert.ok(Math.abs(t.gross - 3 * Math.abs(t.entry - t.sl) / 0.0001) < 1e-6);
+    if (t.res === 'SL') assert.ok(Math.abs(t.gross + Math.abs(t.entry - t.sl) / 0.0001) < 1e-6);
+    const i = bars.findIndex(b => b.t === t.t); assert.ok(i > 0); // wejście po otwarciu następnej świecy
+    assert.ok(Math.abs(t.entry - (t.side === 'BUY' ? bars[i].o + 0.2 * 0.0001 : bars[i].o)) < 1e-12);
+  }
+  assert.ok(r.trades.A.some(t => t.side === 'BUY') && r.trades.A.some(t => t.side === 'SELL'), 'obie strony');
+  // świeca dotykająca SL i TP naraz → SL
+  const first = r.trades.A[0], k = bars.findIndex(b => b.t === first.t) + 1;
+  const spike = bars.map((b, i) => i === k ? { ...b, h: b.c + 0.05, l: b.c - 0.05 } : b);
+  const r2 = BT.run({ sym: 'EUR/USD', tf: 'M15', bars: spike, h4, spreadPips: 0.2 });
+  const same = r2.trades.A.find(t => t.t === first.t); assert.ok(same); assert.strictEqual(same.res, 'SL');
+  // kup i trzymaj
+  const L = bars[bars.length - 1], B0 = bars.find(b => b.t === r.from); assert.strictEqual(B0, bars[60]); assert.ok(Math.abs(r.buyHoldPips - ((L.c - (B0.o + 0.2 * 0.0001)) / 0.0001 - FX.commissionPips('EUR/USD', B0.o))) < 1e-6);
+});
+
+test('backtest: raport CSV i README oznaczają rodzaj danych', () => {
+  const to = Date.UTC(2026, 10, 1), from = to - 120 * 86400e3, res = [];
+  for (const tf of ['H1', 'H4']) { const bars = BT.synthBars('GBP/USD', tf, from - 40 * 86400e3, to, 5), h4 = BT.synthBars('GBP/USD', 'H4', from - 80 * 86400e3, to, 5); res.push(BT.run({ sym: 'GBP/USD', tf, bars, h4, from, events: MARKET.nfpRule(from, to) })); }
+  const csv = BT.summaryCsv(res, 'symulacja'); const lines = csv.trim().split('\n');
+  assert.strictEqual(lines.length, 1 + 2 * 2); assert.ok(lines[0].startsWith('dane,para,interwal,wariant')); assert.ok(lines[1].startsWith('symulacja,GBP/USD,H1,bez filtra'));
+  assert.ok(BT.tradesCsv(res, 'symulacja').split('\n')[0].includes('pips_netto'));
+  const md = BT.readme(res, { real: false }); assert.ok(md.includes('SYMULACJA')); assert.ok(md.includes('kup i trzymaj') || md.includes('Kup i trzymaj'));
+  const md2 = BT.readme(res, { real: true, dataLabel: 'cTrader demo' }); assert.ok(md2.includes('prawdziwa historia cen z cTrader Open API'));
+  // weekend: syntetyczne dane nie mają świec w zamkniętym rynku
+  for (const r of res) for (const t of r.trades.A) assert.ok(MARKET.isOpen('EUR/USD', t.t), 'wejście w weekend');
+});

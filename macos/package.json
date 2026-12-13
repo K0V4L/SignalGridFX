@@ -1,0 +1,21 @@
+{
+  "name": "signal-grid-fx",
+  "productName": "Signal Grid FX",
+  "version": "1.0.0",
+  "description": "Sygnały KUP/SPRZEDAJ dla rynku forex na danych z IC Markets (cTrader Open API)",
+  "main": "main.js",
+  "scripts": {
+    "start": "npm run prepare-app && electron .",
+    "build:mac": "npm run prepare-app && electron-packager . \"Signal Grid FX\" --platform=darwin --arch=arm64,x64 --icon=icon.icns --out=out --overwrite --app-bundle-id=app.signalgrid.fx --ignore=^/out --ignore=^/test",
+    "prepare-shared": "rm -rf shared && cp -R ../shared shared",
+    "prepare-app": "npm run prepare-shared && mkdir -p app && ../web/build.sh $PWD/app/index.html",
+    "test": "npm run prepare-shared && node --test test/*.test.js"
+  },
+  "dependencies": {
+    "ws": "8.18.3"
+  },
+  "devDependencies": {
+    "electron": "45.7.0",
+    "@electron/packager": "20.3.0"
+  }
+}

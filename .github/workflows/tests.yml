@@ -1,0 +1,27 @@
+# Testy przy każdym PR: logika sygnałów, backtestu, dziennika, cTrader (atrapa serwera) i handlu. Bez sieci i bez kluczy.
+name: Testy
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: macos/package-lock.json
+      - name: Instalacja zależności (bez pobierania Electrona)
+        working-directory: macos
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+        run: npm ci
+      - name: Testy
+        working-directory: macos
+        run: npm test
+      - name: Złożenie dashboardu
+        run: web/build.sh /tmp/dist.html && test -s /tmp/dist.html

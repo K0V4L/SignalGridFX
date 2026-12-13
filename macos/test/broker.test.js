@@ -1,0 +1,91 @@
+// cTrader Open API: klient JSON, połączenie, konta, symbole, kwotowania, świece i zlecenia na atrapie serwera (bez sieci).
+'use strict';
+const test = require('node:test'), assert = require('node:assert');
+const fs = require('fs'), os = require('os'), path = require('path');
+const { createClient, decodeBars, PT } = require('../ctrader');
+const { createBroker, costFromSymbol } = require('../broker');
+const oauth = require('../oauth');
+const { makeFake } = require('./fake-ctrader');
+const crypt = { available: () => true, encrypt: s => Buffer.from('X' + s), decrypt: b => b.toString().slice(1) };
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'sgfx-'));
+const wait = (cond, ms = 20000) => new Promise((res, rej) => { const t0 = Date.now(); const k = setInterval(() => { if (cond()) { clearInterval(k); res(); } else if (Date.now() - t0 > ms) { clearInterval(k); rej(new Error('timeout')); } }, 10); });
+
+test('dekodowanie świec: low + delty, /100000, sortowanie', () => {
+  const b = decodeBars([{ low: 108000, deltaOpen: 40, deltaClose: 60, deltaHigh: 100, utcTimestampInMinutes: 2, volume: 5 }, { low: '107990', deltaOpen: '0', deltaClose: '10', deltaHigh: '20', utcTimestampInMinutes: '1' }], 5);
+  assert.deepStrictEqual(b[1], { t: 120000, o: 1.0804, h: 1.081, l: 1.08, c: 1.0806, v: 5 });
+  assert.strictEqual(b[0].t, 60000);
+});
+
+test('klient: odpowiedź po clientMsgId, błąd jako wyjątek', async () => {
+  const { FakeWS } = makeFake();
+  const c = createClient({ host: 'wss://demo', WebSocketImpl: FakeWS });
+  await c.connect();
+  const r = await c.send(PT.APP_AUTH_REQ, { clientId: 'a', clientSecret: 'b' }); assert.strictEqual(r.type, PT.APP_AUTH_RES);
+  await assert.rejects(c.send(PT.APP_AUTH_REQ, { clientId: 'a', clientSecret: 'zly' }), /Zły sekret/);
+  c.close();
+});
+
+test('koszt z danych symbolu cTradera', () => {
+  assert.deepStrictEqual(costFromSymbol({ commissionType: 1, preciseTradingCommissionRate: 3000000000 }, 0.0001), { rate: 30 / 1e6 });
+  assert.deepStrictEqual(costFromSymbol({ commissionType: 3, preciseTradingCommissionRate: 300000 }, 0.0001), { rate: 0.003 / 100 });
+  assert.ok(Math.abs(costFromSymbol({ commissionType: 4, preciseTradingCommissionRate: 700000000, lotSize: 10000 }, 0.1).commissionPipsRT - 2 * 7 / 100 / 0.1) < 1e-9);
+  assert.strictEqual(costFromSymbol({}, 0.0001), null);
+});
+
+test('broker: bez danych aplikacji → prośba o Client ID; z tokenem → konto demo, symbole, świece, kwotowania', async () => {
+  const dir = tmp(), { S, FakeWS } = makeFake();
+  const b = createBroker({ dir, crypt, WebSocketImpl: FakeWS });
+  await b.start(); assert.strictEqual(b.state, 'need-app');
+  assert.ok(b.setApp('id1', 'sekret').ok);
+  await b.start(); assert.strictEqual(b.state, 'need-login');
+  fs.writeFileSync(path.join(dir, 'ctrader-token.bin'), crypt.encrypt(JSON.stringify({ accessToken: 'T', refreshToken: 'R', expiresAt: Date.now() + 20 * 86400e3 })));
+  const bars = [], ticks = [];
+  b.on('bars', x => bars.push(x)); b.on('tick', x => ticks.push(x));
+  await b.start();
+  assert.strictEqual(b.state, 'live', b.text);
+  assert.strictEqual(b.account.id, 111, 'domyślnie konto demo'); assert.strictEqual(b.ccy, 'USD'); assert.strictEqual(b.balance, 10000);
+  assert.strictEqual(Object.keys(b.symbols).length, 8); assert.strictEqual(b.symbols['USD/JPY'].pip, 0.01); assert.strictEqual(b.symbols['XAU/USD'].pip, 0.1);
+  assert.deepStrictEqual(b.symbols['EUR/USD'].cost, { rate: 30 / 1e6 });
+  assert.ok(bars.some(x => x.sym === 'EUR/USD' && x.tf === 'M15' && x.bars.length > 300));
+  assert.ok(bars.some(x => x.tf === 'H4' && x.bars.length >= 60));
+  for (const x of bars) for (const bar of x.bars) assert.ok(bar.t + { M15: 15 * 60e3, H4: 4 * 3600e3, D1: 86400e3 }[x.tf] <= Date.now(), 'tylko zamknięte świece');
+  assert.ok(S.sent.some(m => m.payloadType === PT.SUBSCRIBE_SPOTS_REQ && m.payload.symbolId.length === 8));
+  S.push(PT.SPOT_EVENT, { symbolId: 1, bid: 108012, ask: 108014 });
+  await wait(() => ticks.length);
+  assert.deepStrictEqual([ticks[0].sym, ticks[0].bid, ticks[0].ask], ['EUR/USD', 1.08012, 1.08014]);
+  // wiadomości z tokenem idą tylko do serwera cTrader
+  assert.ok(S.sent.find(m => m.payloadType === PT.ACCOUNT_AUTH_REQ).payload.accessToken === 'T');
+  // zmiana konta na live → połączenie z serwerem live
+  b.setAccount(222); await wait(() => b.state === 'live' && b.account.id === 222);
+  assert.ok(S.sockets.some(s => /live/.test(s.url)));
+  b.stop();
+});
+
+test('broker: zlecenie rynkowe z SL/TP jako odległością od ceny', async () => {
+  const dir = tmp(), { S, FakeWS } = makeFake(); const b = createBroker({ dir, crypt, WebSocketImpl: FakeWS });
+  b.setApp('id', 's'); fs.writeFileSync(path.join(dir, 'ctrader-token.bin'), crypt.encrypt(JSON.stringify({ accessToken: 'T', refreshToken: 'R', expiresAt: Date.now() + 20 * 86400e3 })));
+  await b.start();
+  const pos = await b.placeMarket({ sym: 'EUR/USD', side: 'BUY', units: 33000, slDist: 0.0015, tpDist: 0.0045, label: 'SGFX' });
+  const o = S.orders[0];
+  assert.strictEqual(o.volume, 3300000); assert.strictEqual(o.orderType, 1); assert.strictEqual(o.tradeSide, 1);
+  assert.strictEqual(o.relativeStopLoss, 150); assert.strictEqual(o.relativeTakeProfit, 450);
+  assert.strictEqual(pos.sl, 1.0785); assert.strictEqual(pos.tp, 1.0845); assert.strictEqual(pos.units, 33000);
+  b.stop();
+});
+
+test('OAuth: odpowiedź tokenu i błąd', () => {
+  const t = oauth.tokenFrom({ accessToken: 'a', refreshToken: 'r', expiresIn: 100 }, 1000); assert.deepStrictEqual(t, { accessToken: 'a', refreshToken: 'r', expiresAt: 101000 });
+  assert.throws(() => oauth.tokenFrom({ errorCode: 'ACCESS_DENIED', description: 'Odmowa' }), /Odmowa/);
+  assert.strictEqual(oauth.REDIRECT, 'http://localhost:5718/callback');
+});
+
+test('OAuth: logowanie przez przeglądarkę i powrót na localhost', async () => {
+  let opened = null;
+  const fetchImpl = async url => { assert.ok(url.startsWith(oauth.TOKEN_URL) && url.includes('code=KOD') && url.includes('grant_type=authorization_code')); return { json: async () => ({ accessToken: 'AT', refreshToken: 'RT', expiresIn: 2628000 }) }; };
+  const p = oauth.login({ clientId: 'cid', clientSecret: 'sec', openExternal: u => { opened = u; }, fetchImpl });
+  await wait(() => opened);
+  const u = new URL(opened); assert.strictEqual(u.searchParams.get('redirect_uri'), oauth.REDIRECT); assert.strictEqual(u.searchParams.get('scope'), 'trading');
+  const bad = await fetch(`http://127.0.0.1:${oauth.PORT}/callback?code=KOD&state=zly`); assert.strictEqual(bad.status, 400);
+  const ok = await fetch(`http://127.0.0.1:${oauth.PORT}/callback?code=KOD&state=${u.searchParams.get('state')}`); assert.strictEqual(ok.status, 200);
+  const tok = await p; assert.strictEqual(tok.accessToken, 'AT');
+});

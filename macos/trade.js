@@ -1,0 +1,44 @@
+const $ = id => document.getElementById(id), T = window.trade;
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+let S = null, formDirty = false;
+const msg = (t, ms = 5000) => { const m = $('msg'); m.textContent = t; m.style.display = 'block'; clearTimeout(m._t); m._t = setTimeout(() => m.style.display = 'none', ms); };
+const LIM = ['riskPct', 'dailyLossPct', 'maxOpen', 'maxLeverage', 'minConf', 'maxSlipPips', 'confirmSec', 'useH4'];
+document.querySelectorAll('.grid input, .grid select').forEach(el => el.addEventListener('input', () => { if (LIM.includes(el.id)) formDirty = true; }));
+
+function render(s) {
+  S = s; const ct = s.ct || {}, st = s.settings, g = s.gates, a = s.account;
+  $('redir').textContent = ct.redirect || 'http://localhost:5718/callback';
+  if (!$('cid').value && ct.clientId) $('cid').value = ct.clientId;
+  $('appSt').textContent = ct.hasApp ? 'Zapisano (sekret zaszyfrowany).' : 'Brak zapisanych danych aplikacji.';
+  const cls = ct.state === 'live' ? 'ok' : ct.state === 'error' ? 'err' : 'warn';
+  $('ctSt').className = 'st ' + cls; $('ctSt').textContent = ct.state === 'live' ? ct.text : (ct.text || ct.state);
+  $('login').disabled = !ct.hasApp; $('logout').disabled = !ct.hasToken;
+  $('accs').innerHTML = (ct.accounts || []).map(x => `<label><input type="radio" name="acc" value="${x.id}" ${ct.account && ct.account.id === x.id ? 'checked' : ''}> <span class="tag ${x.isLive ? 'live' : 'demo'}">${x.isLive ? 'LIVE' : 'DEMO'}</span> ${esc(x.login)} <span class="m">${esc(x.broker)}</span></label>`).join('');
+  // kroki: demo → potwierdzanie → automat
+  const isLive = a && a.isLive;
+  $('steps').innerHTML = `<div class="${a && !isLive && st.enabled ? 'on' : ''}"><b>1. Konto demo</b>${g.demoClosed}/${g.need.demoClosed} zamkniętych transakcji na demo${g.liveUnlocked ? ' · konto live odblokowane' : ''}</div>`
+    + `<div class="${st.enabled && st.exec === 'confirm' ? 'on' : ''}"><b>2. Z potwierdzeniem</b>${g.confirmedHere}/${g.need.confirmed} potwierdzonych zleceń na tym koncie</div>`
+    + `<div class="${st.exec === 'auto' ? 'on' : g.autoUnlocked ? '' : 'lock'}"><b>3. Automat</b>${g.autoUnlocked ? 'odblokowany' : 'zablokowany do 5 potwierdzeń'}</div>`;
+  $('enable').textContent = st.enabled ? 'Wyłącz handel' : 'Włącz handel'; $('enable').disabled = !st.enabled && ct.state !== 'live';
+  $('exec').value = st.exec; $('exec').disabled = !st.enabled;
+  $('trSt').innerHTML = st.enabled ? `<span class="${isLive ? 'd' : 'w'}">Włączony na koncie ${isLive ? 'LIVE' : 'demo'}</span>${s.asking ? ' · czeka na potwierdzenie' : ''}` : 'Wyłączony';
+  if (!formDirty) { for (const k of LIM) { const el = $(k); if (k === 'useH4') el.value = st.useH4 ? '1' : '0'; else if (k === 'minConf') el.value = Math.round(st.minConf * 100); else el.value = st[k]; } }
+  const ccy = (a && a.ccy) || '';
+  $('day').innerHTML = `dziś ${(s.day.pnl >= 0 ? '+' : '') + s.day.pnl.toFixed(2)} ${esc(ccy)} (limit −${s.day.limit.toFixed(2)})${s.day.halted ? ' · <span class="d">BLOKADA do północy</span>' : ''}${a ? ` · saldo ${a.balance != null ? a.balance.toFixed(2) : '–'} ${esc(ccy)}` : ''}`;
+  $('pos').innerHTML = s.positions.length ? `<table><tr><th>para</th><th>kierunek</th><th>jednostki</th><th>wejście</th><th>SL</th><th>TP</th><th>wynik</th></tr>${s.positions.map(p => `<tr><td>${esc(p.sym)}</td><td class="${p.side === 'BUY' ? 'u' : 'd'}">${p.side === 'BUY' ? 'KUP' : 'SPRZEDAJ'}</td><td>${p.units}</td><td>${p.price}</td><td>${p.sl || '<span class="d">brak!</span>'}</td><td>${p.tp || '<span class="d">brak!</span>'}</td><td class="${p.upnl >= 0 ? 'u' : 'd'}">${p.upnl.toFixed(2)} ${esc(ccy)}</td></tr>`).join('')}</table>`
+    : `<p>Brak otwartych pozycji aplikacji.${s.others ? ` Na koncie są inne pozycje (${s.others}), których aplikacja nie dotyka.` : ''}</p>`;
+  $('log').innerHTML = s.history.length ? `<table>${s.history.map(h => `<tr><td class="m">${new Date(h.t).toLocaleString('pl-PL')}</td><td class="${h.kind === 'błąd' || h.kind === 'STOP' || h.kind === 'blokada' ? 'd' : h.kind === 'zlecenie' ? 'u' : h.kind === 'pominięto' ? 'm' : ''}">${esc(h.kind)}</td><td style="white-space:normal">${esc(h.text)}</td></tr>`).join('')}</table>` : '<p>Pusto.</p>';
+}
+const refresh = async () => render(await T.status());
+T.onStatus(s => render(s));
+$('saveApp').onclick = async () => { const r = await T.saveApp($('cid').value, $('csec').value); $('csec').value = ''; msg(r && r.error ? r.error : 'Zapisano. Teraz zaloguj się przez cTrader.'); refresh(); };
+$('login').onclick = async () => { msg('Otwieram stronę logowania cTrader w przeglądarce…', 8000); const r = await T.login(); msg(r && r.error ? 'Logowanie: ' + r.error : 'Zalogowano. Łączę z kontem…'); refresh(); };
+$('logout').onclick = async () => { await T.logout(); msg('Wylogowano.'); refresh(); };
+$('accs').addEventListener('change', async e => { if (e.target.name === 'acc') { await T.setAccount(Number(e.target.value)); msg('Przełączam konto… Handel został wyłączony.'); } });
+$('enable').onclick = async () => { const r = await T.set({ enabled: !S.settings.enabled }); if (r && r.error) msg(r.error, 9000); refresh(); };
+$('exec').onchange = async e => { const r = await T.set({ exec: e.target.value }); if (r && r.error) msg(r.error, 9000); refresh(); };
+$('saveLim').onclick = async () => { const p = {}; for (const k of LIM) { const v = $(k).value; p[k] = k === 'useH4' ? v === '1' : k === 'minConf' ? Number(v) / 100 : Number(v); }
+  formDirty = false; const r = await T.set(p); msg(r && r.error ? r.error : 'Limity zapisane.'); refresh(); };
+$('kill').onclick = () => T.kill();
+document.querySelectorAll('[data-url]').forEach(a => a.addEventListener('click', e => { e.preventDefault(); T.open(a.dataset.url); }));
+refresh(); setInterval(refresh, 5000);
