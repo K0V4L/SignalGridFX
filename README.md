@@ -1,3 +1,66 @@
 # Signal Grid FX
 
-Aplikacja macOS (Electron) generująca na żywo sygnały KUP/SPRZEDAJ dla rynku forex (IC Markets przez cTrader Open API). Kod trafia tu przez pull requesty.
+Aplikacja na macOS (Electron), która na żywo generuje sygnały **KUP / SPRZEDAJ** dla 8 par forex: EUR/USD, GBP/USD, USD/JPY, USD/CHF, AUD/USD, USD/CAD, EUR/JPY i XAU/USD. Dane pochodzą z **IC Markets przez cTrader Open API** (konto demo albo live). Bez logowania działa symulacja bez sieci.
+
+Wygląd i obsługa są wzorowane na Signal Grid Crypto: dashboard z panelami, które można przeciągać, zamykać i porządkować (⌥⌘U), legenda, orb z werdyktami 0–100, dziennik sygnałów i automatyczne aktualizacje z GitHub Releases.
+
+> Sygnały to proste reguły na wskaźnikach technicznych, a nie sprawdzona strategia. Nie wiadomo, czy zarabiają. To nie jest porada inwestycyjna.
+
+## Co aplikacja robi
+
+| Część | Opis |
+|---|---|
+| **Dane** | Kwotowania bid/ask i świece z cTradera (`macos/broker.js`). Logowanie OAuth, tokeny i Client Secret szyfrowane w pęku kluczy macOS (`safeStorage`). Tryb symulacji bez sieci. |
+| **Sygnały** | 6 ważonych wskaźników (RSI, MACD, momentum, z-score, zmienność ATR, trend) → ocena −1…+1. Sygnał, gdy na **zamkniętej świecy M15** ocena przekroczy **±0,38** (próg jak w Crypto). Kupno i sprzedaż są równorzędne. |
+| **Filtr H4** | KUP zgodny z trendem, gdy na H4 EMA20 > EMA50; SPRZEDAJ, gdy EMA20 < EMA50. |
+| **SL / TP** | SL = 1,5 × ATR(14), TP = 3 × SL (R:R 1:3). |
+| **Rynek** | Weekend zamknięty (niedziela 17:00 → piątek 17:00 czasu Nowego Jorku), panel sesji Azja / Londyn / Nowy Jork, kalendarz danych makro o dużym wpływie (NFP, CPI, banki centralne) i **wyciszanie** sygnałów 30 min przed i po. |
+| **Koszty** | Prawdziwy spread z cTradera (kupno po ask, sprzedaż po bid) + prowizja IC Markets Raw (3 USD za stronę od 100 000 USD, albo stawka podana przez cTrader dla symbolu). Wyniki w **pipsach**. |
+| **Dziennik** | Każdy niewyciszony sygnał na prawdziwych cenach staje się próbną transakcją (bez pieniędzy). Warianty bez filtra i z filtrem H4, próg opłacalności, ocena przewagi dopiero po **30** rozliczonych, eksport CSV. |
+| **Backtest** | 2 lata świec M15, H1 i H4 z cTradera, te same reguły i koszty, porównanie z „kup i trzymaj”. Wynik: `wyniki.csv`, `transakcje.csv` i `README.md` prostym językiem (folder Dokumenty/Signal Grid FX). |
+| **Handel** | Domyślnie **wyłączony**. Kolejność: konto demo → tryb z potwierdzeniem → automat. Limity: ryzyko na transakcję w % konta, dzienna strata, maks. 3 pozycje, dźwignia najwyżej 1:10, SL/TP wysyłane do brokera razem ze zleceniem, STOP ⌥⌘K. |
+
+Szczegóły dla użytkownika są w legendzie aplikacji (przycisk „? Legenda”, ⇧⌘/). Przy zmianie progów lub limitów zaktualizuj też legendę w `web/index.html`.
+
+## Pierwsze uruchomienie z IC Markets
+
+1. Na [openapi.ctrader.com](https://openapi.ctrader.com) zarejestruj aplikację. W **Redirect URIs** dodaj dokładnie `http://localhost:5718/callback`.
+2. W aplikacji: **Konto → Połączenie z cTraderem…** (⌥⌘L). Wklej Client ID i Client Secret, kliknij **Zaloguj przez cTrader** i zgódź się w przeglądarce (zakres „trading”).
+3. Aplikacja wybiera najpierw konto **demo**. Inne konto można wybrać w tym samym oknie albo w menu Konto.
+4. **Backtest → Backtest na prawdziwych danych** pobiera 2 lata historii (kilka minut, z limitem 5 zapytań/s) i zapisuje raport.
+
+## Struktura
+
+| Katalog | Zawartość |
+|---|---|
+| `shared/fx.js` | pary, pipsy, koszty, wskaźniki, ocena, filtr H4, SL/TP — **ten sam kod na żywo i w backteście** |
+| `shared/market.js` | godziny rynku, sesje, kalendarz makro i wyciszanie |
+| `shared/backtest.js` | backtest, CSV i README z wynikami |
+| `web/` | dashboard: `core.js` (rynek, świece, sygnały), `verdict.js` (agenci i werdykty), `journal.js` (dziennik), `layout.js` (okna paneli), `panels/*.js` (10 paneli), `app.js` (start) |
+| `macos/` | aplikacja Electron: `ctrader.js` (klient Open API, JSON przez WebSocket), `oauth.js`, `broker.js`, `calendar.js`, `trader.js` (limity i zlecenia), `backtest-run.js`, `updater.js`, okno `trade.html` |
+
+## Uruchomienie ze źródeł
+
+```bash
+cd macos
+npm install
+npm start            # uruchomienie
+npm test             # testy bez sieci (logika, atrapa serwera cTrader, handel)
+npm run build:mac    # paczki .app (Apple Silicon i Intel) w macos/out/
+```
+
+Sam dashboard w przeglądarce (tylko symulacja): `web/build.sh /tmp/fx.html && open /tmp/fx.html`.
+
+Test w Electronie bez sieci: `SG_SMOKE=/tmp/x.png SG_SMOKE_BT=1 npm start` (zrzut ekranu, backtest na symulacji, wyjście).
+
+## Aktualizacje
+
+Po każdym merge'u PR do `main` workflow **Wydanie macOS** testuje, buduje paczki, podpisuje je ad-hoc i publikuje GitHub Release `v1.0.<numer>` z plikami `Signal-Grid-FX-macOS-arm64.zip` i `Signal-Grid-FX-macOS-x64.zip`. Przy każdym PR działa workflow **Testy**.
+
+Aplikacja sprawdza najnowsze wydanie przy starcie i co 6 godzin (menu **Aktualizacje**), pobiera je w tle i instaluje przy ponownym uruchomieniu. Repozytorium jest prywatne, więc potrzebny jest token: **Aktualizacje → Token GitHub…** (fine-grained, tylko to repo, **Contents: Read-only**). Pierwszą wersję trzeba raz odblokować (`macos/INSTALACJA.txt`).
+
+## Co jest sprawdzone, a co nie
+
+- **Sprawdzone testami bez sieci**: wskaźniki i ocena, SL/TP, pipsy i prowizja, godziny rynku i sesje (z czasem letnim), wyciszanie makro, backtest (wejście po ask, SL przed TP w tej samej świecy, koszty), dziennik (KUP i SPRZEDAJ, rozliczenie po przerwie), klient cTrader i logowanie OAuth na atrapie serwera, limity handlu, kolejność demo → potwierdzanie → automat, STOP.
+- **Jeszcze niesprawdzone na prawdziwym serwerze cTrader**: połączenie, pobieranie historii i zlecenia na koncie demo. Wymaga Client ID/Secret i pierwszego uruchomienia na Macu.
+- **Przewaga sygnałów jest nieznana**. Najpierw backtest na prawdziwych danych i co najmniej 30 rozliczonych transakcji w dzienniku, potem konto demo.

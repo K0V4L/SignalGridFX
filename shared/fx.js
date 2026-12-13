@@ -1,0 +1,136 @@
+/* ===== FX: pary, pipsy, koszty, wskaźniki i reguła sygnału =====
+   Ten sam plik działa w przeglądarce (dashboard), w procesie głównym aplikacji i w backteście (Node),
+   dzięki czemu sygnały na żywo i w backteście liczone są tym samym kodem.
+
+   Świeca: {t (ms, otwarcie), o, h, l, c} — ceny BID (tak jak świece z cTrader Open API).
+   Ocena: 6 ważonych wskaźników w skali −1…+1 → ocena −1…+1. Sygnał, gdy |ocena| > 0,38 na zamkniętej świecy.
+*/
+(function (root) {
+  const PAIRS = [
+    // pip: wielkość pipsa; spread: typowy spread IC Markets Raw w pipsach (gdy nie ma pomiaru z cTradera)
+    { sym: 'EUR/USD', name: 'EURUSD', base: 'EUR', quote: 'USD', pip: 0.0001, digits: 5, spread: 0.1, seed: 1.0842, vol: 0.00055, color: '#4cc9f0' },
+    { sym: 'GBP/USD', name: 'GBPUSD', base: 'GBP', quote: 'USD', pip: 0.0001, digits: 5, spread: 0.3, seed: 1.2710, vol: 0.00065, color: '#8f7bff' },
+    { sym: 'USD/JPY', name: 'USDJPY', base: 'USD', quote: 'JPY', pip: 0.01, digits: 3, spread: 0.2, seed: 151.20, vol: 0.075, color: '#ff9ecb' },
+    { sym: 'USD/CHF', name: 'USDCHF', base: 'USD', quote: 'CHF', pip: 0.0001, digits: 5, spread: 0.3, seed: 0.8830, vol: 0.00045, color: '#37e2a6' },
+    { sym: 'AUD/USD', name: 'AUDUSD', base: 'AUD', quote: 'USD', pip: 0.0001, digits: 5, spread: 0.2, seed: 0.6580, vol: 0.00040, color: '#ffcc4d' },
+    { sym: 'USD/CAD', name: 'USDCAD', base: 'USD', quote: 'CAD', pip: 0.0001, digits: 5, spread: 0.3, seed: 1.3620, vol: 0.00045, color: '#ff8c42' },
+    { sym: 'EUR/JPY', name: 'EURJPY', base: 'EUR', quote: 'JPY', pip: 0.01, digits: 3, spread: 0.4, seed: 163.90, vol: 0.090, color: '#b8f2e6' },
+    { sym: 'XAU/USD', name: 'XAUUSD', base: 'XAU', quote: 'USD', pip: 0.1, digits: 2, spread: 1.2, seed: 2620.0, vol: 2.6, color: '#f7a93b' }
+  ];
+  const BY = {}; for (const p of PAIRS) { BY[p.sym] = p; BY[p.name] = p; }
+
+  // Prowizja IC Markets Raw (cTrader): 3 USD za stronę od 100 000 USD obrotu = 0,003% wartości transakcji za stronę.
+  // Jako ułamek wartości nie zależy od waluty, więc w pipsach: stawka × cena / pips. Gdy cTrader poda własną stawkę symbolu, ma pierwszeństwo.
+  const COMMISSION_RATE = 3 / 100000;
+
+  const CFG = {
+    threshold: 0.38,     // próg oceny jak w Signal Grid Crypto
+    cooldownSec: 15,     // odstęp między sygnałami tej samej pary jak w Signal Grid Crypto (sprawdzane na zamknięciu świecy)
+    confK: 1.4,          // pewność = |ocena| × 1,4 (maks. 99%)
+    slAtr: 1.5,          // SL = 1,5 × ATR(14)
+    rr: 3,               // TP = 3 × SL (R:R 1:3)
+    muteBeforeMin: 30, muteAfterMin: 30, // wyciszenie wokół ważnych danych makro
+    weights: { RSI: 0.14, MACD: 0.18, Momentum: 0.20, 'Z-score': 0.20, 'Zmienność ATR': 0.10, Trend: 0.18 },
+    gain: 1.9
+  };
+  const INDICATORS = Object.keys(CFG.weights);
+  const TF_MIN = { M1: 1, M5: 5, M15: 15, M30: 30, H1: 60, H4: 240, D1: 1440 };
+
+  const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+  const pair = s => BY[s] || null;
+  const toPips = (sym, priceDiff, pipOverride) => priceDiff / ((pipOverride) || pair(sym).pip);
+  const fromPips = (sym, pips, pipOverride) => pips * ((pipOverride) || pair(sym).pip);
+  const round = (x, d) => { const m = Math.pow(10, d); return Math.round(x * m) / m; };
+
+  // prowizja w pipsach za całą transakcję (wejście + wyjście)
+  function commissionPips(sym, price, cost) {
+    const p = pair(sym), pip = (cost && cost.pip) || p.pip;
+    if (cost && cost.commissionPipsRT != null) return cost.commissionPipsRT;
+    const rate = cost && cost.rate != null ? cost.rate : COMMISSION_RATE;
+    return 2 * rate * price / pip;
+  }
+
+  // ===== wskaźniki (serie na całej tablicy) =====
+  function ema(arr, n) { const out = new Array(arr.length), k = 2 / (n + 1); let e = arr[0]; for (let i = 0; i < arr.length; i++) { e = i ? e + (arr[i] - e) * k : arr[0]; out[i] = e; } return out; }
+  function sma(arr, n) { const out = new Array(arr.length); let s = 0; for (let i = 0; i < arr.length; i++) { s += arr[i]; if (i >= n) s -= arr[i - n]; out[i] = i >= n - 1 ? s / n : NaN; } return out; }
+  function stdev(arr, n, mean) { const out = new Array(arr.length); for (let i = 0; i < arr.length; i++) { if (i < n - 1) { out[i] = NaN; continue; } let s = 0; for (let j = i - n + 1; j <= i; j++) s += (arr[j] - mean[i]) ** 2; out[i] = Math.sqrt(s / n); } return out; }
+  function rsi(c, n = 14) { const out = new Array(c.length).fill(NaN); let g = 0, l = 0;
+    for (let i = 1; i < c.length; i++) { const d = c[i] - c[i - 1], up = Math.max(0, d), dn = Math.max(0, -d);
+      if (i <= n) { g += up; l += dn; if (i === n) { g /= n; l /= n; out[i] = l === 0 ? 100 : 100 - 100 / (1 + g / l); } }
+      else { g = (g * (n - 1) + up) / n; l = (l * (n - 1) + dn) / n; out[i] = l === 0 ? 100 : 100 - 100 / (1 + g / l); } }
+    return out; }
+  function atr(bars, n = 14) { const out = new Array(bars.length).fill(NaN); let a = 0;
+    for (let i = 0; i < bars.length; i++) { const b = bars[i], tr = i ? Math.max(b.h - b.l, Math.abs(b.h - bars[i - 1].c), Math.abs(b.l - bars[i - 1].c)) : b.h - b.l;
+      if (i < n) { a += tr; if (i === n - 1) { a /= n; out[i] = a; } } else { a = (a * (n - 1) + tr) / n; out[i] = a; } }
+    return out; }
+
+  // Wszystkie wskaźniki dla każdej świecy. Wartości −1…+1: dodatnie = za kupnem, ujemne = za sprzedażą.
+  function series(bars) {
+    const n = bars.length, c = bars.map(b => b.c);
+    const e12 = ema(c, 12), e26 = ema(c, 26), macd = e12.map((v, i) => v - e26[i]), sig = ema(macd, 9);
+    const e20 = ema(c, 20), e50 = ema(c, 50), r = rsi(c, 14), a14 = atr(bars, 14), a5 = atr(bars, 5), a20 = atr(bars, 20);
+    const m20 = sma(c, 20), s20 = stdev(c, 20, m20);
+    const out = new Array(n);
+    for (let i = 0; i < n; i++) {
+      if (i < 60 || !(a14[i] > 0)) { out[i] = null; continue; }
+      const A = a14[i], z = s20[i] > 0 ? (c[i] - m20[i]) / s20[i] : 0, ratio = a20[i] > 0 ? a5[i] / a20[i] : 1;
+      const ind = {
+        RSI: clamp((50 - r[i]) / 30, -1, 1),                              // wykupienie → za sprzedażą, wyprzedanie → za kupnem
+        MACD: Math.tanh((macd[i] - sig[i]) / (0.2 * A)),                  // histogram MACD względem ATR
+        Momentum: Math.tanh((c[i] - c[i - 10]) / (2 * A)),                // zmiana ceny z 10 świec względem ATR
+        'Z-score': Math.tanh(-z / 2),                                     // odchylenie od średniej 20 (powrót do średniej)
+        'Zmienność ATR': Math.tanh(Math.max(0, ratio - 0.9) * 3) * Math.sign(c[i] - c[i - 3]), // rosnąca zmienność wzmacnia bieżący ruch
+        Trend: Math.tanh((e20[i] - e50[i]) / A)                          // EMA20 vs EMA50 na tym samym interwale
+      };
+      let s = 0; for (const k of INDICATORS) s += ind[k] * CFG.weights[k];
+      out[i] = { ind, score: clamp(s * CFG.gain, -1, 1), atr: A, ema20: e20[i], ema50: e50[i], rsi: r[i] };
+    }
+    return out;
+  }
+  // ocena ostatniej świecy (live) — liczy na ostatnich ~400 świecach
+  function evaluate(bars) { const b = bars.length > 400 ? bars.slice(-400) : bars, s = series(b); return s[s.length - 1] || null; }
+
+  // Filtr trendu H4: EMA20 vs EMA50 na zamkniętych świecach H4. true = wzrost, false = spadek, null = za mało danych.
+  function trendH4(h4bars, now) {
+    const closed = now == null ? h4bars : h4bars.filter(b => b.t + TF_MIN.H4 * 60e3 <= now);
+    if (closed.length < 60) return null;
+    const c = closed.map(b => b.c), e20 = ema(c, 20), e50 = ema(c, 50), i = c.length - 1;
+    return { up: e20[i] > e50[i], e20: e20[i], e50: e50[i], t: closed[i].t };
+  }
+  // czy kierunek przechodzi filtr H4 (obie strony równorzędne)
+  const passH4 = (side, tr) => tr == null ? false : side === 'BUY' ? tr.up === true : tr.up === false;
+
+  // SL/TP od ceny wejścia (BUY: ask, SELL: bid); dystanse w cenie
+  function levels(side, entry, atrVal) {
+    const sl = CFG.slAtr * atrVal, tp = sl * CFG.rr, d = side === 'BUY' ? 1 : -1;
+    return { slDist: sl, tpDist: tp, sl: entry - d * sl, tp: entry + d * tp };
+  }
+  const confidence = score => clamp(Math.abs(score) * CFG.confK, 0, 0.99);
+  const topReasons = (ind, n = 3) => INDICATORS.map(k => ({ name: k, value: ind[k] * CFG.weights[k] })).sort((x, y) => Math.abs(y.value) - Math.abs(x.value)).slice(0, n);
+
+  // Próg opłacalności: trafność, przy której średni wynik = 0. win/loss w pipsach netto (po kosztach).
+  const breakeven = (winPips, lossPips) => lossPips / (winPips + lossPips);
+  // 95% przedział Wilsona dla trafności
+  function wilson(k, n, z = 1.96) { if (!n) return [0, 1]; const p = k / n, d = 1 + z * z / n, c = p + z * z / (2 * n), m = z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)); return [(c - m) / d, (c + m) / d]; }
+  const MIN_TRADES = 30;
+  function edgeVerdict(s, be) {
+    if (s.n < MIN_TRADES) return { k: 'wait', text: `za mało danych: ${s.n} z min. ${MIN_TRADES} rozliczonych` };
+    if (s.lo > be) return { k: 'up', text: 'trafność powyżej progu opłacalności: przewaga prawdopodobna (to nadal nie gwarancja zysku)' };
+    if (s.hi < be) return { k: 'down', text: 'trafność poniżej progu opłacalności: brak przewagi' };
+    return { k: 'mid', text: 'jeszcze nie wiadomo: przedział niepewności obejmuje próg' };
+  }
+
+  // Przeliczenie kwoty w walucie kwotowanej na walutę konta (potrzebne do wielkości pozycji).
+  // mids: {'EUR/USD':1.08,...}. Zwraca null, gdy brakuje kursu.
+  function usdPer(ccy, mids) {
+    if (ccy === 'USD') return 1;
+    const direct = mids[ccy + '/USD']; if (direct) return direct;            // EUR, GBP, AUD, XAU
+    const inv = mids['USD/' + ccy]; if (inv) return 1 / inv;                 // JPY, CHF, CAD
+    return null;
+  }
+  function convert(amount, from, to, mids) { if (from === to) return amount; const a = usdPer(from, mids), b = usdPer(to, mids); return a && b ? amount * a / b : null; }
+
+  const FX = { PAIRS, BY, pair, CFG, INDICATORS, TF_MIN, COMMISSION_RATE, MIN_TRADES, clamp, round, toPips, fromPips, commissionPips,
+    ema, sma, rsi, atr, series, evaluate, trendH4, passH4, levels, confidence, topReasons, breakeven, wilson, edgeVerdict, usdPer, convert };
+  if (typeof module !== 'undefined' && module.exports) module.exports = FX; else root.FX = FX;
+})(typeof window !== 'undefined' ? window : globalThis);

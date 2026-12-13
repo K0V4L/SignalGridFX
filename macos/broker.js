@@ -1,0 +1,215 @@
+// Połączenie z IC Markets przez cTrader Open API: logowanie (tokeny w safeStorage), wybór konta demo/live,
+// kwotowania na żywo, świece (historia i odświeżanie po zamknięciu świecy), dane kosztów symboli, zlecenia.
+// Wszystko w procesie głównym; strona z dashboardem dostaje tylko ceny i świece.
+'use strict';
+const fs = require('fs'), path = require('path');
+const { createClient, decodeBars, PT, PERIOD, SIDE, HOSTS } = require('./ctrader');
+const oauth = require('./oauth');
+const FX = require('./shared/fx.js');
+
+const TF_MS = { M1: 60e3, M15: 15 * 60e3, H1: 3600e3, H4: 4 * 3600e3, D1: 86400e3 };
+// bezpieczne okna jednego zapytania o świece (cTrader ogranicza zakres czasu zależnie od interwału)
+const CHUNK = { M1: 3 * 86400e3, M15: 28 * 86400e3, H1: 100 * 86400e3, H4: 300 * 86400e3, D1: 1000 * 86400e3 };
+const COMMISSION_TYPE = { USD_PER_MILLION_USD: 1, USD_PER_LOT: 2, PERCENTAGE_OF_VALUE: 3, QUOTE_CCY_PER_LOT: 4 };
+const EXEC = { ACCEPTED: 2, FILLED: 3, REPLACED: 4, CANCELLED: 5, EXPIRED: 6, REJECTED: 7, PARTIAL: 11 };
+const num = x => x == null ? x : Number(x);
+
+// Koszt prowizji z danych symbolu cTradera. Zwraca {rate} (ułamek wartości za stronę) albo {commissionPipsRT} albo null.
+function costFromSymbol(s, pip, price) {
+  const precise = num(s.preciseTradingCommissionRate), base = precise != null ? precise / 1e8 : num(s.commission) != null ? num(s.commission) / 100 : null;
+  const type = num(s.commissionType); if (base == null || !type) return null;
+  if (type === COMMISSION_TYPE.USD_PER_MILLION_USD) return { rate: base / 1e6 };
+  if (type === COMMISSION_TYPE.PERCENTAGE_OF_VALUE) return { rate: base / 100 };
+  const lotUnits = num(s.lotSize) / 100; if (!(lotUnits > 0) || !(pip > 0)) return null;
+  if (type === COMMISSION_TYPE.QUOTE_CCY_PER_LOT) return { commissionPipsRT: 2 * base / lotUnits / pip };
+  if (type === COMMISSION_TYPE.USD_PER_LOT && /USD$/.test(s._name || '')) return { commissionPipsRT: 2 * base / lotUnits / pip };
+  return null; // inne przypadki: domyślna stawka IC Markets Raw
+}
+
+function createBroker({ dir, crypt, openExternal = () => {}, WebSocketImpl, fetchImpl = (...a) => fetch(...a), log = () => {}, now = () => Date.now(), tf = 'M15' }) {
+  const cfgFile = path.join(dir, 'ctrader.json'), appFile = path.join(dir, 'ctrader-app.bin'), tokFile = path.join(dir, 'ctrader-token.bin');
+  let cfg = { accountId: null, clientId: '' }; try { Object.assign(cfg, JSON.parse(fs.readFileSync(cfgFile, 'utf8'))); } catch {}
+  const saveCfg = () => { try { fs.writeFileSync(cfgFile, JSON.stringify(cfg, null, 2)); } catch {} };
+  const readEnc = f => { try { if (!crypt.available()) return null; return JSON.parse(crypt.decrypt(fs.readFileSync(f))); } catch { return null; } };
+  const writeEnc = (f, o) => { if (!o) { try { fs.rmSync(f, { force: true }); } catch {} return true; } if (!crypt.available()) return false; fs.writeFileSync(f, crypt.encrypt(JSON.stringify(o))); return true; };
+
+  const listeners = {};
+  const B = {
+    state: 'off', text: '', accounts: [], account: null, symbols: {}, bySymId: {}, quotes: {}, bars: {}, positions: [], ccy: null, moneyDigits: 2,
+    on(e, f) { (listeners[e] = listeners[e] || []).push(f); },
+    emit(e, d) { for (const f of listeners[e] || []) { try { f(d); } catch (err) { log('emit', e, err); } } }
+  };
+  let client = null, retry = 0, retryT = null, barT = null, stopped = false, lastBarFetch = {};
+  const setState = (state, text = '') => { B.state = state; B.text = text; B.emit('status', B.status()); };
+  B.status = () => ({ state: B.state, text: B.text, account: B.account ? { id: B.account.id, login: B.account.login, isLive: B.account.isLive, broker: B.account.broker, ccy: B.ccy, balance: B.balance } : null,
+    accounts: B.accounts.map(a => ({ id: a.id, login: a.login, isLive: a.isLive, broker: a.broker })), hasApp: !!B.app(), hasToken: !!readEnc(tokFile), clientId: cfg.clientId || '', redirect: oauth.REDIRECT });
+  B.app = () => readEnc(appFile);
+  B.setApp = (clientId, clientSecret) => { clientId = String(clientId || '').trim(); clientSecret = String(clientSecret || '').trim();
+    if (!clientId || !clientSecret) return { error: 'Podaj Client ID i Client Secret.' };
+    if (!writeEnc(appFile, { clientId, clientSecret })) return { error: 'Szyfrowanie w pęku kluczy jest niedostępne.' };
+    cfg.clientId = clientId; saveCfg(); B.emit('status', B.status()); return { ok: true }; };
+
+  async function tokens() {
+    let t = readEnc(tokFile); const app = B.app(); if (!t || !app) return null;
+    if (t.expiresAt - now() < 7 * 86400e3 && t.refreshToken) { // odświeżenie z wyprzedzeniem (token ważny ~30 dni)
+      try { t = await oauth.refresh({ refreshToken: t.refreshToken, clientId: app.clientId, clientSecret: app.clientSecret, fetchImpl }); writeEnc(tokFile, t); }
+      catch (e) { log('refresh', e.message); if (t.expiresAt < now()) return null; }
+    }
+    return t;
+  }
+  B.login = async () => {
+    const app = B.app(); if (!app) return { error: 'Najpierw zapisz Client ID i Client Secret.' };
+    setState('login', 'Czekam na zgodę w przeglądarce…');
+    try { const t = await oauth.login({ clientId: app.clientId, clientSecret: app.clientSecret, openExternal, fetchImpl }); writeEnc(tokFile, t); }
+    catch (e) { setState('need-login', e.message); return { error: e.message }; }
+    B.start(); return { ok: true };
+  };
+  B.logout = () => { writeEnc(tokFile, null); cfg.accountId = null; saveCfg(); B.stop(); B.accounts = []; B.account = null; setState('need-login', 'Wylogowano.'); };
+  B.setAccount = id => { cfg.accountId = Number(id); saveCfg(); B.start(); };
+
+  B.stop = () => { stopped = true; clearTimeout(retryT); clearInterval(barT); if (client) { try { client.close(); } catch {} } client = null; };
+  B.start = async () => {
+    B.stop(); stopped = false;
+    if (!B.app()) return setState('need-app', 'Podaj Client ID i Client Secret aplikacji z openapi.ctrader.com.');
+    const t = await tokens(); if (!t) return setState('need-login', 'Zaloguj się do cTradera.');
+    setState('connecting', 'Łączenie z cTraderem…');
+    try { await session(t); retry = 0; }
+    catch (e) {
+      log('session', e.message);
+      if (/ACCESS_TOKEN|token/i.test(String(e.code || e.message))) { writeEnc(tokFile, null); return setState('need-login', 'Logowanie wygasło. Zaloguj się ponownie.'); }
+      setState('error', e.message); schedule();
+    }
+  };
+  function schedule() { if (stopped) return; clearTimeout(retryT); const d = Math.min(60e3, 2000 * 2 ** retry++); retryT = setTimeout(() => B.start(), d); }
+
+  async function open(host) {
+    const c = createClient({ host, WebSocketImpl, log });
+    await c.connect();
+    c.onClose(() => { if (client === c && !stopped) { setState('error', 'Połączenie przerwane. Ponawiam…'); schedule(); } });
+    const app = B.app();
+    await c.send(PT.APP_AUTH_REQ, { clientId: app.clientId, clientSecret: app.clientSecret });
+    return c;
+  }
+  async function session(t) {
+    // 1) lista kont (ten sam token działa na serwerze demo i live)
+    let c = await open(HOSTS.demo);
+    const acc = (await c.send(PT.GET_ACCOUNTS_BY_TOKEN_REQ, { accessToken: t.accessToken })).payload;
+    B.accounts = (acc.ctidTraderAccount || []).map(a => ({ id: num(a.ctidTraderAccountId), login: num(a.traderLogin), isLive: !!a.isLive, broker: a.brokerTitleShort || '' }));
+    if (!B.accounts.length) { c.close(); throw new Error('Token nie ma dostępu do żadnego konta cTrader.'); }
+    // domyślnie pierwsze konto demo (bezpieczniej)
+    const pick = B.accounts.find(a => a.id === cfg.accountId) || B.accounts.find(a => !a.isLive) || B.accounts[0];
+    cfg.accountId = pick.id; saveCfg(); B.account = pick;
+    if (pick.isLive) { c.close(); c = await open(HOSTS.live); }
+    client = c;
+    await c.send(PT.ACCOUNT_AUTH_REQ, { ctidTraderAccountId: pick.id, accessToken: t.accessToken });
+    c.on(PT.ACCOUNTS_TOKEN_INVALIDATED_EVENT, () => { if (client === c) B.start(); });
+    c.on(PT.ACCOUNT_DISCONNECT_EVENT, () => { if (client === c) { setState('error', 'Konto rozłączone przez serwer.'); schedule(); } });
+    c.on(PT.CLIENT_DISCONNECT_EVENT, p => { if (client === c) { setState('error', 'Serwer rozłączył aplikację: ' + (p.reason || '')); } });
+    c.on(PT.SPOT_EVENT, onSpot);
+    c.on(PT.EXECUTION_EVENT, p => B.emit('execution', p));
+    c.on(PT.TRADER_UPDATE_EVENT, p => { if (p.trader) setTrader(p.trader); });
+    // 2) konto: saldo i waluta
+    const tr = (await c.send(PT.TRADER_REQ, { ctidTraderAccountId: pick.id })).payload.trader || {};
+    const assets = (await c.send(PT.ASSET_LIST_REQ, { ctidTraderAccountId: pick.id })).payload.asset || [];
+    const dep = assets.find(a => num(a.assetId) === num(tr.depositAssetId)); B.ccy = dep ? (dep.displayName || dep.name) : null; setTrader(tr);
+    // 3) symbole: nasze 8 par po nazwie
+    const list = (await c.send(PT.SYMBOLS_LIST_REQ, { ctidTraderAccountId: pick.id })).payload.symbol || [];
+    const ids = []; B.symbols = {}; B.bySymId = {};
+    for (const p of FX.PAIRS) {
+      const s = list.find(x => String(x.symbolName || '').toUpperCase().replace(/[^A-Z]/g, '') === p.name) || list.find(x => String(x.symbolName || '').toUpperCase().startsWith(p.name));
+      if (s) { B.symbols[p.sym] = { id: num(s.symbolId), name: s.symbolName, sym: p.sym }; B.bySymId[num(s.symbolId)] = p.sym; ids.push(num(s.symbolId)); }
+    }
+    if (!ids.length) throw new Error('Na koncie nie znaleziono par EURUSD, GBPUSD itd.');
+    const det = (await c.send(PT.SYMBOL_BY_ID_REQ, { ctidTraderAccountId: pick.id, symbolId: ids })).payload.symbol || [];
+    for (const d of det) { const sym = B.bySymId[num(d.symbolId)]; if (!sym) continue; const S = B.symbols[sym];
+      S.digits = num(d.digits); S.pip = 10 ** -num(d.pipPosition); S.lotSize = num(d.lotSize); S.minVolume = num(d.minVolume); S.maxVolume = num(d.maxVolume); S.stepVolume = num(d.stepVolume) || num(d.minVolume);
+      d._name = S.name; S.cost = costFromSymbol(d, S.pip, FX.pair(sym).seed); }
+    B.emit('symbols', Object.values(B.symbols).map(S => ({ sym: S.sym, pip: S.pip, digits: S.digits, rate: S.cost && S.cost.rate != null ? S.cost.rate : undefined, commissionPipsRT: S.cost && S.cost.commissionPipsRT != null ? S.cost.commissionPipsRT : undefined, src: S.cost ? 'ctrader' : undefined })));
+    // 4) kwotowania na żywo
+    await c.send(PT.SUBSCRIBE_SPOTS_REQ, { ctidTraderAccountId: pick.id, symbolId: ids });
+    // 5) historia świec: interwał sygnałów, H4 (filtr) i D1 (otwarcie dnia)
+    for (const sym of Object.keys(B.symbols)) for (const [k, cnt] of [[tf, 400], ['H4', 300], ['D1', 3]]) {
+      const bars = await B.history(sym, k, now() - TF_MS[k] * (k === 'D1' ? 5 : cnt * 1.6), now()); B.bars[sym + k] = closedOnly(bars, k).slice(-cnt); B.emit('bars', { sym, tf: k, bars: B.bars[sym + k] });
+    }
+    await B.reconcile().catch(() => {});
+    setState('live', `Połączono: ${pick.isLive ? 'konto LIVE' : 'konto demo'} ${pick.login}`);
+    clearInterval(barT); barT = setInterval(() => refreshBars().catch(e => log('bars', e.message)), 10e3);
+  }
+  function setTrader(tr) { B.moneyDigits = num(tr.moneyDigits) || 2; if (tr.balance != null) B.balance = num(tr.balance) / 10 ** B.moneyDigits; if (tr.leverageInCents) B.leverage = num(tr.leverageInCents) / 100; B.emit('account', B.status().account); }
+  const closedOnly = (bars, k) => bars.filter(b => b.t + TF_MS[k] <= now());
+  function onSpot(p) {
+    const sym = B.bySymId[num(p.symbolId)]; if (!sym) return; const S = B.symbols[sym], q = B.quotes[sym] || (B.quotes[sym] = {});
+    const d = 10 ** (S.digits || 5), r = v => Math.round(num(v) / 100000 * d) / d;
+    if (p.bid != null) q.bid = r(p.bid); if (p.ask != null) q.ask = r(p.ask); q.t = num(p.timestamp) || now();
+    if (q.bid > 0 && q.ask > 0) { q.spreadPips = (q.ask - q.bid) / S.pip; (q.sp || (q.sp = [])).push(q.spreadPips); if (q.sp.length > 2000) q.sp.shift(); B.emit('tick', { sym, bid: q.bid, ask: q.ask, t: q.t }); }
+  }
+  // po zamknięciu świecy pobierz ostatnie zamknięte świece (te same, które widzi backtest)
+  async function refreshBars() {
+    if (B.state !== 'live') return;
+    for (const k of [tf, 'H4', 'D1']) {
+      const boundary = Math.floor(now() / TF_MS[k]) * TF_MS[k];
+      if (lastBarFetch[k] === boundary || now() - boundary < 2500) continue;
+      lastBarFetch[k] = boundary;
+      for (const sym of Object.keys(B.symbols)) {
+        const fresh = closedOnly(await B.history(sym, k, boundary - TF_MS[k] * 4, now()), k), old = B.bars[sym + k] || [];
+        const m = new Map(old.map(b => [b.t, b])); for (const b of fresh) m.set(b.t, b);
+        B.bars[sym + k] = [...m.values()].sort((a, b) => a.t - b.t).slice(-(k === 'D1' ? 3 : 400));
+        B.emit('bars', { sym, tf: k, bars: B.bars[sym + k] });
+      }
+    }
+  }
+  // historia świec w kawałkach (z kolejką limitu 5 zapytań/s w kliencie)
+  B.history = async (sym, k, from, to, onProgress) => {
+    if (!client || !B.symbols[sym]) throw new Error('Brak połączenia z cTraderem');
+    const S = B.symbols[sym], out = new Map(); let step = CHUNK[k];
+    for (let a = from; a < to;) {
+      const b = Math.min(to, a + step);
+      let res;
+      try { res = (await client.send(PT.GET_TRENDBARS_REQ, { ctidTraderAccountId: B.account.id, symbolId: S.id, period: PERIOD[k], fromTimestamp: Math.floor(a), toTimestamp: Math.floor(b) }, { timeoutMs: 45000 })).payload; }
+      catch (e) { if (step > TF_MS[k] * 50 && /range|interval|period|INVALID_REQUEST/i.test(String(e.code || e.message))) { step = Math.floor(step / 2); continue; } throw e; }
+      for (const bar of decodeBars(res.trendbar, S.digits)) out.set(bar.t, bar);
+      a = b; if (onProgress) onProgress((a - from) / (to - from));
+    }
+    return [...out.values()].sort((x, y) => x.t - y.t);
+  };
+  B.spreadStats = sym => { const q = B.quotes[sym]; if (!q || !q.sp || q.sp.length < 20) return null; const s = [...q.sp].sort((a, b) => a - b); return { median: s[s.length >> 1], mean: s.reduce((x, y) => x + y, 0) / s.length, n: s.length }; };
+  B.replay = () => { // dla nowo wczytanej strony
+    B.emit('status', B.status());
+    if (Object.keys(B.symbols).length) B.emit('symbols', Object.values(B.symbols).map(S => ({ sym: S.sym, pip: S.pip, digits: S.digits, rate: S.cost && S.cost.rate != null ? S.cost.rate : undefined, commissionPipsRT: S.cost && S.cost.commissionPipsRT != null ? S.cost.commissionPipsRT : undefined, src: S.cost ? 'ctrader' : undefined })));
+    for (const key in B.bars) { const sym = Object.keys(B.symbols).find(s => key.startsWith(s)); if (sym) B.emit('bars', { sym, tf: key.slice(sym.length), bars: B.bars[key] }); }
+    for (const sym in B.quotes) { const q = B.quotes[sym]; if (q.bid > 0 && q.ask > 0) B.emit('tick', { sym, bid: q.bid, ask: q.ask, t: q.t }); }
+  };
+
+  // ===== handel =====
+  const accId = () => B.account.id;
+  B.reconcile = async () => {
+    const r = (await client.send(PT.RECONCILE_REQ, { ctidTraderAccountId: accId() })).payload;
+    B.positions = (r.position || []).map(p => B.mapPosition(p)).filter(Boolean); return B.positions;
+  };
+  B.mapPosition = p => { const td = p.tradeData || {}, sym = B.bySymId[num(td.symbolId)];
+    return { id: num(p.positionId), sym, symbolId: num(td.symbolId), side: num(td.tradeSide) === SIDE.BUY ? 'BUY' : 'SELL', units: num(td.volume) / 100, price: num(p.price), sl: num(p.stopLoss) || null, tp: num(p.takeProfit) || null,
+      label: td.label || '', comment: td.comment || '', openT: num(td.openTimestamp), status: num(p.positionStatus) }; };
+  // Zlecenie rynkowe z SL/TP od razu u brokera (dla zleceń rynkowych cTrader przyjmuje SL/TP jako odległość od ceny wejścia).
+  B.placeMarket = async ({ sym, side, units, slDist, tpDist, label = 'SGFX', comment = '' }) => {
+    const S = B.symbols[sym]; if (!S) throw new Error('Brak symbolu ' + sym);
+    const rel = d => Math.round(d * 10 ** S.digits) * 10 ** (5 - S.digits); // w 1/100000, zaokrąglone do cyfr symbolu
+    const volume = Math.round(units * 100);
+    const waitFill = new Promise((res, rej) => {
+      const off = client.on(PT.EXECUTION_EVENT, p => { const pos = p.position, et = num(p.executionType);
+        if (!pos || !pos.tradeData || pos.tradeData.label !== label || num(pos.tradeData.symbolId) !== S.id) return;
+        if (et === EXEC.FILLED || et === EXEC.PARTIAL) { off(); clearTimeout(t); res(B.mapPosition(pos)); }
+        else if (et === EXEC.REJECTED || et === EXEC.CANCELLED || et === EXEC.EXPIRED) { off(); clearTimeout(t); rej(new Error('Zlecenie odrzucone: ' + (p.errorCode || et))); } });
+      const t = setTimeout(() => { off(); rej(new Error('Brak potwierdzenia wykonania w 15 s')); }, 15000);
+    });
+    waitFill.catch(() => {});
+    await client.send(PT.NEW_ORDER_REQ, { ctidTraderAccountId: accId(), symbolId: S.id, orderType: 1, tradeSide: SIDE[side], volume, relativeStopLoss: rel(slDist), relativeTakeProfit: rel(tpDist), label, comment: String(comment).slice(0, 80) });
+    return waitFill;
+  };
+  B.amendSLTP = (positionId, sl, tp) => client.send(PT.AMEND_POSITION_SLTP_REQ, { ctidTraderAccountId: accId(), positionId, stopLoss: sl, takeProfit: tp });
+  B.closePosition = (positionId, units) => client.send(PT.CLOSE_POSITION_REQ, { ctidTraderAccountId: accId(), positionId, volume: Math.round(units * 100) });
+  B.mids = () => { const m = {}; for (const s in B.quotes) { const q = B.quotes[s]; if (q.bid > 0 && q.ask > 0) m[s] = (q.bid + q.ask) / 2; } return m; };
+  B.connected = () => B.state === 'live' && !!client;
+  return B;
+}
+
+module.exports = { createBroker, costFromSymbol, TF_MS, CHUNK, EXEC };

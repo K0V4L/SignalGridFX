@@ -1,0 +1,6 @@
+node_modules/
+macos/out/
+macos/app/
+macos/shared/
+web/dist.html
+.DS_Store

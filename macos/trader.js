@@ -1,0 +1,165 @@
+// Handel na koncie IC Markets przez cTrader (domyślnie WYŁĄCZONY). Logika limitów i zleceń, bez interfejsu.
+// Kolejność wymuszona: konto demo → tryb z potwierdzeniem → automat.
+//   - konto live można włączyć dopiero po 10 zamkniętych transakcjach aplikacji na koncie demo,
+//   - automat na danym koncie dopiero po 5 zleceniach potwierdzonych ręcznie na tym koncie.
+// Limity: ryzyko na transakcję w % salda (wielkość z odległości SL), dzienna strata w % (potem blokada do północy),
+// maks. 3 pozycje, jedna na parę, dźwignia najwyżej 1:10 (łączna wartość pozycji ≤ 10 × saldo).
+// SL/TP idą razem ze zleceniem do brokera; gdy pozycja nie ma ich po wykonaniu, aplikacja je dopisuje albo zamyka pozycję.
+'use strict';
+const fs = require('fs'), path = require('path');
+const FX = require('./shared/fx.js');
+const MARKET = require('./shared/market.js');
+
+const LABEL = 'SGFX';
+const DEF = { enabled: false, exec: 'confirm', riskPct: 0.5, dailyLossPct: 2, maxOpen: 3, maxLeverage: 10, useH4: true, minConf: 0.6, confirmSec: 30, maxSlipPips: 3, accountId: null };
+const CAP = { riskPct: [0.05, 2], dailyLossPct: [0.5, 10], maxOpen: [1, 3], maxLeverage: [1, 10], minConf: [0, 0.99], confirmSec: [5, 120], maxSlipPips: [0.2, 20] };
+const GATE = { demoClosed: 10, confirmed: 5 };
+
+function createTrader({ dir, broker, confirm = async () => false, notify = () => {}, onChange = () => {}, now = () => Date.now(), log = () => {} }) {
+  const file = path.join(dir, 'handel.json');
+  let st = { settings: { ...DEF }, counters: { demoClosed: 0, confirmed: {} }, day: null, history: [] };
+  try { const s = JSON.parse(fs.readFileSync(file, 'utf8')); st = { ...st, ...s, settings: { ...DEF, ...(s.settings || {}) }, counters: { demoClosed: 0, confirmed: {}, ...(s.counters || {}) } }; } catch {}
+  st.settings.enabled = false; // po uruchomieniu aplikacji handel zawsze startuje wyłączony
+  let asking = false, busy = false;
+  const save = () => { try { fs.writeFileSync(file, JSON.stringify(st, null, 1)); } catch {} };
+  const changed = () => { save(); try { onChange(); } catch {} };
+  const hist = (kind, text, extra = {}) => { st.history.unshift({ t: now(), kind, text, ...extra }); if (st.history.length > 300) st.history.length = 300; changed(); };
+  const acct = () => broker.account;
+  const localDate = t => { const d = new Date(t); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); };
+
+  function rollDay() {
+    const d = localDate(now());
+    if (!st.day || st.day.date !== d) { st.day = { date: d, startBalance: broker.balance || null, realized: 0, halted: false }; changed(); }
+    if (st.day.startBalance == null && broker.balance) st.day.startBalance = broker.balance;
+  }
+  // wartość 1 jednostki ruchu ceny w walucie konta (dla pary QUOTE: 1 jednostka ceny = 1 QUOTE na jednostkę wolumenu)
+  const quoteCcy = sym => sym.split('/')[1];
+  const toAcc = (amount, ccy) => FX.convert(amount, ccy, broker.ccy, broker.mids());
+  function upnl(p) { const q = broker.quotes[p.sym]; if (!q || !(q.bid > 0)) return 0; const px = p.side === 'BUY' ? q.bid : q.ask, v = (px - p.price) * (p.side === 'BUY' ? 1 : -1) * p.units; return toAcc(v, quoteCcy(p.sym)) || 0; }
+  const appPositions = () => (broker.positions || []).filter(p => p.label === LABEL && p.sym);
+  function dayPnl() { rollDay(); const u = appPositions().reduce((s, p) => s + upnl(p), 0); return { realized: st.day.realized, upnl: u, pnl: st.day.realized + u }; }
+  function checkDailyLoss() {
+    const d = dayPnl(), lim = (st.day.startBalance || broker.balance || 0) * st.settings.dailyLossPct / 100;
+    if (!st.day.halted && lim > 0 && d.pnl <= -lim) { st.day.halted = true; hist('blokada', `Dzienna strata ${d.pnl.toFixed(2)} ${broker.ccy} przekroczyła limit ${st.settings.dailyLossPct}% (${lim.toFixed(2)}). Nowe zlecenia wstrzymane do północy. Otwarte pozycje mają SL/TP u brokera.`); notify('Handel: blokada do północy', 'Przekroczono dzienny limit straty.'); }
+    return st.day.halted;
+  }
+  function gates() { const a = acct(); const conf = a ? (st.counters.confirmed[a.id] || 0) : 0;
+    return { demoClosed: st.counters.demoClosed, liveUnlocked: st.counters.demoClosed >= GATE.demoClosed, confirmedHere: conf, autoUnlocked: conf >= GATE.confirmed, need: GATE }; }
+
+  // Wielkość pozycji (jednostki) z ryzyka i odległości SL, z limitem dźwigni i krokami wolumenu symbolu.
+  function size(sig) {
+    const S = broker.symbols[sig.sym], bal = broker.balance, qc = quoteCcy(sig.sym);
+    if (!S || !(bal > 0)) return { error: 'brak danych konta albo symbolu' };
+    const perUnit = toAcc(1, qc); if (!perUnit) return { error: `brak kursu do przeliczenia ${qc} → ${broker.ccy}` };
+    const slDist = Math.abs(sig.price - sig.sl), riskAmt = bal * st.settings.riskPct / 100;
+    let units = riskAmt / (slDist * perUnit);
+    const notionalPerUnit = toAcc(sig.price, qc), used = appPositions().reduce((s, p) => s + (toAcc(p.price, quoteCcy(p.sym)) || 0) * p.units, 0);
+    const levMax = (st.settings.maxLeverage * bal - used) / notionalPerUnit, capped = units > levMax;
+    units = Math.min(units, levMax, (S.maxVolume || Infinity) / 100);
+    const step = (S.stepVolume || S.minVolume || 100000) / 100, min = (S.minVolume || 100000) / 100;
+    units = Math.floor(units / step + 1e-9) * step;
+    if (!(units >= min)) return { error: capped ? 'limit dźwigni 1:' + st.settings.maxLeverage + ' nie pozwala na minimalną pozycję' : `przy ryzyku ${st.settings.riskPct}% pozycja byłaby mniejsza niż minimum brokera (${min} jedn.)` };
+    return { units, riskAmt: units * slDist * perUnit, notional: units * notionalPerUnit, lev: (used + units * notionalPerUnit) / bal, capped };
+  }
+
+  async function onSignal(sig) {
+    const s = st.settings; if (!s.enabled) return { skip: 'handel wyłączony' };
+    const a = acct(), skip = why => { hist('pominięto', `${sig.side === 'BUY' ? 'KUP' : 'SPRZEDAJ'} ${sig.sym}: ${why}`); return { skip: why }; };
+    if (!sig.live) return skip('sygnał z symulacji');
+    if (!broker.connected() || !a) return skip('brak połączenia z cTraderem');
+    if (s.accountId !== a.id) return skip('zmieniono konto: włącz handel ponownie');
+    if (sig.closed || !MARKET.isOpen(sig.sym, now())) return skip('rynek zamknięty');
+    if (sig.muted) return skip('wyciszony: ' + sig.muted);
+    if (s.useH4 && !sig.passH4) return skip(sig.trendH4 == null ? 'brak danych trendu H4' : 'kierunek przeciw trendowi H4');
+    if (sig.conf < s.minConf) return skip(`pewność ${Math.round(sig.conf * 100)}% < ${Math.round(s.minConf * 100)}%`);
+    if (a.isLive && !gates().liveUnlocked) return skip('konto live jeszcze zablokowane');
+    if (s.exec === 'auto' && !gates().autoUnlocked) { s.exec = 'confirm'; changed(); }
+    if (checkDailyLoss()) return skip('dzienny limit straty — blokada do północy');
+    if (asking || busy) return skip('trwa inne zlecenie');
+    busy = true;
+    try {
+      await broker.reconcile().catch(() => {});
+      const open = appPositions();
+      if (open.length >= s.maxOpen) return skip(`otwartych pozycji ${open.length}/${s.maxOpen}`);
+      if (open.some(p => p.sym === sig.sym)) return skip('para ma już otwartą pozycję');
+      const drift = () => { const q = broker.quotes[sig.sym], S = broker.symbols[sig.sym]; if (!q || !S) return Infinity; return Math.abs((sig.side === 'BUY' ? q.ask : q.bid) - sig.price) / S.pip; };
+      if (drift() > s.maxSlipPips) return skip(`cena uciekła o ${drift().toFixed(1)} pips od sygnału`);
+      const z = size(sig); if (z.error) return skip(z.error);
+      const text = `${sig.side === 'BUY' ? 'Kupić' : 'Sprzedać'} ${sig.sym}: ${z.units.toLocaleString('pl-PL')} jedn. (ryzyko ok. ${z.riskAmt.toFixed(2)} ${broker.ccy}, dźwignia ${z.lev.toFixed(1)}:1)?`;
+      if (s.exec !== 'auto') {
+        asking = true; changed();
+        let ok = false; try { ok = await confirm(sig, text, { ...s, isLive: a.isLive, units: z.units, ccy: broker.ccy, riskAmt: z.riskAmt }); } finally { asking = false; changed(); }
+        if (!ok) return skip('nie potwierdzono');
+        if (!s.enabled) return skip('handel wyłączono w trakcie');
+        if (drift() > s.maxSlipPips) return skip(`po potwierdzeniu cena uciekła o ${drift().toFixed(1)} pips`);
+      }
+      const slDist = Math.abs(sig.price - sig.sl), tpDist = Math.abs(sig.tp - sig.price);
+      let pos;
+      try { pos = await broker.placeMarket({ sym: sig.sym, side: sig.side, units: z.units, slDist, tpDist, label: LABEL, comment: `SGFX ${sig.id}` }); }
+      catch (e) { hist('błąd', `Zlecenie ${sig.sym} nie przeszło: ${e.message}`); notify('Zlecenie odrzucone', `${sig.sym}: ${e.message}`); return { error: e.message }; }
+      if (s.exec !== 'auto') { st.counters.confirmed[a.id] = (st.counters.confirmed[a.id] || 0) + 1; }
+      // kontrola SL/TP u brokera
+      if (!pos.sl || !pos.tp) {
+        const d = sig.side === 'BUY' ? 1 : -1, sl = +(pos.price - d * slDist).toFixed(broker.symbols[sig.sym].digits), tp = +(pos.price + d * tpDist).toFixed(broker.symbols[sig.sym].digits);
+        try { await broker.amendSLTP(pos.id, sl, tp); pos.sl = sl; pos.tp = tp; hist('uwaga', `${sig.sym}: broker nie potwierdził SL/TP, dopisano je osobno.`); }
+        catch (e) { try { await broker.closePosition(pos.id, pos.units); } catch {} hist('błąd', `${sig.sym}: nie udało się ustawić SL/TP (${e.message}), pozycja zamknięta.`); notify('Pozycja zamknięta', `${sig.sym}: brak SL/TP u brokera.`); return { error: 'brak SL/TP' }; }
+      }
+      hist('zlecenie', `${sig.side === 'BUY' ? 'KUP' : 'SPRZEDAJ'} ${sig.sym} ${pos.units} jedn. @ ${pos.price} · SL ${pos.sl} · TP ${pos.tp} (${a.isLive ? 'LIVE' : 'demo'}, ${s.exec === 'auto' ? 'automat' : 'potwierdzone'})`, { sym: sig.sym });
+      notify(`Zlecenie: ${sig.side === 'BUY' ? 'KUP' : 'SPRZEDAJ'} ${sig.sym}`, `${pos.units} jedn. @ ${pos.price} · SL ${pos.sl} · TP ${pos.tp}`);
+      await broker.reconcile().catch(() => {});
+      return { ok: true, pos };
+    } finally { busy = false; changed(); }
+  }
+
+  // zamknięcie pozycji (z dowolnego powodu) — zdarzenie wykonania z cTradera
+  function onExecution(p) {
+    const pos = p.position, deal = p.deal; if (!pos || !pos.tradeData || pos.tradeData.label !== LABEL) return;
+    const cpd = deal && deal.closePositionDetail;
+    if (cpd) {
+      const md = Number(cpd.moneyDigits || broker.moneyDigits || 2), v = (Number(cpd.grossProfit || 0) + Number(cpd.swap || 0) + Number(cpd.commission || 0)) / 10 ** md;
+      rollDay(); st.day.realized += v;
+      const a = acct(); if (a && !a.isLive && Number(pos.positionStatus) === 2) st.counters.demoClosed++;
+      const sym = broker.bySymId[Number(pos.tradeData.symbolId)] || '?';
+      hist('zamknięta', `${sym}: ${v >= 0 ? '+' : ''}${v.toFixed(2)} ${broker.ccy || ''} (z prowizją i swapem)`, { sym, pnl: v });
+      checkDailyLoss();
+    }
+    broker.reconcile().then(changed).catch(() => {});
+  }
+  broker.on('execution', onExecution);
+
+  function setSettings(patch = {}) {
+    const s = st.settings, a = acct();
+    for (const k of Object.keys(CAP)) if (patch[k] != null) { const v = Number(patch[k]); if (isFinite(v)) s[k] = Math.min(CAP[k][1], Math.max(CAP[k][0], v)); }
+    if (patch.maxOpen != null) s.maxOpen = Math.round(s.maxOpen);
+    if (patch.useH4 != null) s.useH4 = !!patch.useH4;
+    if (patch.enabled === true && !s.enabled) {
+      if (!a || !broker.connected()) return { error: 'Najpierw połącz się z kontem cTrader.' };
+      if (a.isLive && !gates().liveUnlocked) return { error: `Konto live odblokuje się po ${GATE.demoClosed} zamkniętych transakcjach na koncie demo (teraz ${st.counters.demoClosed}).` };
+      s.enabled = true; s.accountId = a.id; s.exec = 'confirm';
+      hist('ustawienia', `Handel włączony na koncie ${a.isLive ? 'LIVE' : 'demo'} ${a.login} · tryb z potwierdzeniem`);
+    } else if (patch.enabled === false && s.enabled) { s.enabled = false; hist('ustawienia', 'Handel wyłączony.'); }
+    if (patch.exec === 'auto' && s.exec !== 'auto') {
+      if (!s.enabled) return { error: 'Najpierw włącz handel (tryb z potwierdzeniem).' };
+      if (!gates().autoUnlocked) return { error: `Automat odblokuje się po ${GATE.confirmed} potwierdzonych zleceniach na tym koncie (teraz ${gates().confirmedHere}).` };
+      s.exec = 'auto'; hist('ustawienia', 'Automat włączony.');
+    } else if (patch.exec === 'confirm' && s.exec !== 'confirm') { s.exec = 'confirm'; hist('ustawienia', 'Tryb z potwierdzeniem.'); }
+    changed(); return { ok: true, settings: { ...s } };
+  }
+  // wyłącznik awaryjny: najpierw wyłącza handel, opcjonalnie zamyka pozycje aplikacji
+  async function kill({ close = false } = {}) {
+    st.settings.enabled = false; st.settings.exec = 'confirm'; hist('STOP', 'Wyłącznik awaryjny: handel wyłączony.');
+    if (close && broker.connected()) { await broker.reconcile().catch(() => {});
+      for (const p of appPositions()) { try { await broker.closePosition(p.id, p.units); hist('STOP', `Zamykam ${p.sym} (${p.units} jedn.)`); } catch (e) { hist('błąd', `Nie udało się zamknąć ${p.sym}: ${e.message}`); } } }
+    changed();
+  }
+  async function poll() { if (!broker.connected()) return; rollDay(); await broker.reconcile().catch(() => {}); checkDailyLoss(); changed(); }
+  function status() {
+    rollDay(); const d = dayPnl(), a = acct();
+    return { settings: { ...st.settings }, gates: gates(), asking, account: a ? { id: a.id, login: a.login, isLive: a.isLive, ccy: broker.ccy, balance: broker.balance } : null,
+      positions: appPositions().map(p => ({ ...p, upnl: upnl(p) })), others: (broker.positions || []).filter(p => p.label !== LABEL).length,
+      day: { ...d, limit: (st.day.startBalance || broker.balance || 0) * st.settings.dailyLossPct / 100, halted: st.day.halted }, history: st.history.slice(0, 120), connected: broker.connected() };
+  }
+  return { onSignal, setSettings, kill, poll, status, size, _st: () => st, LABEL, GATE };
+}
+
+module.exports = { createTrader, DEF, CAP, GATE, LABEL };

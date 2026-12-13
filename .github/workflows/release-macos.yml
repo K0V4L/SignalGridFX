@@ -1,0 +1,70 @@
+# Po każdym merge'u PR do main: testy, budowa paczek macOS i GitHub Release.
+# Aplikacja (menu Aktualizacje) sprawdza najnowsze wydanie i sama się aktualizuje.
+name: Wydanie macOS
+
+on:
+  push:
+    branches: [main]
+    paths: ['web/**', 'shared/**', 'macos/**', '.github/workflows/release-macos.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-macos
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: macos/package-lock.json
+
+      - name: Wersja 1.0.<numer przebiegu>
+        id: ver
+        working-directory: macos
+        run: |
+          VER="1.0.${{ github.run_number }}"
+          npm version "$VER" --no-git-tag-version --allow-same-version
+          echo "ver=$VER" >> "$GITHUB_OUTPUT"
+
+      - name: Instalacja zależności
+        working-directory: macos
+        run: npm ci
+
+      - name: Testy (bez sieci)
+        working-directory: macos
+        run: npm test
+
+      - name: Budowa paczek (Apple Silicon i Intel)
+        working-directory: macos
+        run: npm run build:mac
+
+      - name: Podpis ad-hoc i ZIP
+        working-directory: macos/out
+        run: |
+          for ARCH in arm64 x64; do
+            APP="Signal Grid FX-darwin-$ARCH/Signal Grid FX.app"
+            codesign --force --deep --sign - "$APP"
+            codesign --verify --deep "$APP"
+            ditto -c -k --sequesterRsrc --keepParent "$APP" "Signal-Grid-FX-macOS-$ARCH.zip"
+          done
+          ls -la *.zip
+
+      - name: Publikacja wydania
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VER="${{ steps.ver.outputs.ver }}"
+          NOTES="$(git log -1 --pretty=%B)"
+          gh release create "v$VER" macos/out/Signal-Grid-FX-macOS-arm64.zip macos/out/Signal-Grid-FX-macOS-x64.zip macos/INSTALACJA.txt \
+            --title "Signal Grid FX $VER" \
+            --notes "$NOTES" \
+            --target "${{ github.sha }}"
