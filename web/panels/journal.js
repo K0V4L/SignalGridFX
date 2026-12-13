@@ -1,11 +1,13 @@
 /* Panel: Dziennik sygnałów — próbne transakcje (bez pieniędzy) z sygnałów na żywo, wynik w pipsach po kosztach,
-   trafność bez filtra i z filtrem H4 na tle progu opłacalności, ocena przewagi od 30 rozliczonych, eksport CSV. */
+   trafność bez filtra i z filtrem H4 na tle progu opłacalności, ocena przewagi od 30 rozliczonych, eksport CSV.
+   Każda strategia ma osobne statystyki; wybór u góry panelu (domyślnie strategia wybrana w nagłówku). */
 {
   UI.css('jn-css', `
 .jn-root{position:absolute;inset:0;display:flex;flex-direction:column;font:11px/1.4 var(--mono);overflow:hidden}
 .jn-top{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:7px 10px 4px;color:var(--dim);font-size:10.5px}
 .jn-i{display:flex;flex-wrap:wrap;gap:4px 14px}.jn-top b{color:var(--ink);font-weight:600}
 .jn-top .jn-btns{margin-left:auto;display:flex;gap:6px}
+.jn-top select{font:600 11px var(--mono);color:var(--ink);background:#111827;border:1px solid var(--line);border-radius:6px;padding:3px 6px;min-height:26px}
 .jn-top button{font:600 11px var(--mono);color:var(--ink);background:#111827;border:1px solid var(--line);border-radius:6px;padding:4px 9px;min-height:26px;cursor:pointer}
 .jn-top button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}.jn-top button.arm{border-color:var(--sell);color:var(--sell)}
 .jn-cards{flex:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px;padding:4px 10px}
@@ -24,7 +26,8 @@
 .jn-list td{padding:3px 4px;border-top:1px solid #141b29;white-space:nowrap;font-variant-numeric:tabular-nums}
 .jn-list .tp{color:var(--buy)}.jn-list .sl{color:var(--sell)}.jn-list .op{color:#aab6cc}.jn-e{color:var(--dim);padding:8px 0}`);
   const P = x => (x * 100).toFixed(1).replace('.', ',') + '%';
-  let el = {}, last = 0, armed = null, need = true;
+  let el = {}, last = 0, armed = null, need = true, view = SIM.strategy;
+  const strOf = e => e.strat || 'grid';
   function card(title, sub, s) {
     const b = s.be, MAXX = 0.6, x = v => (Math.min(MAXX, Math.max(0, v)) / MAXX * 100).toFixed(1) + '%', v = JOURNAL.verdict(s);
     return `<div class="jn-c"><h4>${title}<span>${sub}</span></h4>
@@ -36,19 +39,20 @@
       <div class="jn-v ${v.k}">${v.text}</div></div>`;
   }
   function render() {
-    const d = JOURNAL.data || JOURNAL.load(), A = JOURNAL.stats('inA'), B = JOURNAL.stats('inB'), since = new Date(d.since), live = SIM.mode === 'live';
+    const d = JOURNAL.data || JOURNAL.load(), A = JOURNAL.stats('inA', view), B = JOURNAL.stats('inB', view), since = new Date(d.since), live = SIM.mode === 'live', st = STRAT.get(view);
+    if (el.sel.value !== view) el.sel.value = view;
     el.info.innerHTML = `<span>zbiera od <b>${since.toLocaleDateString('pl-PL')} ${since.toTimeString().slice(0, 5)}</b></span><span>wpisów <b>${d.entries.length}</b></span>`
-      + `<span>SL ${FX.CFG.slAtr.toString().replace('.', ',')}×ATR · TP ${FX.CFG.rr}×SL · spread + prowizja IC Markets Raw</span>`
+      + `<span title="${UI.esc(st.desc)}">${view === 'grid' ? `SL ${FX.CFG.slAtr.toString().replace('.', ',')}×ATR · TP ${FX.CFG.rr}×SL` : `TP ${String(st.rr).replace('.', ',')}×SL · wyjście po czasie`} · spread + prowizja IC Markets Raw</span>`
       + (live ? '<span style="color:var(--buy)">prawdziwe ceny z cTradera</span>' : '<span style="color:var(--warn)">symulacja: sygnały nie trafiają do dziennika</span>');
     el.cards.innerHTML = card('Bez filtra', 'każdy sygnał', A) + card('Z filtrem trendu H4', 'zgodny z EMA20/EMA50 H4', B);
-    const E = d.entries.slice(0, 80);
+    const E = d.entries.filter(e => strOf(e) === view).slice(0, 80);
     el.list.innerHTML = E.length ? `<table><thead><tr><th>czas</th><th>para</th><th>kierunek</th><th>wejście</th><th>SL / TP pips</th><th>H4</th><th>warianty</th><th>wynik</th><th>trwało</th></tr></thead><tbody>${E.map(e => {
       const a = SIM.asset(e.sym), px = e.st === 'open' && live && a ? (e.side === 'BUY' ? a.bid : a.ask) : null, cur = px ? JOURNAL.net(e, px) : null, mins = Math.round(((e.exitT || Date.now()) - e.t) / 60e3), dt = new Date(e.t);
       return `<tr><td>${dt.toLocaleDateString('pl-PL', { day: '2-digit', month: '2-digit' })} ${dt.toTimeString().slice(0, 5)}</td><td style="color:${C.asset[e.sym] || 'inherit'}">${e.sym}</td>`
         + `<td class="${e.side === 'BUY' ? 'tp' : 'sl'}">${e.side === 'BUY' ? '▲ KUP' : '▼ SPRZEDAJ'}</td><td>${(+e.px).toFixed(FX.pair(e.sym).digits)}</td><td>${e.slPips} / ${e.tpPips}</td>`
         + `<td class="${e.trend === true ? 'tp' : e.trend === false ? 'sl' : ''}">${e.trend === true ? '▲' : e.trend === false ? '▼' : '?'}</td><td>${e.inA ? 'bez' : ''}${e.inA && e.inB ? ' + ' : ''}${e.inB ? 'z filtrem' : ''}</td>`
-        + `<td class="${e.st === 'TP' ? 'tp' : e.st === 'SL' ? 'sl' : 'op'}">${e.st === 'open' ? 'otwarta' + (cur != null ? ' ' + UI.pips(cur) : '') : e.st + ' ' + UI.pips(e.pips)}${e.gap ? ' *' : ''}</td><td>${mins < 120 ? mins + ' min' : (mins / 60).toFixed(1).replace('.', ',') + ' h'}</td></tr>`;
-    }).join('')}</tbody></table>` : '<div class="jn-e">Pusto. Każdy niewyciszony sygnał na prawdziwych cenach z cTradera trafi tutaj jako próbna transakcja (bez pieniędzy) i zostanie rozliczony na TP albo SL. Po zamknięciu aplikacji otwarte pozycje są przy następnym starcie rozliczane ze świec M1 z cTradera.</div>';
+        + `<td class="${e.st === 'open' ? 'op' : e.pips > 0 ? 'tp' : 'sl'}">${e.st === 'open' ? 'otwarta' + (cur != null ? ' ' + UI.pips(cur) : '') : e.st + ' ' + UI.pips(e.pips)}${e.gap ? ' *' : ''}</td><td>${mins < 120 ? mins + ' min' : (mins / 60).toFixed(1).replace('.', ',') + ' h'}</td></tr>`;
+    }).join('')}</tbody></table>` : '<div class="jn-e">Pusto dla tej strategii. Każdy niewyciszony sygnał na prawdziwych cenach z cTradera trafi tutaj jako próbna transakcja (bez pieniędzy) i zostanie rozliczony na TP albo SL. Po zamknięciu aplikacji otwarte pozycje są przy następnym starcie rozliczane ze świec M1 z cTradera.</div>';
   }
   function csv() {
     const blob = new Blob(['﻿' + JOURNAL.csv()], { type: 'text/csv;charset=utf-8' }), a = document.createElement('a');
@@ -58,9 +62,9 @@
   Panels.register('journal', {
     init(body) {
       const r = document.createElement('div'); r.className = 'jn-root';
-      r.innerHTML = '<div class="jn-top"><span class="jn-i"></span><span class="jn-btns"><button data-a="csv" title="Pobierz wszystkie wpisy jako plik CSV">Eksport CSV</button><button data-a="clr" title="Usuwa wszystkie wpisy i zaczyna zbieranie od nowa">Wyczyść</button></span></div><div class="jn-cards"></div><div class="jn-list"></div>';
+      r.innerHTML = '<div class="jn-top"><select aria-label="Strategia w dzienniku">' + STRAT.LIST.map(s => `<option value="${s.id}">${UI.esc(s.short)}</option>`).join('') + '</select><span class="jn-i"></span><span class="jn-btns"><button data-a="csv" title="Pobierz wszystkie wpisy jako plik CSV">Eksport CSV</button><button data-a="clr" title="Usuwa wszystkie wpisy i zaczyna zbieranie od nowa">Wyczyść</button></span></div><div class="jn-cards"></div><div class="jn-list"></div>';
       body.appendChild(r);
-      el = { info: r.querySelector('.jn-i'), cards: r.querySelector('.jn-cards'), list: r.querySelector('.jn-list'), clr: r.querySelector('[data-a=clr]') };
+      el = { sel: r.querySelector('select'), info: r.querySelector('.jn-i'), cards: r.querySelector('.jn-cards'), list: r.querySelector('.jn-list'), clr: r.querySelector('[data-a=clr]') };
       r.querySelector('.jn-btns').addEventListener('click', e => {
         const a = e.target.dataset && e.target.dataset.a;
         if (a === 'csv') csv();
@@ -69,6 +73,8 @@
           else { el.clr.classList.add('arm'); el.clr.textContent = 'Na pewno? Kliknij jeszcze raz'; armed = setTimeout(() => { armed = null; el.clr.classList.remove('arm'); el.clr.textContent = 'Wyczyść'; }, 4000); }
         }
       });
+      el.sel.addEventListener('change', () => { view = el.sel.value; need = true; });
+      SIM.on('strategy', id => { view = id; need = true; });
       JOURNAL.onchange = () => { need = true; };
       render();
     },

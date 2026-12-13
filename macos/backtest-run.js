@@ -1,20 +1,22 @@
-// Uruchomienie backtestu z aplikacji: 2 lata świec M15, H1 i H4 z cTrader Open API (albo dane symulowane),
-// te same reguły co na żywo (shared/backtest.js), zapis wyniki.csv, transakcje.csv i README.md.
+// Uruchomienie backtestu z aplikacji: 2 lata świec z cTrader Open API (albo dane symulowane), wszystkie strategie
+// (Signal Grid na M15/H1/H4, scalping na M5, wybicie londyńskie na M15), te same reguły co na żywo (shared/backtest.js),
+// zapis wyniki.csv, transakcje.csv i README.md.
 'use strict';
 const fs = require('fs'), path = require('path');
 const FX = require('./shared/fx.js');
 const MARKET = require('./shared/market.js');
 const BT = require('./shared/backtest.js');
+const STRAT = require('./shared/strategies.js');
 
-const TFS = ['M15', 'H1', 'H4'];
 const DAY = 86400e3;
 
-async function runBacktest({ broker = null, real, outRoot, onProgress = () => {}, version = '', extraEvents = [], now = Date.now(), years = 2, cacheDir = null }) {
+async function runBacktest({ broker = null, real, outRoot, onProgress = () => {}, version = '', extraEvents = [], now = Date.now(), years = 2, cacheDir = null, strategies = STRAT.LIST.map(s => s.id) }) {
+  const jobs = strategies.flatMap(id => STRAT.get(id).btTfs.map(tf => ({ id, tf }))), TFS = [...new Set(jobs.map(j => j.tf))];
   const to = Math.floor(now / (4 * 3600e3)) * 4 * 3600e3, from = to - years * 365 * DAY, warm = 40 * DAY;
   if (real && (!broker || !broker.connected())) throw new Error('Brak połączenia z cTraderem. Zaloguj się (menu Konto) albo uruchom wersję na danych symulowanych.');
   const pairs = FX.PAIRS.filter(p => !real || broker.symbols[p.sym]);
   const events = [...MARKET.nfpRule(from, to), ...extraEvents.filter(e => e.t >= from && e.t <= to)];
-  const results = [], total = pairs.length * (TFS.length + 1); let done = 0;
+  const results = [], total = pairs.length * (TFS.filter(t => t !== 'H4').length + jobs.length + 1); let done = 0;
   const step = (txt, part = 0) => onProgress({ pct: Math.min(99, Math.round((done + part) / total * 100)), text: txt });
   const cached = async (sym, tf, a, b) => {
     const f = cacheDir && path.join(cacheDir, `${sym.replace('/', '')}-${tf}.json`);
@@ -29,11 +31,12 @@ async function runBacktest({ broker = null, real, outRoot, onProgress = () => {}
     done++;
     const spread = real && broker.spreadStats(p.sym) ? broker.spreadStats(p.sym).median : p.spread;
     const S = real ? broker.symbols[p.sym] : null, cost = S ? { pip: S.pip, ...(S.cost || {}) } : {};
-    for (const tf of TFS) {
-      step(`${p.sym}: ${tf}…`);
-      const bars = tf === 'H4' ? h4 : real ? await cached(p.sym, tf, from - warm, to) : BT.synthBars(p.sym, tf, from - warm, to, 101 + i);
-      if (bars.length < 200) { done++; continue; }
-      results.push(BT.run({ sym: p.sym, tf, bars, h4, spreadPips: spread, cost, events, from }));
+    const data = { H4: h4 };
+    for (const tf of TFS) if (!data[tf]) { step(`${p.sym}: ${tf}…`); data[tf] = real ? await cached(p.sym, tf, from - warm, to) : BT.synthBars(p.sym, tf, from - warm, to, 101 + i); done++; }
+    for (const j of jobs) {
+      step(`${p.sym}: ${STRAT.get(j.id).short} ${j.tf}…`);
+      const bars = data[j.tf];
+      if (bars.length >= 200) results.push(BT.run({ strat: j.id, sym: p.sym, tf: j.tf, bars, h4, spreadPips: spread, cost, events, from }));
       done++;
     }
   }
@@ -46,9 +49,7 @@ async function runBacktest({ broker = null, real, outRoot, onProgress = () => {}
   fs.writeFileSync(path.join(dir, 'wyniki.csv'), '﻿' + BT.summaryCsv(results, dataCol));
   fs.writeFileSync(path.join(dir, 'transakcje.csv'), '﻿' + BT.tradesCsv(results, dataCol));
   fs.writeFileSync(path.join(dir, 'README.md'), BT.readme(results, { real, dataLabel: label, generated: now, version }));
-  const rows = [];
-  for (const tf of TFS) { const R = results.filter(r => r.tf === tf); if (!R.length) continue;
-    for (const v of ['A', 'B']) { const s = BT.combine(R, v); rows.push({ tf, v, n: s.n, hit: s.hit, be: s.be, sum: s.sum, dd: s.maxDD, bh: R.reduce((x, r) => x + r.buyHoldPips, 0), verdict: s.verdict }); } }
+  const rows = BT.summaryRows(results);
   onProgress({ pct: 100, text: 'Gotowe.' });
   return { state: 'done', real, dataLabel: label, when: now, dir, rows };
 }

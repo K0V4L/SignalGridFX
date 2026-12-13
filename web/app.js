@@ -6,12 +6,18 @@
   let saved = null; try { saved = localStorage.getItem('sgfx-zrodlo'); } catch (e) {}
   const h = location.hash.slice(1), want = h === 'symulacja' || h === 'ctrader' ? h : saved || (fx ? 'ctrader' : 'symulacja');
   sel.value = want;
+  // strategia: wybór w nagłówku (i w menu aplikacji: Sygnały → Strategia)
+  const ss = $('strat');
+  ss.innerHTML = STRAT.LIST.map(s => `<option value="${s.id}">${UI.esc(s.name)}</option>`).join(''); ss.value = SIM.strategy; ss.title = STRAT.get(SIM.strategy).desc;
+  ss.addEventListener('change', () => SIM.setStrategy(ss.value));
+  SIM.on('strategy', id => { ss.value = id; ss.title = STRAT.get(id).desc; if (fx) fx.cmd('strategy', { id }); });
+  window.SG_STRATEGY = id => SIM.setStrategy(id);
   sel.addEventListener('change', () => { try { localStorage.setItem('sgfx-zrodlo', sel.value); } catch (e) {} history.replaceState(null, '', '#' + sel.value); location.reload(); });
   addEventListener('hashchange', () => { const k = location.hash.slice(1); if ((k === 'ctrader' || k === 'symulacja') && k !== want) location.reload(); });
 
   const money = (x, c) => (x == null ? '–' : x.toLocaleString('pl-PL', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ' + (c || ''));
   function draw() {
-    const B = JOURNAL.stats('inB'), act = MARKET.activeSessions(Date.now()), a = SIM.account;
+    const B = JOURNAL.stats('inB', SIM.strategy), act = MARKET.activeSessions(Date.now()), a = SIM.account;
     kp.innerHTML = [['Sygnały', SIM.stats.signals], ['Wyciszone', SIM.stats.muted], ['Dziennik (H4)', B.n ? `${Math.round(B.hit * 100)}% z ${B.n}` : '0 rozl.'],
       ...(a && a.balance != null ? [['Saldo', money(a.balance, a.ccy)]] : [])].map(([k, v]) => `<div class="kpi"><span>${k}</span><b>${v}</b></div>`).join('');
     $('clock').textContent = UI.time(new Date());
@@ -45,7 +51,8 @@
       if (m.type === 'bars' && want === 'ctrader' && !started && SIM.conn.state === 'live') maybeLive();
     });
     acct.addEventListener('click', () => fx.cmd('account'));
-    SIM.on('signal', s => fx.signal({ id: s.id, sym: s.sym, side: s.side, price: s.price, bid: s.bid, ask: s.ask, conf: s.conf, score: s.score, sl: s.sl, tp: s.tp, slPips: s.slPips, tpPips: s.tpPips,
+    fx.cmd('strategy', { id: SIM.strategy });
+    SIM.on('signal', s => fx.signal({ id: s.id, strat: s.strat, stratName: s.stratName, exp: s.exp, costly: s.costly, costShare: s.costShare, sym: s.sym, side: s.side, price: s.price, bid: s.bid, ask: s.ask, conf: s.conf, score: s.score, sl: s.sl, tp: s.tp, slPips: s.slPips, tpPips: s.tpPips,
       atr: s.atr, trendH4: s.trendH4, passH4: s.passH4, muted: s.muted, closed: s.closed, live: s.live, ts: s.ts, decision: VERD.by[s.sym] ? VERD.by[s.sym].decision : null, verdict: VERD.by[s.sym] ? VERD.by[s.sym].verdict : null, reasons: s.reasons.map(r => r.name) }));
   }
   function maybeLive() { // na żywo, gdy każda para ma historię świec (sygnałowych i H4)
@@ -53,7 +60,7 @@
     started = true; SIM.startLive();
     const a = SIM.account || {};
     mode.textContent = 'NA ŻYWO · CTRADER'; mode.classList.remove('sim');
-    sub.textContent = `prawdziwe ceny: cTrader ${a.isLive ? 'live' : 'demo'} · sygnały na zamknięciu świecy ${SIM.tf}`;
+    sub.textContent = `prawdziwe ceny: cTrader ${a.isLive ? 'live' : 'demo'} · sygnały na zamknięciu świecy (strategia: ${STRAT.get(SIM.strategy).short})`;
     begin();
   }
   function startSim(reason) {
