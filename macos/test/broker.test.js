@@ -70,6 +70,10 @@ test('broker: zlecenie rynkowe z SL/TP jako odległością od ceny', async () =>
   assert.strictEqual(o.volume, 3300000); assert.strictEqual(o.orderType, 1); assert.strictEqual(o.tradeSide, 1);
   assert.strictEqual(o.relativeStopLoss, 150); assert.strictEqual(o.relativeTakeProfit, 450);
   assert.strictEqual(pos.sl, 1.0785); assert.strictEqual(pos.tp, 1.0845); assert.strictEqual(pos.units, 33000);
+  // portfel: depozyt i swap pozycji w walucie konta, świeże saldo po zmianie u brokera
+  S.positions[0].usedMargin = 36300; S.positions[0].swap = -12; S.positions[0].commission = -99;
+  const [p0] = await b.reconcile(); assert.strictEqual(p0.usedMargin, 363); assert.strictEqual(p0.swap, -0.12); assert.strictEqual(p0.commission, -0.99);
+  S.balance = 1012345; await b.refreshTrader(); assert.strictEqual(b.balance, 10123.45);
   b.stop();
 });
 

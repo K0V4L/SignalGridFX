@@ -188,7 +188,13 @@ function createBroker({ dir, crypt, openExternal = () => {}, WebSocketImpl, fetc
   };
   B.mapPosition = p => { const td = p.tradeData || {}, sym = B.bySymId[num(td.symbolId)];
     return { id: num(p.positionId), sym, symbolId: num(td.symbolId), side: num(td.tradeSide) === SIDE.BUY ? 'BUY' : 'SELL', units: num(td.volume) / 100, price: num(p.price), sl: num(p.stopLoss) || null, tp: num(p.takeProfit) || null,
-      label: td.label || '', comment: td.comment || '', openT: num(td.openTimestamp), status: num(p.positionStatus) }; };
+      label: td.label || '', comment: td.comment || '', openT: num(td.openTimestamp), status: num(p.positionStatus),
+      ...money(p) }; };
+  // kwoty pozycji (depozyt, swap, prowizja) w walucie konta; cTrader podaje je w groszach (moneyDigits)
+  const money = p => { const md = num(p.moneyDigits) || B.moneyDigits || 2, m = v => v == null || isNaN(num(v)) ? 0 : num(v) / 10 ** md;
+    return { usedMargin: m(p.usedMargin), swap: m(p.swap), commission: m(p.commission) }; };
+  // świeże saldo i dźwignia (np. po zamknięciu pozycji albo wpłacie)
+  B.refreshTrader = async () => { if (!client || !B.account) return; const tr = (await client.send(PT.TRADER_REQ, { ctidTraderAccountId: accId() })).payload.trader; if (tr) setTrader(tr); };
   // Zlecenie rynkowe z SL/TP od razu u brokera (dla zleceń rynkowych cTrader przyjmuje SL/TP jako odległość od ceny wejścia).
   B.placeMarket = async ({ sym, side, units, slDist, tpDist, label = 'SGFX', comment = '' }) => {
     const S = B.symbols[sym]; if (!S) throw new Error('Brak symbolu ' + sym);

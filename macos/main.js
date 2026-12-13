@@ -40,6 +40,7 @@ function initServices() {
     notify: (title, body) => { if (Notification.isSupported()) new Notification({ title, body }).show(); },
     onChange: () => { clearTimeout(pushT); pushT = setTimeout(pushTrade, 150); } });
   setInterval(() => trader.poll().catch(() => {}), 10000);
+  setInterval(() => { if (broker.connected() && broker.positions.length) toPage({ type: 'wallet', data: trader.wallet() }); }, 2000); // wynik otwartych pozycji na bieżąco
   broker.start();
 }
 let pushT = null, lastMenuKey = '';
@@ -47,6 +48,7 @@ function pushTrade() {
   if (!trader) return;
   const s = trader.status();
   if (tradeWin) tradeWin.webContents.send('sg:trade:status', { ...s, ct: broker.status() });
+  toPage({ type: 'wallet', data: trader.wallet() });
   toPage({ type: 'trade', data: { enabled: s.settings.enabled, exec: s.settings.exec, isLive: !!(s.account && s.account.isLive), open: s.positions.length, maxOpen: s.settings.maxOpen, pnl: s.day.pnl, ccy: s.account && s.account.ccy, halted: s.day.halted, asking: s.asking } });
   const key = [s.settings.enabled, s.settings.exec, s.day.halted, broker.state, broker.account && broker.account.id, broker.accounts.length].join('|');
   if (key !== lastMenuKey) { lastMenuKey = key; buildMenuSoon(); }

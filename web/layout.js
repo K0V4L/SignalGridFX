@@ -6,15 +6,15 @@ const Layout=(()=>{
   const COLS=12, U0=20, GAP=10, MINW=900, KEY='sgfx-layout-v1', FKEY='sgfx-fit-v1';
   let U=U0, fit=false; // fit: wysokość wiersza dobierana tak, by wszystkie panele mieściły się w oknie bez przewijania
   const DEF={
-    quotes:{x:0,y:0,w:4,h:17}, chart:{x:4,y:0,w:8,h:17},
+    quotes:{x:0,y:0,w:3,h:17}, chart:{x:3,y:0,w:6,h:17}, wallet:{x:9,y:0,w:3,h:17},
     score:{x:0,y:17,w:4,h:16}, feed:{x:4,y:17,w:5,h:16}, sessions:{x:9,y:17,w:3,h:16},
     orb:{x:0,y:33,w:6,h:24}, verdicts:{x:6,y:33,w:3,h:24}, calendar:{x:9,y:33,w:3,h:24},
     journal:{x:0,y:57,w:8,h:22}, backtest:{x:8,y:57,w:4,h:22}
   };
   // układ „Jeden ekran”: 3 pasy po 13 wierszy — mieści się na ekranie laptopa po dopasowaniu wysokości
   const COMPACT={
-    quotes:{x:0,y:0,w:3,h:13}, chart:{x:3,y:0,w:6,h:13}, sessions:{x:9,y:0,w:3,h:13},
-    score:{x:0,y:13,w:3,h:13}, feed:{x:3,y:13,w:5,h:13}, verdicts:{x:8,y:13,w:2,h:13}, calendar:{x:10,y:13,w:2,h:13},
+    quotes:{x:0,y:0,w:3,h:13}, chart:{x:3,y:0,w:6,h:13}, wallet:{x:9,y:0,w:3,h:13},
+    score:{x:0,y:13,w:3,h:13}, feed:{x:3,y:13,w:3,h:13}, sessions:{x:6,y:13,w:2,h:13}, verdicts:{x:8,y:13,w:2,h:13}, calendar:{x:10,y:13,w:2,h:13},
     orb:{x:0,y:26,w:3,h:13}, journal:{x:3,y:26,w:6,h:13}, backtest:{x:9,y:26,w:3,h:13}
   };
   const UMIN=14; // poniżej tej wysokości wiersza panele są nieczytelne
