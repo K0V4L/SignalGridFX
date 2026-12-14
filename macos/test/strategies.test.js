@@ -105,7 +105,7 @@ test('backtest wybicia: najwyżej jedna transakcja dziennie na parę, wejście w
   const days = r.trades.A.map(t => { const L = MARKET.local('Europe/London', t.t); return `${L.y}-${L.m}-${L.d}`; }); assert.strictEqual(new Set(days).size, days.length);
   for (const t of r.trades.A) { const L = MARKET.local('Europe/London', t.t); assert.ok(L.min >= 7 * 60 + 15 && L.min <= 10 * 60, String(L.min));
     const LE = MARKET.local('Europe/London', t.exitT - 1); assert.ok(LE.min < 16 * 60 + 15 || t.res === 'KONIEC'); }
-  const rows = BT.summaryRows([r]); assert.ok(rows.length === 2 && rows[0].strat === 'london');
+  const rows = BT.summaryRows([r]); assert.ok(rows.length === 4 && rows[0].strat === 'london' && rows[2].v === 'AT');
 });
 
 const mem = () => { const m = {}; return { getItem: k => m[k] ?? null, setItem: (k, v) => { m[k] = v; } }; };

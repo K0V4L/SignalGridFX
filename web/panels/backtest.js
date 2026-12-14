@@ -23,7 +23,7 @@ const BTVIEW = (() => {
         const h4 = BT.synthBars(p.sym, 'H4', from - 80 * 86400e3, to, 11 + i), data = { H4: h4 };
         for (const st of STRAT.LIST) for (const tf of st.btTfs) {
           const bars = data[tf] || (data[tf] = BT.synthBars(p.sym, tf, from - 40 * 86400e3, to, 11 + i));
-          res.push(BT.run({ strat: st.id, sym: p.sym, tf, bars, h4, events: MARKET.nfpRule(from, to), from }));
+          res.push(BT.run({ strat: st.id, sym: p.sym, tf, bars, h4, events: MARKET.nfpRule(from, to), from, trail: JOURNAL.trail || undefined }));
         }
       }
       set(summarize(res, false, 'symulacja (bez sieci)'));
@@ -42,8 +42,8 @@ const BTVIEW = (() => {
     else {
       h += `<div class="lab ${s.real ? 'r' : 's'}">${s.real ? 'Prawdziwe dane: ' + UI.esc(s.dataLabel) : 'SYMULACJA: to nie są prawdziwe ceny, tylko podgląd raportu'} · ${new Date(s.when).toLocaleString('pl-PL')}</div>`;
       h += '<table><thead><tr><th>strategia</th><th>interwał</th><th>wariant</th><th>transakcje</th><th>trafność</th><th>próg</th><th>suma pips</th><th>obsunięcie</th><th>kup i trzymaj</th></tr></thead><tbody>'
-        + s.rows.map(r => `<tr><td${r.strat === SIM.strategy ? ' style="color:var(--acc)"' : ''} title="${r.costly ? r.costly + ' sygnałów pominiętych, bo koszt był za duży względem SL' : ''}">${UI.esc(STRAT.get(r.strat || 'grid').short)}</td><td>${r.tf}</td><td>${r.v === 'A' ? 'bez filtra' : 'filtr H4'}</td><td>${r.n}</td><td class="${r.verdict.k === 'up' ? 'u' : r.verdict.k === 'down' ? 'd' : ''}">${r.hit == null ? '–' : pl(r.hit * 100) + '%'}</td><td>${pl(r.be * 100)}%</td><td class="${r.sum >= 0 ? 'u' : 'd'}">${UI.pips(r.sum, 0)}</td><td>${pl(r.dd, 0)}</td><td class="${r.bh >= 0 ? 'u' : 'd'}">${UI.pips(r.bh, 0)}</td></tr>`).join('') + '</tbody></table>';
-      h += '<div class="m">Trafność to odsetek transakcji na plusie po kosztach. Próg zależy od R:R strategii (1:3 Swing H4, 1:2 wybicie, 1:1,5 scalping). Przy scalpingu spread i prowizja zjadają dużą część małego ruchu, a w backteście spread jest stały, więc realnie może być gorzej. Suma pipsów z 8 par (pipsy różnych par są warte różne kwoty, więc to orientacja). Przewaga dopiero, gdy cały 95% przedział jest nad progiem. Szczegóły w README.md przy wynikach. Wynik z przeszłości nie jest obietnicą zysku.</div>';
+        + s.rows.map(r => `<tr><td${r.strat === SIM.strategy ? ' style="color:var(--acc)"' : ''} title="${r.costly ? r.costly + ' sygnałów pominiętych, bo koszt był za duży względem SL' : ''}">${UI.esc(STRAT.get(r.strat || 'grid').short)}</td><td>${r.tf}</td><td${r.trail ? ' style="color:#aab6cc"' : ''}>${(BT.VSHORT && BT.VSHORT[r.v]) || (r.v === 'A' ? 'bez filtra' : 'filtr H4')}</td><td>${r.n}</td><td class="${r.verdict.k === 'up' ? 'u' : r.verdict.k === 'down' ? 'd' : ''}">${r.hit == null ? '–' : pl(r.hit * 100) + '%'}</td><td>${pl(r.be * 100)}%</td><td class="${r.sum >= 0 ? 'u' : 'd'}">${UI.pips(r.sum, 0)}</td><td>${pl(r.dd, 0)}</td><td class="${r.bh >= 0 ? 'u' : 'd'}">${UI.pips(r.bh, 0)}</td></tr>`).join('') + '</tbody></table>';
+      h += '<div class="m">Trafność to odsetek transakcji na plusie po kosztach. Próg zależy od R:R strategii (1:3 Swing H4, 1:2 wybicie, 1:1,5 scalping). Przy scalpingu spread i prowizja zjadają dużą część małego ruchu, a w backteście spread jest stały, więc realnie może być gorzej. Suma pipsów z 8 par (pipsy różnych par są warte różne kwoty, więc to orientacja). Przewaga dopiero, gdy cały 95% przedział jest nad progiem. Wiersze „+ trailing” to te same sygnały z trailing stopem (break-even po 1 × SL, potem 1,5 × ATR za ceną; parametry w oknie Konto i handel). Trailing chroni część zysku, ale ucina też ruchy do TP: porównaj sumę pipsów z wierszem bez trailingu. Szczegóły w README.md przy wynikach. Wynik z przeszłości nie jest obietnicą zysku.</div>';
     }
     root.innerHTML = h;
   }

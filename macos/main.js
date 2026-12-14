@@ -49,6 +49,7 @@ function pushTrade() {
   const s = trader.status();
   if (tradeWin) tradeWin.webContents.send('sg:trade:status', { ...s, ct: broker.status() });
   toPage({ type: 'wallet', data: trader.wallet() });
+  toPage({ type: 'trail', data: trader.trailCfg() });
   toPage({ type: 'trade', data: { enabled: s.settings.enabled, exec: s.settings.exec, isLive: !!(s.account && s.account.isLive), open: s.positions.length, maxOpen: s.settings.maxOpen, pnl: s.day.pnl, ccy: s.account && s.account.ccy, halted: s.day.halted, asking: s.asking } });
   const key = [s.settings.enabled, s.settings.exec, s.day.halted, broker.state, broker.account && broker.account.id, broker.accounts.length].join('|');
   if (key !== lastMenuKey) { lastMenuKey = key; buildMenuSoon(); }
@@ -90,7 +91,7 @@ async function setTrade(patch) {
   if (patch.enabled === true && !cur.settings.enabled && a) {
     const r = await dialog.showMessageBox(tradeWin || win, { type: 'warning', buttons: [a.isLive ? 'Włącz handel na koncie LIVE' : 'Włącz handel na demo', 'Anuluj'], defaultId: 1, cancelId: 1,
       message: a.isLive ? 'Włączyć handel prawdziwymi pieniędzmi?' : 'Włączyć handel na koncie demo?',
-      detail: `Konto ${a.isLive ? 'LIVE' : 'demo'} ${a.login}. Start w trybie z potwierdzeniem każdego zlecenia. Ryzyko ${cur.settings.riskPct}% salda na transakcję, dzienny limit straty ${cur.settings.dailyLossPct}%, maks. ${cur.settings.maxOpen} pozycje, dźwignia do 1:${cur.settings.maxLeverage}. Wyłącznik awaryjny: ⌥⌘K.\n\nReguły sygnałów nie mają potwierdzonej przewagi. To nie jest porada inwestycyjna.` });
+      detail: `Konto ${a.isLive ? 'LIVE' : 'demo'} ${a.login}. Start w trybie z potwierdzeniem każdego zlecenia. Ryzyko ${cur.settings.riskPct}% salda na transakcję, dzienny limit straty ${cur.settings.dailyLossPct}%, maks. ${cur.settings.maxOpen} pozycje, dźwignia do 1:${cur.settings.maxLeverage}. Trailing stop: ${cur.settings.trailOn ? `włączony (break-even po ${cur.settings.trailBeR} × SL, potem ${cur.settings.trailAtr} × ATR za ceną)` : 'wyłączony'}. Wyłącznik awaryjny: ⌥⌘K.\n\nReguły sygnałów nie mają potwierdzonej przewagi. To nie jest porada inwestycyjna.` });
     if (r.response !== 0) return { error: 'Anulowano.' };
   }
   if (patch.exec === 'auto' && cur.settings.exec !== 'auto') {
@@ -120,7 +121,7 @@ async function backtest(real) {
   send({ state: 'running', text: real ? 'Łączę z cTraderem…' : 'Liczę na danych symulowanych…' });
   try {
     const outRoot = path.join(app.getPath('documents'), NAME);
-    const r = await runBacktest({ broker, real, outRoot, version: app.getVersion(), extraEvents: calendar.get().events, cacheDir: path.join(app.getPath('userData'), 'historia'),
+    const r = await runBacktest({ broker, real, outRoot, version: app.getVersion(), extraEvents: calendar.get().events, trail: trader.trailCfg(), cacheDir: path.join(app.getPath('userData'), 'historia'),
       onProgress: p => send({ state: 'running', text: `${p.text} (${p.pct}%)` }) });
     send(r);
     toPage({ type: 'update', k: 'ok', text: `Backtest gotowy: ${r.dir}`, ms: 15000 });

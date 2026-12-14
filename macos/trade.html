@@ -56,7 +56,11 @@ table{width:100%;border-collapse:collapse;font:12px ui-monospace,Menlo,monospace
     <label>Maks. ucieczka ceny od sygnału (pips)<input id="maxSlipPips" type="number" step="0.5" min="0.2" max="20"></label>
     <label>Czas na potwierdzenie (s)<input id="confirmSec" type="number" step="5" min="5" max="120"></label>
     <label>Filtr trendu H4<select id="useH4"><option value="1">tylko zgodnie z trendem H4</option><option value="0">bez filtra</option></select></label>
+    <label>Trailing stop<select id="trailOn"><option value="1">włączony</option><option value="0">wyłączony</option></select></label>
+    <label>Break-even po zysku (× początkowy SL)<input id="trailBeR" type="number" step="0.1" min="0.3" max="5"></label>
+    <label>Potem stop za ceną (× ATR)<input id="trailAtr" type="number" step="0.1" min="0.5" max="5"></label>
   </div>
+  <p class="m" style="margin-top:6px">Trailing stop: gdy pozycja zarobi tyle, ile wynosił SL, stop idzie na cenę wejścia, a potem 1,5 × ATR za najlepszą ceną. Nigdy nie cofa się w stronę straty, TP zostaje. Nowy SL aplikacja wysyła do cTradera (najwyżej co 5 s), więc działa tylko, gdy aplikacja jest uruchomiona. Te same parametry liczą dziennik i backtest.</p>
   <div class="row"><button id="saveLim">Zapisz limity</button><span class="m">SL i TP są wysyłane do brokera razem ze zleceniem.</span></div>
 </div>
 

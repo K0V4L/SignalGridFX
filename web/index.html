@@ -190,6 +190,12 @@ html.fit,html.fit body{overflow-y:hidden}
 <li>Limity: <b>ryzyko na transakcję</b> w % konta (domyślnie 0,5%, wielkość pozycji liczona z odległości SL), <b>dzienna strata</b> (domyślnie 2%, potem blokada do północy), <b>najwyżej 3 pozycje</b>, <b>dźwignia najwyżej 1:10</b> (łączna wartość pozycji ≤ 10 × kapitał), jedna pozycja na parę.</li>
 <li><b>SL i TP są ustawiane u brokera razem ze zleceniem.</b> Jeśli broker ich nie potwierdzi, aplikacja próbuje je dopisać, a gdy się nie uda, od razu zamyka pozycję.</li>
 <li>Zlecenia tylko z sygnałów na prawdziwych danych, nigdy z symulacji, nie w weekend i nie w oknie wyciszenia. <b>STOP</b> w nagłówku albo <b>⌥⌘K</b> to wyłącznik awaryjny.</li></ul>
+<h3>8b. Trailing stop (zabezpieczenie zysku)</h3>
+<ul><li>Trailing stop to SL, który idzie za ceną, gdy pozycja zarabia, ale <b>nigdy nie cofa się w stronę straty</b>. TP zostaje bez zmian.</li>
+<li>Reguła: gdy zysk dojdzie do <b>1 × początkowy SL</b>, stop przesuwa się na <b>cenę wejścia</b> (break-even, przy wyjściu zostaje tylko prowizja). Potem stop idzie <b>1,5 × ATR</b> za najlepszą ceną od wejścia (ATR z chwili sygnału). Działa dla wszystkich strategii.</li>
+<li>Włączenie, wyłączenie i oba parametry: okno <b>Konto i handel</b> (⌥⌘L), sekcja Limity. Na koncie aplikacja wysyła nowy SL do cTradera (najwyżej co 5 s, tylko dla swoich pozycji), więc trailing działa tylko, gdy aplikacja jest uruchomiona. Gdy jest zamknięta, u brokera zostaje ostatni ustawiony SL.</li>
+<li><b>Dziennik</b> liczy każdą próbną transakcję dwa razy: bez trailingu i z trailingiem (przełącznik u góry panelu, kolumna „z trailingiem” i wiersz porównania). <b>Backtest</b> ma osobne wiersze „+ trailing” na tych samych sygnałach. Wynik „TS” to wyjście na przesuniętym stopie.</li>
+<li>Trailing chroni część zysku, ale często ucina ruchy, które doszłyby do TP. Czy pomaga, pokaże dopiero porównanie na prawdziwych danych.</li></ul>
 <h3>8a. Portfel</h3>
 <ul><li>Panel <b>Portfel</b> pokazuje stan Twojego konta cTrader: <b>saldo</b> (pieniądze bez otwartych pozycji), <b>kapitał</b> (saldo plus wynik otwartych pozycji), <b>zajęty depozyt</b>, <b>wolne środki</b> i listę otwartych pozycji, także tych otwartych ręcznie.</li>
 <li>To dane z prawdziwego konta (demo albo live, oznaczone na górze). Bez zalogowania panel pokazuje, czego brakuje, i przycisk do okna „Konto i handel” (⌥⌘L). Symulacja nie ma portfela.</li></ul>
