@@ -6,21 +6,26 @@
 // maks. 3 pozycje, jedna na parę, dźwignia najwyżej 1:10 (łączna wartość pozycji ≤ 10 × saldo).
 // SL/TP idą razem ze zleceniem do brokera; gdy pozycja nie ma ich po wykonaniu, aplikacja je dopisuje albo zamyka pozycję.
 // Strategie z limitem czasu (scalping, wybicie londyńskie): pozycja bez SL/TP do tej chwili jest zamykana po cenie rynkowej (sprawdzane co 10 s).
+// Trailing stop (shared/trailing.js, domyślnie włączony): po zysku trailBeR × SL stop idzie na wejście, potem trailAtr × ATR za ceną.
+// Nowy SL jest wysyłany do brokera (ProtoOAAmendPositionSLTPReq, z niezmienionym TP) najwyżej co 5 s na pozycję i tylko w stronę zysku.
+// Dotyczy wyłącznie pozycji otwartych przez aplikację (etykieta SGFX). Wyłączenie trailingu zostawia SL u brokera tam, gdzie już jest.
 'use strict';
 const fs = require('fs'), path = require('path');
 const FX = require('./shared/fx.js');
 const MARKET = require('./shared/market.js');
+const TRAIL = require('./shared/trailing.js');
 
 const LABEL = 'SGFX';
-const DEF = { enabled: false, exec: 'confirm', riskPct: 0.5, dailyLossPct: 2, maxOpen: 3, maxLeverage: 10, useH4: true, minConf: 0.6, confirmSec: 30, maxSlipPips: 3, accountId: null };
-const CAP = { riskPct: [0.05, 2], dailyLossPct: [0.5, 10], maxOpen: [1, 3], maxLeverage: [1, 10], minConf: [0, 0.99], confirmSec: [5, 120], maxSlipPips: [0.2, 20] };
+const DEF = { enabled: false, exec: 'confirm', riskPct: 0.5, dailyLossPct: 2, maxOpen: 3, maxLeverage: 10, useH4: true, minConf: 0.6, confirmSec: 30, maxSlipPips: 3, accountId: null, trailOn: TRAIL.DEF.on, trailBeR: TRAIL.DEF.beR, trailAtr: TRAIL.DEF.atrK };
+const CAP = { riskPct: [0.05, 2], dailyLossPct: [0.5, 10], maxOpen: [1, 3], maxLeverage: [1, 10], minConf: [0, 0.99], confirmSec: [5, 120], maxSlipPips: [0.2, 20], trailBeR: TRAIL.CAP.beR, trailAtr: TRAIL.CAP.atrK };
 const GATE = { demoClosed: 10, confirmed: 5 };
 
 function createTrader({ dir, broker, confirm = async () => false, notify = () => {}, onChange = () => {}, now = () => Date.now(), log = () => {} }) {
   const file = path.join(dir, 'handel.json');
-  let st = { settings: { ...DEF }, counters: { demoClosed: 0, confirmed: {} }, day: null, history: [], expiry: {} };
+  let st = { settings: { ...DEF }, counters: { demoClosed: 0, confirmed: {} }, day: null, history: [], expiry: {}, trail: {} };
   try { const s = JSON.parse(fs.readFileSync(file, 'utf8')); st = { ...st, ...s, settings: { ...DEF, ...(s.settings || {}) }, counters: { demoClosed: 0, confirmed: {}, ...(s.counters || {}) } }; } catch {}
   if (!st.expiry || typeof st.expiry !== 'object') st.expiry = {};
+  if (!st.trail || typeof st.trail !== 'object') st.trail = {};
   st.settings.enabled = false; // po uruchomieniu aplikacji handel zawsze startuje wyłączony
   let asking = false, busy = false;
   const save = () => { try { fs.writeFileSync(file, JSON.stringify(st, null, 1)); } catch {} };
@@ -109,6 +114,7 @@ function createTrader({ dir, broker, confirm = async () => false, notify = () =>
         catch (e) { try { await broker.closePosition(pos.id, pos.units); } catch {} hist('błąd', `${sig.sym}: nie udało się ustawić SL/TP (${e.message}), pozycja zamknięta.`); notify('Pozycja zamknięta', `${sig.sym}: brak SL/TP u brokera.`); return { error: 'brak SL/TP' }; }
       }
       if (sig.exp) st.expiry[pos.id] = sig.exp;
+      if (sig.atr > 0 && pos.sl) st.trail[pos.id] = { sym: sig.sym, ...TRAIL.init({ side: sig.side, entry: pos.price, sl: pos.sl, atr: sig.atr }), sent: pos.sl, tp: pos.tp || null };
       hist('zlecenie', `${sig.stratName ? sig.stratName + ': ' : ''}${sig.side === 'BUY' ? 'KUP' : 'SPRZEDAJ'} ${sig.sym} ${pos.units} jedn. @ ${pos.price} · SL ${pos.sl} · TP ${pos.tp}${sig.exp ? ' · wyjście najpóźniej ' + new Date(sig.exp).toTimeString().slice(0, 5) : ''} (${a.isLive ? 'LIVE' : 'demo'}, ${s.exec === 'auto' ? 'automat' : 'potwierdzone'})`, { sym: sig.sym });
       notify(`Zlecenie: ${sig.side === 'BUY' ? 'KUP' : 'SPRZEDAJ'} ${sig.sym}`, `${pos.units} jedn. @ ${pos.price} · SL ${pos.sl} · TP ${pos.tp}`);
       await broker.reconcile().catch(() => {});
@@ -134,11 +140,40 @@ function createTrader({ dir, broker, confirm = async () => false, notify = () =>
   }
   broker.on('execution', onExecution);
 
+  // ===== trailing stop =====
+  const trailCfg = () => TRAIL.cfg({ on: st.settings.trailOn, beR: st.settings.trailBeR, atrK: st.settings.trailAtr });
+  const rt = new Map(); // stan w pamięci: trwające wysyłki i błędy (nie zapisywany)
+  function trailTick({ sym, bid, ask }) {
+    const c = trailCfg(); if (!c.on || !(bid > 0 && ask > 0) || !broker.connected()) return;
+    for (const p of appPositions()) { if (p.sym !== sym) continue; const T = st.trail[p.id]; if (!T) continue;
+      TRAIL.update(T, p.side === 'BUY' ? bid : ask, c); amendTrail(p, T, bid, ask).catch(() => {}); }
+  }
+  async function amendTrail(p, T, bid, ask) {
+    const S = broker.symbols[p.sym]; if (!S || !T.be) return;
+    const d = p.side === 'BUY' ? 1 : -1, cur = p.sl != null ? p.sl : T.sent, stop = +T.stop.toFixed(S.digits), tick = 10 ** -S.digits;
+    if (cur != null && (stop - cur) * d < Math.max(0.5 * S.pip, tick) - 1e-12) return;  // brak istotnej poprawy (min. 0,5 pipsa)
+    if (p.side === 'BUY' ? stop > bid - 0.2 * S.pip : stop < ask + 0.2 * S.pip) return; // stop musi być po właściwej stronie ceny
+    const R = rt.get(p.id) || {}; rt.set(p.id, R);
+    if (R.busy || now() - (R.last || 0) < (R.fail ? 30e3 : 5e3)) return;
+    R.busy = true; R.last = now();
+    const tp = p.tp || T.tp || undefined, wasBe = T.sent != null && (T.sent - T.entry) * d >= -1e-12;
+    try {
+      await broker.amendSLTP(p.id, stop, tp); p.sl = stop; T.sent = stop; R.fail = 0;
+      if (!wasBe) hist('trailing', `${p.sym}: zysk doszedł do ${String(trailCfg().beR).replace('.', ',')} × SL, stop przesunięty na ${stop} (break-even). Dalej idzie ${String(trailCfg().atrK).replace('.', ',')} × ATR za ceną.`, { sym: p.sym });
+      else changed();
+    } catch (e) {
+      R.fail = (R.fail || 0) + 1;
+      if (R.fail === 1 || R.fail % 10 === 0) hist('błąd', `${p.sym}: nie udało się przesunąć stopu na ${stop} (${e.message}). SL u brokera bez zmian: ${cur}.`, { sym: p.sym });
+    } finally { R.busy = false; }
+  }
+  broker.on('tick', trailTick);
+
   function setSettings(patch = {}) {
     const s = st.settings, a = acct();
     for (const k of Object.keys(CAP)) if (patch[k] != null) { const v = Number(patch[k]); if (isFinite(v)) s[k] = Math.min(CAP[k][1], Math.max(CAP[k][0], v)); }
     if (patch.maxOpen != null) s.maxOpen = Math.round(s.maxOpen);
     if (patch.useH4 != null) s.useH4 = !!patch.useH4;
+    if (patch.trailOn != null && !!patch.trailOn !== s.trailOn) { s.trailOn = !!patch.trailOn; hist('ustawienia', s.trailOn ? 'Trailing stop włączony.' : 'Trailing stop wyłączony (SL otwartych pozycji zostaje tam, gdzie jest).'); }
     if (patch.enabled === true && !s.enabled) {
       if (!a || !broker.connected()) return { error: 'Najpierw połącz się z kontem cTrader.' };
       if (a.isLive && !gates().liveUnlocked) return { error: `Konto live odblokuje się po ${GATE.demoClosed} zamkniętych transakcjach na koncie demo (teraz ${st.counters.demoClosed}).` };
@@ -163,6 +198,7 @@ function createTrader({ dir, broker, confirm = async () => false, notify = () =>
   async function expire() {
     const open = appPositions(), ids = new Set(open.map(p => String(p.id)));
     for (const id of Object.keys(st.expiry)) if (!ids.has(String(id))) delete st.expiry[id];
+    if (broker.connected()) for (const id of Object.keys(st.trail)) if (!ids.has(String(id))) { delete st.trail[id]; rt.delete(Number(id)); }
     for (const p of open) { const exp = st.expiry[p.id]; if (!exp || exp > now()) continue;
       try { await broker.closePosition(p.id, p.units); delete st.expiry[p.id]; hist('czas', `${p.sym}: minął limit czasu strategii, pozycja zamknięta po cenie rynkowej.`, { sym: p.sym }); }
       catch (e) { hist('błąd', `${p.sym}: nie udało się zamknąć po czasie: ${e.message}`); } }
@@ -171,7 +207,7 @@ function createTrader({ dir, broker, confirm = async () => false, notify = () =>
   function status() {
     rollDay(); const d = dayPnl(), a = acct();
     return { settings: { ...st.settings }, gates: gates(), asking, account: a ? { id: a.id, login: a.login, isLive: a.isLive, ccy: broker.ccy, balance: broker.balance } : null,
-      positions: appPositions().map(p => ({ ...p, upnl: upnl(p) })), others: (broker.positions || []).filter(p => p.label !== LABEL).length,
+      positions: appPositions().map(p => { const T = st.trail[p.id]; return { ...p, upnl: upnl(p), trail: T ? { be: T.be, stop: T.stop } : null }; }), trail: trailCfg(), others: (broker.positions || []).filter(p => p.label !== LABEL).length,
       day: { ...d, limit: (st.day.startBalance || broker.balance || 0) * st.settings.dailyLossPct / 100, halted: st.day.halted }, history: st.history.slice(0, 120), connected: broker.connected() };
   }
   // Portfel: stan całego konta (także pozycje otwarte ręcznie). Kapitał = saldo + wynik otwartych pozycji (z prowizją i swapem).
@@ -192,7 +228,7 @@ function createTrader({ dir, broker, confirm = async () => false, notify = () =>
       free: equity == null ? null : equity - margin, level: margin > 0 && equity != null ? equity / margin * 100 : null, leverage: broker.leverage || null,
       positions, missing, day: { pnl: d.pnl, limit: (st.day.startBalance || balance || 0) * st.settings.dailyLossPct / 100, halted: st.day.halted }, t: now() };
   }
-  return { onSignal, setSettings, kill, poll, expire, status, wallet, size, _st: () => st, LABEL, GATE };
+  return { onSignal, setSettings, kill, poll, expire, status, wallet, size, trailCfg, trailTick, _st: () => st, LABEL, GATE };
 }
 
 module.exports = { createTrader, DEF, CAP, GATE, LABEL };

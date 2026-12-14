@@ -10,7 +10,7 @@ const STRAT = require('./shared/strategies.js');
 
 const DAY = 86400e3;
 
-async function runBacktest({ broker = null, real, outRoot, onProgress = () => {}, version = '', extraEvents = [], now = Date.now(), years = 2, cacheDir = null, strategies = STRAT.LIST.map(s => s.id) }) {
+async function runBacktest({ broker = null, real, outRoot, onProgress = () => {}, version = '', extraEvents = [], now = Date.now(), years = 2, cacheDir = null, trail = undefined, strategies = STRAT.LIST.map(s => s.id) }) {
   const jobs = strategies.flatMap(id => STRAT.get(id).btTfs.map(tf => ({ id, tf }))), TFS = [...new Set(jobs.map(j => j.tf))];
   const to = Math.floor(now / (4 * 3600e3)) * 4 * 3600e3, from = to - years * 365 * DAY, warm = 40 * DAY;
   if (real && (!broker || !broker.connected())) throw new Error('Brak połączenia z cTraderem. Zaloguj się (menu Konto) albo uruchom wersję na danych symulowanych.');
@@ -36,7 +36,7 @@ async function runBacktest({ broker = null, real, outRoot, onProgress = () => {}
     for (const j of jobs) {
       step(`${p.sym}: ${STRAT.get(j.id).short} ${j.tf}…`);
       const bars = data[j.tf];
-      if (bars.length >= 200) results.push(BT.run({ strat: j.id, sym: p.sym, tf: j.tf, bars, h4, spreadPips: spread, cost, events, from }));
+      if (bars.length >= 200) results.push(BT.run({ strat: j.id, sym: p.sym, tf: j.tf, bars, h4, spreadPips: spread, cost, events, from, trail }));
       done++;
     }
   }

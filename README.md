@@ -19,6 +19,7 @@ Wygląd i obsługa są wzorowane na Signal Grid Crypto: dashboard z panelami, kt
 | **Koszty** | Prawdziwy spread z cTradera (kupno po ask, sprzedaż po bid) + prowizja IC Markets Raw (3 USD za stronę od 100 000 USD, albo stawka podana przez cTrader dla symbolu). Wyniki w **pipsach**. |
 | **Dziennik** | Każdy niewyciszony sygnał na prawdziwych cenach staje się próbną transakcją (bez pieniędzy). Zbiera wszystkie strategie naraz, każdą osobno (wybrana strategia decyduje tylko o liście sygnałów, powiadomieniach i zleceniach). Warianty bez filtra i z filtrem H4, próg opłacalności, ocena przewagi dopiero po **30** rozliczonych, eksport CSV. |
 | **Backtest** | 2 lata świec M5, M15, H1 i H4 z cTradera, wszystkie strategie, te same reguły i koszty, porównanie z „kup i trzymaj”. Wynik: `wyniki.csv`, `transakcje.csv` i `README.md` prostym językiem (folder Dokumenty/Signal Grid FX). |
+| **Trailing stop** | Po zysku **1 × SL** stop idzie na wejście (break-even), potem **1,5 × ATR** za najlepszą ceną, nigdy wstecz; TP bez zmian. Włączanie i parametry w oknie Konto i handel. Na koncie nowy SL idzie do cTradera przez `ProtoOAAmendPositionSLTPReq` (najwyżej co 5 s, tylko pozycje aplikacji). Dziennik liczy każdą próbną transakcję z trailingiem i bez, backtest ma warianty „+ trailing” na tych samych sygnałach. Kod: `shared/trailing.js`. |
 | **Handel** | Domyślnie **wyłączony**. Kolejność: konto demo → tryb z potwierdzeniem → automat. Limity: ryzyko na transakcję w % konta, dzienna strata, maks. 3 pozycje, dźwignia najwyżej 1:10, SL/TP wysyłane do brokera razem ze zleceniem, STOP ⌥⌘K. |
 
 Szczegóły dla użytkownika są w legendzie aplikacji (przycisk „? Legenda”, ⇧⌘/). Przy zmianie progów lub limitów zaktualizuj też legendę w `web/index.html`.
@@ -37,6 +38,7 @@ Szczegóły dla użytkownika są w legendzie aplikacji (przycisk „? Legenda”
 | `shared/fx.js` | pary, pipsy, koszty, wskaźniki, ocena, filtr H4, SL/TP — **ten sam kod na żywo i w backteście** |
 | `shared/strategies.js` | strategie (Swing H4, scalping M5, wybicie londyńskie) i limit kosztów — też wspólne dla życia, dziennika i backtestu |
 | `shared/market.js` | godziny rynku, sesje, kalendarz makro i wyciszanie |
+| `shared/trailing.js` | trailing stop (break-even, potem ATR za ceną) — wspólny dla handlu, dziennika i backtestu |
 | `shared/backtest.js` | backtest, CSV i README z wynikami |
 | `web/` | dashboard: `core.js` (rynek, świece, sygnały), `verdict.js` (agenci i werdykty), `journal.js` (dziennik), `layout.js` (okna paneli), `panels/*.js` (10 paneli), `app.js` (start) |
 | `macos/` | aplikacja Electron: `ctrader.js` (klient Open API, JSON przez WebSocket), `oauth.js`, `broker.js`, `calendar.js`, `trader.js` (limity i zlecenia), `backtest-run.js`, `updater.js`, okno `trade.html` |
@@ -66,4 +68,5 @@ Aplikacja sprawdza najnowsze wydanie przy starcie i co 6 godzin (menu **Aktualiz
 - **Sprawdzone testami bez sieci**: wskaźniki i ocena, SL/TP, pipsy i prowizja, godziny rynku i sesje (z czasem letnim), wyciszanie makro, backtest (wejście po ask, SL przed TP w tej samej świecy, koszty), dziennik (KUP i SPRZEDAJ, rozliczenie po przerwie), klient cTrader i logowanie OAuth na atrapie serwera, limity handlu, kolejność demo → potwierdzanie → automat, STOP.
 - **Jeszcze niesprawdzone na prawdziwym serwerze cTrader**: połączenie, pobieranie historii i zlecenia na koncie demo. Wymaga Client ID/Secret i pierwszego uruchomienia na Macu.
 - **Scalping i wybicie londyńskie** są sprawdzone tylko testami na danych sztucznych (reguły, godziny z czasem letnim, koszty, wyjście po czasie). Parametry to założenia. Przy scalpingu koszty są szczególnie ważne, a stały spread w backteście raczej zawyża wynik.
+- **Trailing stop** jest sprawdzony testami na atrapie (reguła, kolejność w świecy, dziennik, wysyłanie nowego SL z niezmienionym TP, odstęp 5 s, błędy brokera). Na prawdziwym serwerze cTrader jeszcze nie, bo aplikacja Open API czeka na zatwierdzenie.
 - **Przewaga sygnałów jest nieznana**. Najpierw backtest na prawdziwych danych i co najmniej 30 rozliczonych transakcji w dzienniku, potem konto demo.

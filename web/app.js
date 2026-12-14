@@ -47,6 +47,7 @@
       if (m.type === 'update') return window.SG_UPD && SG_UPD(m.k, m.text, m.ms);
       if (m.type === 'trade') return window.SG_TRADE && SG_TRADE(m.data);
       if (m.type === 'wallet') return window.SG_WALLET && SG_WALLET(m.data);
+      if (m.type === 'trail') { if (typeof JOURNAL !== 'undefined') JOURNAL.trail = m.data; return; }
       if (m.type === 'status') { showAccount(m); if (m.state === 'live' && fallback && want === 'ctrader') location.reload(); if (started && SIM.mode === 'live') mode.textContent = m.state === 'live' ? 'NA ŻYWO · CTRADER' : 'PONOWNE ŁĄCZENIE…'; }
       SIM.onFx(m);
       if (m.type === 'bars' && want === 'ctrader' && !started && SIM.conn.state === 'live') maybeLive();
