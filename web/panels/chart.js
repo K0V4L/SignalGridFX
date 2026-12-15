@@ -74,8 +74,8 @@
   SIM.on('bar', () => { if (SIM.mode !== 'sim') return; for (const k in cache) { const e = cache[k]; if (!e || !e.sim) continue; const lb = e.bars[e.bars.length - 1];
     e.bars.push({ t: CHART_TF.nextStart(k.split('|')[1], lb.t), o: lb.c, h: lb.c, l: lb.c, c: lb.c }); if (e.bars.length > H_MAX + 50) e.bars.shift(); } });
   // MACD: linia = EMA(close, szybka) − EMA(close, wolna); sygnałowa = SMA(linia MACD, okres sygnału); histogram = linia − sygnałowa.
-  // Ustawienia wg interwału: M1–M15 → 21, 31, 1 (mniej szumu), od M30 wzwyż → standard 12, 26, 9.
-  const macdCfg = id => CHART_TF.BY[id].ms <= 15 * 60e3 ? { f: 21, s: 31, g: 1 } : { f: 12, s: 26, g: 9 };
+  // Ustawienia wg interwału: M1–M15 → 21, 31, 5 (mniej szumu; ustalone z użytkownikiem), od M30 wzwyż → standard 12, 26, 9.
+  const macdCfg = id => CHART_TF.BY[id].ms <= 15 * 60e3 ? { f: 21, s: 31, g: 5 } : { f: 12, s: 26, g: 9 };
   function macdSeries(closes, P) {
     const ef = FX.ema(closes, P.f), es = FX.ema(closes, P.s), m = closes.map((_, i) => ef[i] - es[i]);
     const sg = P.g <= 1 ? m.slice() : FX.sma(m, P.g);
