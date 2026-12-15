@@ -20,7 +20,7 @@
   ];
   const BY = {}; for (const x of LIST) BY[x.id] = x;
   const BASE_MS = { M1: 60e3, M5: 5 * 60e3, M15: 15 * 60e3, M30: 30 * 60e3, H1: H, H4: 4 * H, H12: 12 * H, D1: D, W1: 7 * D, MN1: 30 * D };
-  const DEFAULT = '15m';
+  const DEFAULT = '15m', EARLIEST = Date.UTC(2000, 0, 1);
 
   // początek następnej świecy po świecy otwartej w t (miesiąc: kalendarzowo w UTC)
   function nextStart(id, t) {
@@ -55,7 +55,7 @@
   // ile świec bazowych i jaki zakres czasu pobrać, żeby mieć `count` świec wykresu (z zapasem na weekendy)
   function range(id, count, now) {
     const x = BY[id]; const span = x.ms * count * (x.ms < BASE_MS.W1 ? 1.6 : 1.1) + 3 * x.ms;
-    return { base: x.base, from: now - span, to: now };
+    return { base: x.base, from: Math.max(EARLIEST, now - span), to: now }; // starszej historii brokerzy FX i tak nie mają
   }
 
   const CHART_TF = { LIST, BY, DEFAULT, BASE_MS, aggregate, applyTick, nextStart, range };

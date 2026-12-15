@@ -281,7 +281,7 @@ ipcMain.handle('fx:history', async (e, sym, tf, from, to) => {
 
 ipcMain.handle('fx:chart', async (e, sym, id, count) => {
   if (!fromMain(e) || !broker.connected()) return null;
-  try { return await broker.chartBars(String(sym), String(id), Math.max(20, Math.min(400, Number(count) || 200))); }
+  try { return await broker.chartBars(String(sym), String(id), Math.max(20, Math.min(3000, Number(count) || 200))); }
   catch (err) { log('chart', err.message); return null; }
 });
 
