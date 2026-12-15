@@ -15,7 +15,7 @@
   UI.css('ch-css', `.ch-t{position:absolute;left:0;right:0;top:0;display:flex;gap:4px;padding:6px 8px;flex-wrap:wrap;z-index:2;align-items:center}
 .ch-t button{font:600 10.5px var(--mono);color:var(--dim);background:#111827;border:1px solid var(--line);border-radius:6px;padding:3px 7px;cursor:pointer}
 .ch-t button.on{color:var(--ink);border-color:var(--acc)}.ch-t button:focus-visible{outline:2px solid var(--acc)}
-.ch-t .ch-sep{width:1px;height:16px;background:var(--line);margin:0 4px}.ch-t button[data-tf]{padding:3px 6px}
+.ch-t .ch-sep{flex-basis:100%;height:0}.ch-t button[data-tf]{padding:3px 6px}
 .ch-c{position:absolute;left:0;right:0;bottom:0;top:34px}`);
   const native = id => { const x = CHART_TF.BY[id]; return x.n === 1 && x.base === SIM.tf; }; // te same świece co sygnały
   const liveFx = () => SIM.mode === 'live' && window.fx && typeof window.fx.chart === 'function';
