@@ -98,7 +98,7 @@ const SIM = (() => {
       a.bars = a.bars.slice(-400); a.lastEvalT = a.bars[a.bars.length - 1].t;
       // M5 (scalping): osobna historia z mniejszą zmiennością, kończąca się na tej samej cenie
       const d5 = 5 * 60e3, v5 = a.vol / Math.sqrt(3); a.m5 = []; let q = px;
-      for (let i = 0; i < 400; i++) { const c = q, o = c - gauss() * v5, h = Math.max(o, c) + Math.abs(gauss()) * v5 * 0.5, l = Math.min(o, c) - Math.abs(gauss()) * v5 * 0.5; a.m5.unshift({ t: simClock + n * d - (i + 1) * d5, o, h, l, c }); q = o; }
+      for (let i = 0; i < 700; i++) { const c = q, o = c - gauss() * v5, h = Math.max(o, c) + Math.abs(gauss()) * v5 * 0.5, l = Math.min(o, c) - Math.abs(gauss()) * v5 * 0.5; a.m5.unshift({ t: simClock + n * d - (i + 1) * d5, o, h, l, c }); q = o; }
       refreshClosed(a); preview(a);
     }
     simClock += n * d; simH4n = n % 16;
@@ -120,7 +120,7 @@ const SIM = (() => {
       a.m5cur.h = Math.max(a.m5cur.h, a.bid); a.m5cur.l = Math.min(a.m5cur.l, a.bid); a.m5cur.c = a.bid;
     }
     if (simTicks % (per / 3) === 0) for (const a of S.assets) { // zamknięcie świecy M5
-      if (!a.m5cur) continue; const t5 = a.m5cur.t; a.m5.push(a.m5cur); if (a.m5.length > 400) a.m5.shift(); a.m5cur = null; checkTf(a, 'M5', t5 + 5 * 60e3);
+      if (!a.m5cur) continue; const t5 = a.m5cur.t; a.m5.push(a.m5cur); if (a.m5.length > 700) a.m5.shift(); a.m5cur = null; checkTf(a, 'M5', t5 + 5 * 60e3);
     }
     if (simTicks % per === 0) { // zamknięcie świecy
       simH4n++;
@@ -158,7 +158,7 @@ const SIM = (() => {
       if (m.tf === 'H4') { a.h4 = m.bars.slice(-300); a.trend = FX.trendH4(a.h4); return; }
       if (m.tf === 'D1') { const b = m.bars[m.bars.length - 1]; if (b) a.dayOpen = b.o; return; }
       if (m.tf === 'M5' && S.tf !== 'M5') { // scalping: osobny strumień świec M5
-        const prev5 = a.m5LastT; a.m5 = m.bars.slice(-400); const l5 = a.m5[a.m5.length - 1]; if (!l5) return;
+        const prev5 = a.m5LastT; a.m5 = m.bars.slice(-700); const l5 = a.m5[a.m5.length - 1]; if (!l5) return;
         if (!prev5) { a.m5LastT = l5.t; return; }
         if (l5.t > prev5) { a.m5LastT = l5.t; const d5 = 5 * 60e3; if (Date.now() - (l5.t + d5) < d5) checkTf(a, 'M5', l5.t + d5); }
         return;

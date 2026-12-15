@@ -10,6 +10,8 @@ const CHART_TF = require('./shared/charttf.js');
 
 const TF_MS = { M1: 60e3, M5: 5 * 60e3, M15: 15 * 60e3, M30: 30 * 60e3, H1: 3600e3, H4: 4 * 3600e3, H12: 12 * 3600e3, D1: 86400e3, W1: 7 * 86400e3, MN1: 30 * 86400e3 };
 // bezpieczne okna jednego zapytania o świece (cTrader ogranicza zakres czasu zależnie od interwału)
+// M5: ~2,4 dnia świec, żeby scalping v2 miał pełny poprzedni dzień (CPR) i VWAP od początku dnia
+const M5_KEEP = 700;
 const CHUNK = { M1: 3 * 86400e3, M5: 10 * 86400e3, M15: 28 * 86400e3, M30: 56 * 86400e3, H1: 100 * 86400e3, H4: 300 * 86400e3, H12: 900 * 86400e3, D1: 1000 * 86400e3, W1: 5000 * 86400e3, MN1: 10000 * 86400e3 };
 const COMMISSION_TYPE = { USD_PER_MILLION_USD: 1, USD_PER_LOT: 2, PERCENTAGE_OF_VALUE: 3, QUOTE_CCY_PER_LOT: 4 };
 const ORDER_TYPE = { MARKET: 1, LIMIT: 2, STOP: 3, STOP_LOSS_TAKE_PROFIT: 4, MARKET_RANGE: 5, STOP_LIMIT: 6 };
@@ -131,7 +133,7 @@ function createBroker({ dir, crypt, openExternal = () => {}, WebSocketImpl, fetc
     // 4) kwotowania na żywo
     await c.send(PT.SUBSCRIBE_SPOTS_REQ, { ctidTraderAccountId: pick.id, symbolId: ids });
     // 5) historia świec: interwał sygnałów, M5 (scalping), H4 (filtr) i D1 (otwarcie dnia)
-    for (const sym of Object.keys(B.symbols)) for (const [k, cnt] of [[tf, 400], ...(tf !== 'M5' ? [['M5', 400]] : []), ['H4', 300], ['D1', 3]]) {
+    for (const sym of Object.keys(B.symbols)) for (const [k, cnt] of [[tf, tf === 'M5' ? M5_KEEP : 400], ...(tf !== 'M5' ? [['M5', M5_KEEP]] : []), ['H4', 300], ['D1', 3]]) {
       const bars = await B.history(sym, k, now() - TF_MS[k] * (k === 'D1' ? 5 : cnt * 1.6), now()); B.bars[sym + k] = closedOnly(bars, k).slice(-cnt); B.emit('bars', { sym, tf: k, bars: B.bars[sym + k] });
     }
     await B.reconcile().catch(() => {});
@@ -156,7 +158,7 @@ function createBroker({ dir, crypt, openExternal = () => {}, WebSocketImpl, fetc
       for (const sym of Object.keys(B.symbols)) {
         const fresh = closedOnly(await B.history(sym, k, boundary - TF_MS[k] * 4, now()), k), old = B.bars[sym + k] || [];
         const m = new Map(old.map(b => [b.t, b])); for (const b of fresh) m.set(b.t, b);
-        B.bars[sym + k] = [...m.values()].sort((a, b) => a.t - b.t).slice(-(k === 'D1' ? 3 : 400));
+        B.bars[sym + k] = [...m.values()].sort((a, b) => a.t - b.t).slice(-(k === 'D1' ? 3 : k === 'M5' ? M5_KEEP : 400));
         B.emit('bars', { sym, tf: k, bars: B.bars[sym + k] });
       }
     }
