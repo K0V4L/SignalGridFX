@@ -1,20 +1,69 @@
-/* Panel: Wykres — świece wybranej pary (interwał sygnałów, ceny bid), EMA20 i EMA50, znaczniki sygnałów,
-   linie SL/TP ostatniego sygnału i bieżące bid/ask. Zakładki u góry przełączają parę. */
+/* Panel: Wykres — świece wybranej pary (ceny bid), EMA20 i EMA50, znaczniki sygnałów,
+   linie SL/TP ostatniego sygnału i bieżące bid/ask. Zakładki u góry przełączają parę, drugi rząd — interwał wykresu
+   (1m…1M, shared/charttf.js). Interwał wykresu służy tylko do oglądania: sygnały liczą się dalej na interwałach strategii.
+   15m to te same świece, na których działa Swing H4; inne interwały aplikacja pobiera z cTradera osobno
+   (3h i 3D sklejone z H1 i D1), a w symulacji są wygenerowane. */
 {
-  let O, ctx, tabs, last = 0;
-  const N = 90;
-  UI.css('ch-css', `.ch-t{position:absolute;left:0;right:0;top:0;display:flex;gap:4px;padding:6px 8px;flex-wrap:wrap;z-index:2}
+  let O, ctx, tabs, cwEl, last = 0, tf = CHART_TF.DEFAULT;
+  const N = 90, cache = {}; // cache[sym|tf] = { bars, at, busy, err, sim }
+  try { const v = localStorage.getItem('sgfx-wykres-tf'); if (v && CHART_TF.BY[v]) tf = v; } catch (e) {}
+  UI.css('ch-css', `.ch-t{position:absolute;left:0;right:0;top:0;display:flex;gap:4px;padding:6px 8px;flex-wrap:wrap;z-index:2;align-items:center}
 .ch-t button{font:600 10.5px var(--mono);color:var(--dim);background:#111827;border:1px solid var(--line);border-radius:6px;padding:3px 7px;cursor:pointer}
 .ch-t button.on{color:var(--ink);border-color:var(--acc)}.ch-t button:focus-visible{outline:2px solid var(--acc)}
+.ch-t .ch-sep{width:1px;height:16px;background:var(--line);margin:0 4px}.ch-t button[data-tf]{padding:3px 6px}
 .ch-c{position:absolute;left:0;right:0;bottom:0;top:34px}`);
+  const native = id => { const x = CHART_TF.BY[id]; return x.n === 1 && x.base === SIM.tf; }; // te same świece co sygnały
+  const liveFx = () => SIM.mode === 'live' && window.fx && typeof window.fx.chart === 'function';
+  // symulacja: losowe świece kończące się na bieżącej cenie, z czasem dopasowanym do symulowanych świec M15
+  function simSeries(a, id) {
+    const x = CHART_TF.BY[id], n = 200, v = a.vol * Math.sqrt(x.ms / (15 * 60e3)), ref = (a.cur || a.bars[a.bars.length - 1] || { t: Date.now() }).t;
+    let tEnd = Math.floor(ref / x.ms) * x.ms; if (x.base === 'MN1') { const d = new Date(ref); tEnd = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1); }
+    const out = []; let c = a.bid;
+    for (let i = 0; i < n; i++) {
+      const t = x.base === 'MN1' ? (d => Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - i, 1))(new Date(tEnd)) : tEnd - i * x.ms;
+      const o = c - UI.gauss() * v, h = Math.max(o, c) + Math.abs(UI.gauss()) * v * 0.5, l = Math.min(o, c) - Math.abs(UI.gauss()) * v * 0.5;
+      out.unshift({ t, o, h, l, c }); c = o;
+    }
+    const lb = out[out.length - 1]; lb.c = a.bid; lb.h = Math.max(lb.h, a.bid); lb.l = Math.min(lb.l, a.bid);
+    return { bars: out, at: Date.now(), sim: true };
+  }
+  function load(a, id) {
+    const k = a.sym + '|' + id; let e = cache[k];
+    if (!liveFx()) { if (!e || !e.sim) e = cache[k] = simSeries(a, id); return e; }
+    if (e && e.sim) e = cache[k] = null;
+    const x = CHART_TF.BY[id], every = x.ms <= 60e3 ? 20e3 : 60e3;
+    if (!e) e = cache[k] = { bars: null, at: 0 };
+    if (!e.busy && Date.now() - e.at > (e.err ? 15e3 : every)) {
+      e.busy = true; e.at = Date.now();
+      window.fx.chart(a.sym, id, 200).then(b => { e.busy = false; if (Array.isArray(b) && b.length) { e.bars = b; e.err = null; } else e.err = 'brak świec'; })
+        .catch(err => { e.busy = false; e.err = err && err.message || 'błąd'; });
+    }
+    return e;
+  }
+  function barsFor(a) {
+    if (native(tf)) return a.bars.slice(-(N - 1)).concat(a.cur ? [a.cur] : []);
+    const e = load(a, tf); if (!e.bars) return null;
+    if (e.sim) { const lb = e.bars[e.bars.length - 1]; lb.c = a.bid; lb.h = Math.max(lb.h, a.bid); lb.l = Math.min(lb.l, a.bid); }
+    else CHART_TF.applyTick(tf, e.bars, a.bid, a.quoteT || Date.now());
+    if (e.bars.length > 400) e.bars.splice(0, e.bars.length - 400);
+    return e.bars;
+  }
+  // symulacja: nowa świeca na każdym zamknięciu symulowanej świecy (co 3 s)
+  SIM.on('bar', () => { if (SIM.mode !== 'sim') return; for (const k in cache) { const e = cache[k]; if (!e || !e.sim) continue; const lb = e.bars[e.bars.length - 1];
+    e.bars.push({ t: CHART_TF.nextStart(k.split('|')[1], lb.t), o: lb.c, h: lb.c, l: lb.c, c: lb.c }); if (e.bars.length > 400) e.bars.shift(); } });
   function draw() {
     const a = SIM.asset(UI.focus); if (!a) return;
-    const w = O.w, h = O.h, bars = a.bars.slice(-(N - 1)).concat(a.cur ? [a.cur] : []);
-    ctx.clearRect(0, 0, w, h); if (bars.length < 2) return;
-    const all = a.bars.concat(a.cur ? [a.cur] : []), c = all.map(b => b.c), e20 = FX.ema(c, 20).slice(-bars.length), e50 = FX.ema(c, 50).slice(-bars.length);
+    const w = O.w, h = O.h, X = CHART_TF.BY[tf], nat = native(tf), src = barsFor(a);
+    ctx.clearRect(0, 0, w, h);
+    if (!src || src.length < 2) { const e = cache[a.sym + '|' + tf]; ctx.fillStyle = C.dim; ctx.font = '12px "JetBrains Mono",monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(e && e.err ? `Nie udało się pobrać świec ${X.name} z cTradera (${e.err}) — ponawiam…` : `Pobieram świece ${X.name} z cTradera…`, w / 2, h / 2); return; }
+    const all = nat ? a.bars.concat(a.cur ? [a.cur] : []) : src, bars = nat ? src : src.slice(-N);
+    const c = all.map(b => b.c), e20 = FX.ema(c, 20).slice(-bars.length), e50 = FX.ema(c, 50).slice(-bars.length);
+    const t0 = bars[0].t, sigAt = s => s.barT - FX.TF_MIN[s.tf || SIM.tf] * 60e3; // otwarcie świecy, na której powstał sygnał
+    const idx = t => { if (t < t0) return -1; let i = bars.length - 1; while (i > 0 && bars[i].t > t) i--; return i; };
     const sig = SIM.signals.find(s => s.sym === a.sym);
     let lo = Math.min(...bars.map(b => b.l)), hi = Math.max(...bars.map(b => b.h));
-    if (sig && sig.barT >= bars[0].t) { lo = Math.min(lo, sig.sl, sig.tp); hi = Math.max(hi, sig.sl, sig.tp); }
+    if (sig && sigAt(sig) >= t0) { lo = Math.min(lo, sig.sl, sig.tp); hi = Math.max(hi, sig.sl, sig.tp); }
     lo = Math.min(lo, a.bid); hi = Math.max(hi, a.ask);
     const pad = (hi - lo) * 0.06 || a.pip, R = 64, L = 8, T = 8, B = 18, cw = (w - L - R) / N;
     const y = p => T + (hi + pad - p) / (hi - lo + 2 * pad) * (h - T - B), x = i => L + (i + 0.5) * cw + (N - bars.length) * cw;
@@ -24,33 +73,38 @@
     // świece
     bars.forEach((b, i) => { const up = b.c >= b.o, col = up ? C.buy : C.sell, xx = x(i);
       ctx.strokeStyle = col; ctx.beginPath(); ctx.moveTo(xx, y(b.h)); ctx.lineTo(xx, y(b.l)); ctx.stroke();
-      ctx.fillStyle = i === bars.length - 1 && a.cur ? col + '88' : col; const y0 = y(Math.max(b.o, b.c)), y1 = y(Math.min(b.o, b.c));
+      ctx.fillStyle = i === bars.length - 1 && (a.cur || !nat) ? col + '88' : col; const y0 = y(Math.max(b.o, b.c)), y1 = y(Math.min(b.o, b.c));
       ctx.fillRect(xx - Math.max(1, cw * 0.32), y0, Math.max(2, cw * 0.64), Math.max(1, y1 - y0)); });
     // EMA
     for (const [s, col] of [[e20, C.cyan], [e50, C.accent]]) { ctx.strokeStyle = col; ctx.lineWidth = 1.3; ctx.beginPath(); s.forEach((v, i) => i ? ctx.lineTo(x(i), y(v)) : ctx.moveTo(x(i), y(v))); ctx.stroke(); }
     // sygnały
-    const t0 = bars[0].t, d = SIM.barDur();
-    for (const s of SIM.signals) { if (s.sym !== a.sym) continue; const i = Math.round((s.barT - d - t0) / d); if (i < 0 || i >= bars.length) continue;
+    for (const s of SIM.signals) { if (s.sym !== a.sym) continue; const i = idx(sigAt(s)); if (i < 0 || i >= bars.length) continue;
       const b = bars[i], buy = s.side === 'BUY', yy = buy ? y(b.l) + 10 : y(b.h) - 10;
       ctx.fillStyle = s.muted ? C.dim : buy ? C.buy : C.sell; ctx.beginPath();
       if (buy) { ctx.moveTo(x(i), yy - 6); ctx.lineTo(x(i) - 5, yy + 3); ctx.lineTo(x(i) + 5, yy + 3); } else { ctx.moveTo(x(i), yy + 6); ctx.lineTo(x(i) - 5, yy - 3); ctx.lineTo(x(i) + 5, yy - 3); }
       ctx.fill(); }
     // SL/TP ostatniego sygnału
-    if (sig && sig.barT >= t0) { for (const [p, col, lab] of [[sig.tp, C.buy, 'TP'], [sig.sl, C.sell, 'SL'], [sig.price, C.ink, 'wejście']]) {
+    if (sig && sigAt(sig) >= t0) { for (const [p, col, lab] of [[sig.tp, C.buy, 'TP'], [sig.sl, C.sell, 'SL'], [sig.price, C.ink, 'wejście']]) {
       ctx.strokeStyle = col; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(L, y(p)); ctx.lineTo(w - R, y(p)); ctx.stroke(); ctx.setLineDash([]);
       ctx.fillStyle = col; ctx.textAlign = 'left'; ctx.fillText(lab, L + 4, y(p) - 7); } }
     // bid / ask
     for (const [p, col] of [[a.bid, C.sell], [a.ask, C.buy]]) { ctx.fillStyle = col; ctx.fillRect(w - R, y(p) - 7, R - 2, 14); ctx.fillStyle = '#07090f'; ctx.textAlign = 'left'; ctx.fillText(p.toFixed(a.digits), w - R + 3, y(p)); }
     ctx.fillStyle = C.dim; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
-    ctx.fillText(`${a.sym} · ${SIM.tf}${SIM.mode === 'live' ? '' : ' (symulacja: świeca = 3 s)'} · EMA20 ━ EMA50 ━ · ▲ KUP ▼ SPRZEDAJ (szare: wyciszone)`, L, h - 2);
+    const note = SIM.mode === 'live' ? (nat ? '' : ' · sygnały liczone na M15/M5') : nat ? ' (symulacja: świeca = 3 s)' : ' (symulacja: świece losowe)';
+    ctx.fillText(`${a.sym} · ${X.name}${note} · EMA20 ━ EMA50 ━ · ▲ KUP ▼ SPRZEDAJ (szare: wyciszone)`, L, h - 2);
   }
   Panels.register('chart', {
     init(body) {
       tabs = document.createElement('div'); tabs.className = 'ch-t';
-      tabs.innerHTML = SIM.assets.map(a => `<button type="button" data-s="${a.sym}">${a.sym}</button>`).join('');
-      tabs.addEventListener('click', e => { const s = e.target.dataset && e.target.dataset.s; if (s) UI.setFocus(s); });
-      const cw = document.createElement('div'); cw.className = 'ch-c'; body.append(tabs, cw); O = UI.canvas(cw); ctx = O.ctx;
-      const mark = () => tabs.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.s === UI.focus)); mark(); UI.onFocus(() => { mark(); draw(); });
+      tabs.innerHTML = SIM.assets.map(a => `<button type="button" data-s="${a.sym}">${a.sym}</button>`).join('') + '<span class="ch-sep" aria-hidden="true"></span>' +
+        CHART_TF.LIST.map(x => `<button type="button" data-tf="${x.id}" title="Interwał wykresu: ${x.name}${x.n > 1 ? ' (sklejony z ' + x.n + ' świec ' + x.base + ')' : ''}">${x.label}</button>`).join('');
+      const mark = () => tabs.querySelectorAll('button').forEach(b => { const on = b.dataset.s ? b.dataset.s === UI.focus : b.dataset.tf === tf; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+      tabs.addEventListener('click', e => { const d = e.target.dataset || {};
+        if (d.s) UI.setFocus(d.s);
+        else if (d.tf && CHART_TF.BY[d.tf]) { tf = d.tf; try { localStorage.setItem('sgfx-wykres-tf', tf); } catch (err) {} mark(); draw(); } });
+      cwEl = document.createElement('div'); cwEl.className = 'ch-c'; body.append(tabs, cwEl); O = UI.canvas(cwEl); ctx = O.ctx;
+      new ResizeObserver(() => { cwEl.style.top = tabs.offsetHeight + 'px'; }).observe(tabs);
+      mark(); UI.onFocus(() => { mark(); draw(); });
     },
     frame(now) { if (now - last > 250) { last = now; draw(); } }
   });

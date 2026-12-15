@@ -6,10 +6,11 @@ const fs = require('fs'), path = require('path');
 const { createClient, decodeBars, PT, PERIOD, SIDE, HOSTS } = require('./ctrader');
 const oauth = require('./oauth');
 const FX = require('./shared/fx.js');
+const CHART_TF = require('./shared/charttf.js');
 
-const TF_MS = { M1: 60e3, M5: 5 * 60e3, M15: 15 * 60e3, H1: 3600e3, H4: 4 * 3600e3, D1: 86400e3 };
+const TF_MS = { M1: 60e3, M5: 5 * 60e3, M15: 15 * 60e3, M30: 30 * 60e3, H1: 3600e3, H4: 4 * 3600e3, H12: 12 * 3600e3, D1: 86400e3, W1: 7 * 86400e3, MN1: 30 * 86400e3 };
 // bezpieczne okna jednego zapytania o świece (cTrader ogranicza zakres czasu zależnie od interwału)
-const CHUNK = { M1: 3 * 86400e3, M5: 10 * 86400e3, M15: 28 * 86400e3, H1: 100 * 86400e3, H4: 300 * 86400e3, D1: 1000 * 86400e3 };
+const CHUNK = { M1: 3 * 86400e3, M5: 10 * 86400e3, M15: 28 * 86400e3, M30: 56 * 86400e3, H1: 100 * 86400e3, H4: 300 * 86400e3, H12: 900 * 86400e3, D1: 1000 * 86400e3, W1: 5000 * 86400e3, MN1: 10000 * 86400e3 };
 const COMMISSION_TYPE = { USD_PER_MILLION_USD: 1, USD_PER_LOT: 2, PERCENTAGE_OF_VALUE: 3, QUOTE_CCY_PER_LOT: 4 };
 const EXEC = { ACCEPTED: 2, FILLED: 3, REPLACED: 4, CANCELLED: 5, EXPIRED: 6, REJECTED: 7, PARTIAL: 11 };
 const num = x => x == null ? x : Number(x);
@@ -171,6 +172,13 @@ function createBroker({ dir, crypt, openExternal = () => {}, WebSocketImpl, fetc
       a = b; if (onProgress) onProgress((a - from) / (to - from));
     }
     return [...out.values()].sort((x, y) => x.t - y.t);
+  };
+  // świece do wykresu w wybranym interwale (tylko wyświetlanie): z formującą się ostatnią świecą, 3h i 3D sklejone z H1 i D1
+  B.chartBars = async (sym, id, count = 200) => {
+    const x = CHART_TF.BY[id]; if (!x) throw new Error('Nieznany interwał wykresu');
+    const r = CHART_TF.range(id, count, now());
+    const bars = (await B.history(sym, x.base, r.from, r.to)).filter(b => b.t <= now());
+    return CHART_TF.aggregate(id, bars).slice(-count);
   };
   B.spreadStats = sym => { const q = B.quotes[sym]; if (!q || !q.sp || q.sp.length < 20) return null; const s = [...q.sp].sort((a, b) => a - b); return { median: s[s.length >> 1], mean: s.reduce((x, y) => x + y, 0) / s.length, n: s.length }; };
   B.replay = () => { // dla nowo wczytanej strony

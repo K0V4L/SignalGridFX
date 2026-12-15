@@ -4,7 +4,7 @@ cd "$(dirname "$0")"
 python3 - "$@" <<'PY'
 import glob, sys
 h = open('index.html').read()
-core = '\n'.join(open(f).read() for f in ('../shared/fx.js', '../shared/market.js', '../shared/strategies.js', '../shared/trailing.js', '../shared/backtest.js', 'core.js', 'verdict.js', 'journal.js', 'layout.js'))
+core = '\n'.join(open(f).read() for f in ('../shared/fx.js', '../shared/market.js', '../shared/strategies.js', '../shared/trailing.js', '../shared/backtest.js', '../shared/charttf.js', 'core.js', 'verdict.js', 'journal.js', 'layout.js'))
 panels = '</script>\n<script>'.join(open(f).read() for f in sorted(glob.glob('panels/*.js')))
 app = open('app.js').read()
 for k, v in (('CORE', core), ('PANELS', panels), ('APP', app)):
