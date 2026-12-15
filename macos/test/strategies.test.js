@@ -19,7 +19,8 @@ function londonDay(y, m, d, { lo = 1.1000, hi = 1.1020, after = k => 1.1010, pre
 }
 
 test('lista strategii: Swing H4 domyślna, scalping na M5, wybicie na M15', () => {
-  assert.strictEqual(STRAT.DEFAULT, 'grid'); assert.deepStrictEqual(STRAT.LIST.map(s => s.id), ['grid', 'scalp', 'london']);
+  assert.strictEqual(STRAT.DEFAULT, 'grid'); assert.deepStrictEqual(STRAT.LIST.map(s => s.id), ['grid', 'scalp', 'scalp2', 'london']);
+  assert.deepStrictEqual(STRAT.forTf('M5').map(s => s.id), ['scalp', 'scalp2']); assert.strictEqual(STRAT.get('scalp2').lookback, 700);
   assert.strictEqual(STRAT.get('nieznana').id, 'grid'); assert.strictEqual(STRAT.get('scalp').tf, 'M5'); assert.strictEqual(STRAT.get('london').tf, 'M15');
   assert.deepStrictEqual(STRAT.forTf('M15').map(s => s.id), ['grid', 'london']);
 });
@@ -145,4 +146,65 @@ test('handel: drogi sygnał pomijany, pozycja z limitem czasu zamykana po jego u
   await T.poll(); assert.strictEqual(B.closes.length, 0);
   clock = NOW + 3600e3 + 1; await T.poll(); assert.deepStrictEqual(B.closes, [[701, r.pos.units]]);
   assert.ok(T.status().history.some(h => h.kind === 'czas'));
+});
+
+// ===== Scalping M5 v2 =====
+const M5 = 5 * 60e3;
+// świece M5 od początku dnia handlowego (17:00 NY) w zimie = 22:00 UTC; close(k) i opcjonalny wolumen
+function m5Day(startUtc, n, close, vol) { const out = []; let px = close(0);
+  for (let k = 0; k < n; k++) { const c = close(k), t = startUtc + k * M5; out.push({ t, o: px, h: Math.max(px, c) + 0.00005, l: Math.min(px, c) - 0.00005, c, v: vol ? vol(k) : 0 }); px = c; } return out; }
+
+test('scalping v2: dzień handlowy zaczyna się o 17:00 czasu nowojorskiego (zima i lato)', () => {
+  assert.strictEqual(STRAT.tradingDay(Date.UTC(2026, 11, 15, 21, 55)), STRAT.tradingDay(Date.UTC(2026, 11, 15, 10)));
+  assert.notStrictEqual(STRAT.tradingDay(Date.UTC(2026, 11, 15, 22, 0)), STRAT.tradingDay(Date.UTC(2026, 11, 15, 21, 55)));
+  assert.notStrictEqual(STRAT.tradingDay(Date.UTC(2026, 6, 14, 21, 0)), STRAT.tradingDay(Date.UTC(2026, 6, 14, 20, 55)), 'lato: 21:00 UTC');
+});
+
+test('scalping v2 na danych syntetycznych: sesje, SL 1,2×ATR, TP 1,5×SL albo do poziomu CPR (1–3×SL), wyjście po 60 min', () => {
+  const sess = MARKET.SESSIONS.filter(s => s.id !== 'azja'), setups = {};
+  for (const seed of [9, 3]) {
+    const bars = BT.synthBars('EUR/USD', 'M5', Date.UTC(2026, 1, 2), Date.UTC(2026, 2, 28), seed), at = STRAT.prepare('scalp2', bars, 'M5'), A = FX.atr(bars, 14);
+    for (let i = 0; i < bars.length; i++) { const s = at(i); if (!s) continue; setups[s.setup] = (setups[s.setup] || 0) + 1;
+      const tClose = bars[i].t + M5; assert.ok(sess.some(x => MARKET.sessionOpen(x, tClose - 1)));
+      assert.ok(Math.abs(s.slDist - 1.2 * A[i]) < 1e-12); assert.strictEqual(s.exp, tClose + 60 * 60e3);
+      const rr = s.tpDist / s.slDist; if (s.setup === 'cpr') assert.ok(rr >= 1 - 1e-9 && rr <= 3 + 1e-9, 'TP CPR ' + rr); else assert.ok(Math.abs(rr - 1.5) < 1e-9);
+      assert.ok(Math.abs(s.score) >= 0.45 && Math.abs(s.score) <= 0.85); assert.ok(s.reasons.length >= 2); }
+  }
+  assert.ok(setups.vwap > 5 && setups.keltner > 50 && setups.cpr > 5, JSON.stringify(setups));
+});
+
+test('scalping v2: przebicie VWAP w górę z potwierdzeniem MACD = KUP; ten sam ruch bez sesji = brak', () => {
+  // dzień od 22:00 UTC: spadek, potem wzrost przez VWAP w sesji Londynu (08:00–10:00 UTC)
+  const start = Date.UTC(2026, 11, 14, 22), n = 12 * 12;
+  const close = k => (k < 110 ? 1.1050 - k * 0.00005 : 1.1050 - 110 * 0.00005 + (k - 110) * 0.00012) + 0.00008 * Math.sin(k * 1.7);
+  const bars = m5Day(start, n, close, k => 100), at = STRAT.prepare('scalp2', bars, 'M5');
+  const hits = bars.map((_, i) => at(i)).map((s, i) => s && { i, s }).filter(Boolean), v = hits.filter(h => h.s.setup === 'vwap');
+  assert.ok(v.length >= 1, JSON.stringify(hits.map(h => [h.i, h.s.setup, h.s.side])));
+  for (const h of v) { assert.strictEqual(h.s.side, 'BUY'); assert.ok(bars[h.i].c > bars[h.i].o); assert.match(h.s.reasons[0].name, /^Przebicie VWAP w górę/); }
+  // to samo przesunięte do 02:00 UTC (Azja) = żadnego sygnału
+  const asia = m5Day(start - 6 * 3600e3, n, close, k => 100), atA = STRAT.prepare('scalp2', asia, 'M5');
+  const late = asia.map((_, i) => atA(i)).filter(Boolean).filter(s => s.setup === 'vwap');
+  for (const s of late) assert.ok(false, 'sygnał poza sesją');
+});
+
+test('scalping v2: CPR z poprzedniego dnia (P, R1, S1), wybicie R1 w trendzie z rosnącym wolumenem tickowym', () => {
+  // poprzedni dzień: H 1.1100, L 1.1000, C 1.1060 → P 1.10533, R1 1.11067, S1 1.10067
+  const d0 = Date.UTC(2026, 11, 13, 22), prev = [];
+  for (let k = 0; k < 288; k++) { const t = d0 + k * M5, c = k === 287 ? 1.1060 : 1.1050 + 0.0004 * Math.sin(k / 5); prev.push({ t, o: c, h: k === 100 ? 1.1100 : c + 0.0001, l: k === 200 ? 1.1000 : c - 0.0001, c, v: 50 }); }
+  // dzień bieżący: trend w górę (EMA20 > EMA50) do R1 i wybicie świecą z wolumenem 4× średniej o 09:00 UTC
+  const d1 = d0 + 86400e3, cur = []; let px = 1.1060;
+  for (let k = 0; k < 140; k++) { const t = d1 + k * M5, brk = k === 132, c = brk ? 1.1112 : Math.min(1.1104, 1.1060 + k * 0.000035); cur.push({ t, o: px, h: Math.max(px, c) + 0.00003, l: Math.min(px, c) - 0.00003, c, v: brk ? 200 : 50 }); px = c; }
+  const bars = [...prev, ...cur], at = STRAT.prepare('scalp2', bars, 'M5'), i = 288 + 132;
+  assert.strictEqual(new Date(bars[i].t + M5).toISOString(), '2026-12-15T09:05:00.000Z');
+  const s = at(i); assert.ok(s, 'brak sygnału'); assert.strictEqual(s.setup, 'cpr'); assert.strictEqual(s.side, 'BUY');
+  assert.match(s.reasons[0].name, /Wybicie nad R1/); assert.match(s.reasons[1].name, /wolumen/);
+  // bez pełnego poprzedniego dnia (mniej niż 150 świec) CPR nie działa
+  const short = [...prev.slice(-100), ...cur], atS = STRAT.prepare('scalp2', short, 'M5'), sS = atS(100 + 132);
+  assert.ok(!sS || sS.setup !== 'cpr');
+});
+
+test('scalping v2: evaluateLast liczy na ostatnich 700 świecach (pełny poprzedni dzień dla CPR)', () => {
+  const bars = BT.synthBars('EUR/USD', 'M5', Date.UTC(2026, 1, 2), Date.UTC(2026, 1, 20), 4);
+  for (let n = 700; n < 1400; n += 7) { const b = bars.slice(0, n), e = STRAT.evaluateLast('scalp2', b, 'M5'), r = STRAT.prepare('scalp2', b.slice(-700), 'M5')(699);
+    assert.deepStrictEqual(e, r); }
 });
