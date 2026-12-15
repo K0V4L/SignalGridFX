@@ -12,6 +12,14 @@
   ss.addEventListener('change', () => SIM.setStrategy(ss.value));
   SIM.on('strategy', id => { ss.value = id; ss.title = STRAT.get(id).desc; if (fx) fx.cmd('strategy', { id }); });
   window.SG_STRATEGY = id => SIM.setStrategy(id);
+  // harmonogram strategii: przełącznik w nagłówku (i w menu aplikacji: Sygnały → Harmonogram strategii)
+  const sch = $('sched'), schN = $('schednext');
+  const schDraw = () => { const H = SIM.sched, n = H.slot && H.slot.next; sch.checked = H.on;
+    schN.textContent = H.on && n ? `→ ${STRAT.get(n.id).short} ${UI.hhmm(n.t)}` : ''; };
+  sch.addEventListener('change', () => SIM.setSchedule(sch.checked));
+  SIM.on('schedule', () => { schDraw(); if (fx) fx.cmd('schedule', { on: SIM.sched.on }); });
+  window.SG_SCHEDULE = on => SIM.setSchedule(on);
+  SIM.schedTick(); schDraw();
   sel.addEventListener('change', () => { try { localStorage.setItem('sgfx-zrodlo', sel.value); } catch (e) {} history.replaceState(null, '', '#' + sel.value); location.reload(); });
   addEventListener('hashchange', () => { const k = location.hash.slice(1); if ((k === 'ctrader' || k === 'symulacja') && k !== want) location.reload(); });
 

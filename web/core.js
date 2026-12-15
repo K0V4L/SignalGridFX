@@ -30,7 +30,17 @@ const SIM = (() => {
     asset(sym) { return this.assets.find(a => a.sym === sym); }
   };
   try { const v = localStorage.getItem('sgfx-strategia'); if (v && STRAT.BY[v]) S.strategy = v; } catch (e) {}
-  S.setStrategy = id => { if (!STRAT.BY[id] || id === S.strategy) return; S.strategy = id; try { localStorage.setItem('sgfx-strategia', id); } catch (e) {} S.emit('strategy', id); };
+  S.setStrategy = (id, by) => { if (!STRAT.BY[id] || id === S.strategy) return; S.strategy = id; S.strategyBy = by || 'ręcznie'; try { localStorage.setItem('sgfx-strategia', id); } catch (e) {} S.emit('strategy', id); };
+  // harmonogram strategii (shared/schedule.js): domyślnie włączony; ręczny wybór obowiązuje do najbliższego przełączenia
+  S.sched = { on: true, applied: null, slot: null };
+  try { if (localStorage.getItem('sgfx-harmonogram') === '0') S.sched.on = false; } catch (e) {}
+  S.setSchedule = on => { on = !!on; if (on === S.sched.on) return; S.sched.on = on; S.sched.applied = null; try { localStorage.setItem('sgfx-harmonogram', on ? '1' : '0'); } catch (e) {} S.emit('schedule', S.sched); schedTick(); };
+  function schedTick() {
+    const sl = SCHED.slotAt(Date.now()), ch = !S.sched.slot || S.sched.slot.from !== sl.from; S.sched.slot = sl;
+    if (S.sched.on && S.sched.applied !== sl.from) { S.sched.applied = sl.from; if (S.strategy !== sl.id) S.setStrategy(sl.id, 'harmonogram'); S.emit('schedule', S.sched); }
+    else if (ch) S.emit('schedule', S.sched);
+  }
+  S.schedTick = schedTick;
   const dur = () => FX.TF_MIN[S.tf] * 60e3; // czas świecy (w symulacji tylko na osi wykresu)
   let sid = 1000;
   for (const p of FX.PAIRS) {
@@ -133,7 +143,7 @@ const SIM = (() => {
       }
       simClock += d; S.emit('bar', { tf: S.tf });
     }
-    if (simTicks % 4 === 0) for (const a of S.assets) preview(a);
+    if (simTicks % 4 === 0) { for (const a of S.assets) preview(a); schedTick(); }
     for (const a of S.assets) a.muted = MARKET.mutedBy(a.sym, Date.now(), S.events, FX.CFG.muteBeforeMin, FX.CFG.muteAfterMin);
     S.emit('tick', S);
   }
@@ -175,7 +185,7 @@ const SIM = (() => {
   }
   function liveStep() {
     S.t += S.tickMs / 1000; simTicks++;
-    if (simTicks % 4 === 0) for (const a of S.assets) preview(a);
+    if (simTicks % 4 === 0) { for (const a of S.assets) preview(a); schedTick(); }
     const now = Date.now();
     for (const a of S.assets) { a.open = MARKET.isOpen(a.sym, now); a.muted = MARKET.mutedBy(a.sym, now, S.events, FX.CFG.muteBeforeMin, FX.CFG.muteAfterMin); }
     S.emit('tick', S);

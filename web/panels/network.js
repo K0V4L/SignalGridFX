@@ -4,22 +4,11 @@
    W otworze torusa Router: werdykt 0–100, kierunek i decyzja. Z torusa wychodzi linia do listy werdyktów wszystkich par po prawej
    (klik w kartę = wybór pary). Wkłady liczone tymi samymi wzorami co werdykt (web/verdict.js → o.parts):
    linia w kolorze kierunku (zielony KUP, czerwony SPRZEDAJ) = za werdyktem, szara = przeciw, żółta = kara ryzyka.
-   Bez trendu M15 i H4 (decyzja użytkownika 15.12.2026). Werdykt to opis sytuacji, nie sygnał: sygnał daje próg oceny na zamkniętej świecy. */
+   Wejścia i agenci zależą od profilu sieci, który przełącza się ze strategią (VERD.inputs, verdict.js); trend M15 i H4 tylko w profilu Swing H4. Werdykt to opis sytuacji, nie sygnał: sygnał daje próg oceny na zamkniętej świecy. */
 {
   let O, ctx, S, root, bar, why, chips = {}, hover = null, flash = 0, flashC = '#fff', lastDec = {}, yaw = 0, cards = [], drag = null, pitch = 0.42;
   const FONT = '"JetBrains Mono",ui-monospace,monospace';
-  const IN = [
-    { id: 'MACD', name: 'MACD', to: ['trend', 'przewaga'] },
-    { id: 'Momentum', name: 'Momentum', to: ['trend', 'przewaga'] },
-    { id: 'VWAP', name: 'VWAP M5', to: ['trend', 'przewaga'] },
-    { id: 'Stochastic', name: 'Stochastic M5', to: ['trend', 'przewaga'] },
-    { id: 'Z-score', name: 'Z-score', to: ['rewersja', 'przewaga'] },
-    { id: 'RSI', name: 'RSI', to: ['rewersja', 'przewaga'] },
-    { id: 'Keltner+RSI', name: 'Keltner+RSI M5', to: ['rewersja', 'przewaga'] },
-    { id: 'Zmienność ATR', name: 'Zmienność ATR', to: ['zmiennosc', 'przewaga'] },
-    { id: 'CPR', name: 'CPR (pivot)', to: ['poziomy', 'przewaga'] },
-    { id: 'Spread', name: 'Spread / ATR', to: ['tarcza'] }
-  ];
+  let IN = VERD.inputs(); // wejścia zależą od profilu sieci (strategii): verdict.js → VERD.inputs()
   const AGS = ['trend', 'przewaga', 'rewersja', 'zmiennosc', 'poziomy', 'tarcza'];
   const RW = { trend: 0.3, rewersja: 0.16, zmiennosc: 0.14, poziomy: 0.12, przewaga: 0.28 }; // wagi routera (verdict.js)
   const DEC = ['ALERT', 'OBSERWUJ', 'POMIŃ', 'BLOKADA'];
@@ -32,16 +21,13 @@
   // wkład wejścia → agent dla wybranej pary (− = przeciw werdyktowi)
   function contrib(o, a, inp, ag) {
     const P = o.parts || {}, dir = o.dir || 1;
-    if (ag === 'przewaga') { const X = (o.inputs || {}).scalp;
-      if (X && inp in X) return dir * X[inp] * 0.3 / 4 * 1.4 * 2.5;
-      return FX.INDICATORS.includes(inp) && inp !== 'Trend' ? dir * (a.ind[inp] || 0) * FX.CFG.weights[inp] / (1 - FX.CFG.weights.Trend) * (X ? 0.7 : 1) * 2.5 : 0; }
     return (P[ag] && P[ag][inp]) || 0;
   }
   function inputVal(o, a, inp) {
     const I = o.inputs || {};
     if (FX.INDICATORS.includes(inp)) { const v = a.ind[inp] || 0, h = hist[a.sym], old = h && h.length ? h[0][inp] : v;
       return { txt: num(v), d: num(v - old), col: v >= 0 ? C.buy : C.sell, dcol: v - old >= 0 ? C.buy : C.sell, bar: v }; }
-    if (I.scalp && inp in I.scalp) { const v = I.scalp[inp], t = (I.scalpTxt || {})[inp] || '';
+    if (I.x && inp in I.x) { const v = I.x[inp], t = (I.xTxt || {})[inp] || '';
       return { txt: num(v), d: t, col: v >= 0 ? C.buy : C.sell, dcol: C.dim, bar: v, wide: true }; }
     if (inp === 'Spread') { const p = (I.sprR || 0) * 100; return { txt: p.toFixed(1).replace('.', ',') + '%', d: p > 8 ? 'szeroki' : 'ok', col: p > 8 ? C.warn : C.ink, dcol: p > 8 ? C.warn : C.dim, bar: -Math.min(1, p / 20) }; }
     return { txt: '–', d: '', col: C.dim, bar: 0 };
@@ -85,7 +71,7 @@
     for (const s in chips) chips[s].classList.toggle('on', s === UI.focus);
     if (!o) { why.textContent = 'sieć rusza po pierwszej ocenie par…'; return; }
     const thr = FX.CFG.threshold, sc = (o.inputs || {}).score || 0;
-    why.innerHTML = `<b style="color:${vc(o.verdict)}">${o.decision} ${o.verdict} · ${o.dir > 0 ? 'KUP' : 'SPRZEDAJ'}</b> — ${UI.esc(o.reason)}
+    why.innerHTML = `<b style="color:${vc(o.verdict)}">${o.decision} ${o.verdict} · ${o.dir > 0 ? 'KUP' : 'SPRZEDAJ'}</b> · profil ${UI.esc(VERD.profile().name)} — ${UI.esc(o.reason)}
       <span class="nw-n">Werdykt opisuje sytuację. Sygnał daje próg ±${String(thr).replace('.', ',')} na zamkniętej świecy (ocena teraz ${num(sc)}).</span>`;
     O.cv.setAttribute('aria-label', `Sieć decyzyjna ${UI.focus}: werdykt ${o.verdict}, ${o.decision}, kierunek ${o.dir > 0 ? 'KUP' : 'SPRZEDAJ'}. ${o.reason}`);
   }
@@ -149,6 +135,7 @@
         if (!root.closest('.panel').hidden) render(); });
       SIM.on('signal', s => { if (s.sym === UI.focus) { flash = 1; flashC = s.side === 'BUY' ? C.buy : C.sell; } });
       UI.onFocus(() => { packets = []; render(); });
+      SIM.on('netprofile', () => { IN = VERD.inputs(); packets = []; for (const a of S.assets) spk[a.sym] = {}; render(); });
       render();
     },
     frame(now, dt) {
@@ -161,7 +148,7 @@
       const hvIn = hover && hover.startsWith('in:') ? hover.slice(3) : null, hvAg = hover && hover.startsWith('ag:') ? hover.slice(3) : null;
       // nagłówki
       ctx.textBaseline = 'top'; ctx.font = `600 9px ${FONT}`; ctx.fillStyle = C.dim;
-      ctx.textAlign = 'left'; ctx.fillText('WEJŚCIA · ' + UI.focus, 8, 5);
+      ctx.textAlign = 'left'; ctx.fillText('WEJŚCIA · ' + UI.focus + ' · ' + VERD.profile().name, 8, 5);
       ctx.textAlign = 'center'; ctx.fillText('POWŁOKA AGENTÓW · otwór = Router', P.cx, 5);
       ctx.textAlign = 'right'; ctx.fillText('WERDYKTY · wszystkie pary', w - 8, 5);
       // poświata za torusem
