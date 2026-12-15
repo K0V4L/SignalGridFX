@@ -23,7 +23,7 @@ function stubBroker(o = {}) {
   };
   return B;
 }
-const sig = (o = {}) => ({ id: 1, sym: 'EUR/USD', side: 'BUY', price: 1.10002, bid: 1.1, ask: 1.10002, conf: 0.7, sl: 1.09852, tp: 1.10452, slPips: 15, tpPips: 45, live: true, passH4: true, trendH4: true, muted: null, closed: false, ...o });
+const sig = (o = {}) => ({ id: 1, src: 'net', verdict: 75, sym: 'EUR/USD', side: 'BUY', price: 1.10002, bid: 1.1, ask: 1.10002, conf: 0.7, sl: 1.09852, tp: 1.10452, slPips: 15, tpPips: 45, live: true, passH4: true, trendH4: true, muted: null, closed: false, ...o });
 const mk = (B, extra = {}) => createTrader({ dir: fs.mkdtempSync(path.join(os.tmpdir(), 'sgfx-t-')), broker: B, now: () => NOW, confirm: async () => true, ...extra });
 
 test('domyślnie wyłączony; po włączeniu tylko tryb z potwierdzeniem', async () => {
@@ -46,7 +46,7 @@ test('demo: suwak „Handel automatyczny” włącza automat jednym krokiem; liv
 });
 
 test('wielkość pozycji z ryzyka % i odległości SL; dźwignia najwyżej 1:10', () => {
-  const B = stubBroker(), T = mk(B);
+  const B = stubBroker(), T = mk(B); T.setSettings({ maxLeverage: 10 });
   // 0,5% z 10 000 USD = 50 USD; SL 15 pips = 0,0015 → 33 333 jedn. → krok 1000 → 33 000
   const z = T.size(sig()); assert.strictEqual(z.units, 33000); assert.ok(Math.abs(z.riskAmt - 49.5) < 1e-6);
   // USD/JPY, konto USD: 1 jedn. ceny = 1 JPY = 1/150 USD; SL 30 pips = 0,30 JPY → 50 / (0,30/150) = 25 000
@@ -55,7 +55,8 @@ test('wielkość pozycji z ryzyka % i odległości SL; dźwignia najwyżej 1:10'
   T.setSettings({ riskPct: 2 });
   const big = T.size(sig({ sl: 1.09992 })); assert.ok(big.capped); assert.ok(big.notional <= 100000 + 1e-6, String(big.notional)); assert.ok(big.lev <= 10 + 1e-9);
   // ryzyko przycinane do 2%, dźwignia do 10
-  T.setSettings({ riskPct: 9, maxLeverage: 50, maxOpen: 9 }); const s = T.status().settings; assert.deepStrictEqual([s.riskPct, s.maxLeverage, s.maxOpen], [2, 10, 3]);
+  T.setSettings({ riskPct: 9, maxLeverage: 50, maxOpen: 9 }); const s = T.status().settings; assert.deepStrictEqual([s.riskPct, s.maxLeverage, s.maxOpen], [2, 50, 5]);
+  T.setSettings({ maxLeverage: 500 }); assert.strictEqual(T.status().settings.maxLeverage, 100);
 });
 
 test('zlecenie z potwierdzeniem: SL/TP u brokera, pominięcia z powodem', async () => {
@@ -72,10 +73,10 @@ test('zlecenie z potwierdzeniem: SL/TP u brokera, pominięcia z powodem', async 
   assert.strictEqual(T.status().gates.confirmedHere, 1);
 });
 
-test('maks. 3 pozycje i odmowa w weekend', async () => {
-  const B = stubBroker(), T = mk(B); T.setSettings({ enabled: true });
+test('maks. 3 pozycje (ustawione ręcznie) i odmowa w weekend', async () => {
+  const B = stubBroker(), T = mk(B); T.setSettings({ enabled: true, maxOpen: 3 });
   for (const s of ['EUR/USD', 'USD/JPY', 'GBP/USD']) { const q = B.quotes[s]; assert.ok((await T.onSignal(sig({ sym: s, price: q.ask, sl: q.ask - 15 * B.symbols[s].pip, tp: q.ask + 45 * B.symbols[s].pip }))).ok, s); }
-  const q = B.quotes['AUD/USD']; assert.ok((await T.onSignal(sig({ sym: 'AUD/USD', price: q.ask, sl: q.ask - 0.0015, tp: q.ask + 0.0045 }))).skip.includes('3/3'));
+  const q = B.quotes['AUD/USD']; assert.ok((await T.onSignal(sig({ sym: 'AUD/USD', price: q.ask, sl: q.ask - 0.0015, tp: q.ask + 0.0045, verdict: 75, strengths: { 'EUR/USD': { v: 75, dir: 1 }, 'USD/JPY': { v: 75, dir: 1 }, 'GBP/USD': { v: 75, dir: 1 } } }))).skip.includes('3/3'), 'ta sama siła — bez zamiany');
   const W = mk(stubBroker(), { now: () => Date.UTC(2026, 11, 12, 12) }); W.setSettings({ enabled: true });
   assert.ok((await W.onSignal(sig())).skip.includes('zamknięty'));
 });
@@ -144,4 +145,79 @@ test('portfel: wynik transakcji aplikacji dziś i od początku, osobno dla konta
   assert.strictEqual(w.closed[0].side, 'SELL'); assert.strictEqual(w.closed[0].pips, 12);
   B.account = { id: 999, login: 1, isLive: false };
   assert.strictEqual(T.wallet().stats.all.n, 0, 'inne konto: osobne liczby');
+});
+
+// ===== limit 5, wejścia z sieci, zamiana najsłabszej pozycji =====
+const PAIRS5 = { 'EUR/USD': 1.1, 'USD/JPY': 150, 'GBP/USD': 1.25, 'AUD/USD': 0.66, 'NZD/USD': 0.6, 'USD/CAD': 1.36 };
+function broker6(o) { const B = stubBroker(o); B.riskPip = {};
+  for (const [sym, px] of Object.entries(PAIRS5)) { const id = Object.keys(B.symbols).length + 10, pip = sym.includes('JPY') ? 0.01 : 0.0001;
+    if (!B.symbols[sym]) { B.symbols[sym] = { id, digits: sym.includes('JPY') ? 3 : 5, pip, minVolume: 100000, stepVolume: 100000, maxVolume: 1e10 }; B.bySymId[id] = sym; B.quotes[sym] = { bid: px, ask: px + 2 * pip / 10 }; } }
+  return B; }
+const sigFor = (B, sym, o = {}) => { const q = B.quotes[sym], pip = B.symbols[sym].pip; return sig({ sym, price: q.ask, bid: q.bid, ask: q.ask, sl: q.ask - 50 * pip, tp: q.ask + 75 * pip, ...o }); }; // SL 50 pips: 5 pozycji mieści się w dźwigni 1:10
+async function fill5(B, T, str) { // 5 pozycji KUP; siła wg str
+  T.setSettings({ enabled: true, exec: 'auto' }); const syms = Object.keys(PAIRS5).slice(0, 5);
+  for (const s of syms) assert.ok((await T.onSignal(sigFor(B, s))).ok, s);
+  return syms; }
+
+test('domyślnie limit 5 pozycji i źródło wejść = sieć; stare ustawienia 3 → 5', async () => {
+  assert.strictEqual(mk(stubBroker()).status().settings.maxOpen, 5); assert.strictEqual(mk(stubBroker()).status().settings.source, 'net');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sgfx-t-')); fs.writeFileSync(path.join(dir, 'handel.json'), JSON.stringify({ settings: { maxOpen: 3, riskPct: 0.3 } }));
+  const s = createTrader({ dir, broker: stubBroker(), now: () => NOW }).status().settings; assert.deepStrictEqual([s.maxOpen, s.riskPct, s.source], [5, 0.3, 'net']);
+  const B = broker6(), T = mk(B); await fill5(B, T); assert.strictEqual(B.orders.length, 5);
+});
+
+test('sygnał strategii nie otwiera pozycji, gdy źródłem jest sieć (i odwrotnie)', async () => {
+  const B = stubBroker(), T = mk(B); T.setSettings({ enabled: true, exec: 'auto' });
+  assert.match((await T.onSignal(sig({ src: undefined }))).skip, /źródło wejść/); assert.strictEqual(B.orders.length, 0);
+  T.setSettings({ source: 'strat' });
+  assert.match((await T.onSignal(sig())).skip, /źródło wejść/);
+  assert.ok((await T.onSignal(sig({ src: undefined }))).ok);
+});
+
+test('pełny limit: silniejszy sygnał zamyka najsłabszą pozycję i otwiera nową', async () => {
+  const B = broker6(), T = mk(B); const syms = await fill5(B, T);
+  const st = { 'EUR/USD': { v: 72, dir: 1 }, 'USD/JPY': { v: 60, dir: 1 }, 'GBP/USD': { v: 80, dir: -1 } /* przeciw: min(50, 20) = 20 */, 'AUD/USD': { v: 55, dir: 1 } }; // NZD/USD bez danych = 50
+  const victim = B.positions.find(p => p.sym === 'GBP/USD');
+  const r = await T.onSignal(sigFor(B, 'USD/CAD', { verdict: 78, strengths: st }));
+  assert.ok(r.ok, JSON.stringify(r)); assert.strictEqual(r.rotated, victim.id);
+  assert.deepStrictEqual(B.closes, [[victim.id, victim.units]]); assert.strictEqual(B.positions.length, 5);
+  assert.ok(B.positions.some(p => p.sym === 'USD/CAD')); assert.ok(!B.positions.some(p => p.sym === 'GBP/USD'));
+  assert.ok(T.status().history.some(h => h.kind === 'zamiana' && h.text.includes('GBP/USD')));
+  void syms;
+});
+
+test('zamiana: za mała przewaga siły albo za krótko trzymana pozycja — bez zmian', async () => {
+  const B = broker6(), T = mk(B); await fill5(B, T);
+  const st = { 'EUR/USD': { v: 70, dir: 1 }, 'USD/JPY': { v: 70, dir: 1 }, 'GBP/USD': { v: 70, dir: 1 }, 'AUD/USD': { v: 70, dir: 1 }, 'NZD/USD': { v: 70, dir: 1 } };
+  assert.match((await T.onSignal(sigFor(B, 'USD/CAD', { verdict: 79, strengths: st }))).skip, /nie jest o 10 pkt silniejszy/);
+  for (const p of B.positions) p.openT = NOW - 2 * 60e3; // 2 min
+  assert.match((await T.onSignal(sigFor(B, 'USD/CAD', { verdict: 95, strengths: st }))).skip, /trzymanej ≥ 5 min/);
+  assert.strictEqual(B.closes.length, 0); assert.strictEqual(B.positions.length, 5);
+});
+
+test('zamiana: przy równie słabych zamykana najbardziej stratna; najwyżej 1 zamiana na minutę', async () => {
+  const B = broker6(), T = mk(B); await fill5(B, T);
+  const st = { 'EUR/USD': { v: 52, dir: 1 }, 'USD/JPY': { v: 50, dir: 1 }, 'GBP/USD': { v: 51, dir: 1 }, 'AUD/USD': { v: 80, dir: 1 }, 'NZD/USD': { v: 80, dir: 1 } };
+  B.quotes['GBP/USD'].bid -= 0.0030; // GBP/USD najbardziej na minusie
+  const loser = B.positions.find(p => p.sym === 'GBP/USD');
+  const r = await T.onSignal(sigFor(B, 'USD/CAD', { verdict: 75, strengths: st })); assert.strictEqual(r.rotated, loser.id, JSON.stringify(r));
+  const st2 = { ...st, 'USD/CAD': { v: 75, dir: 1 } };
+  B.symbols['EUR/GBP'] = { id: 99, digits: 5, pip: 0.0001, minVolume: 100000, stepVolume: 100000 }; B.bySymId[99] = 'EUR/GBP'; B.quotes['EUR/GBP'] = { bid: 0.83, ask: 0.83002 };
+  assert.match((await T.onSignal(sigFor(B, 'EUR/GBP', { verdict: 90, strengths: st2 }))).skip, /mniej niż 60 s temu/);
+});
+
+test('zamiana: błąd zamknięcia — nowej pozycji nie otwieramy', async () => {
+  const B = broker6(), T = mk(B); await fill5(B, T);
+  B.closePosition = async () => { throw new Error('Rynek zamknięty dla symbolu'); };
+  const r = await T.onSignal(sigFor(B, 'USD/CAD', { verdict: 90, strengths: {} }));
+  assert.ok(r.error); assert.strictEqual(B.orders.length, 5);
+});
+
+test('dźwignia: demo domyślnie do 1:100, live zawsze najwyżej 1:10; stare ustawienia 1:10 → 1:100', () => {
+  const D = stubBroker(), T = mk(D); assert.strictEqual(T.status().settings.maxLeverage, 100);
+  const z = T.size(sig({ sl: 1.09992 })); assert.ok(z.notional > 100000 && z.lev <= 100 + 1e-9, String(z.lev)); // SL 1 pips przy 0,5%: ok. 500 000 jedn.
+  const L = stubBroker({ account: { id: 222, login: 7001, isLive: true } }), U = mk(L);
+  const y = U.size(sig({ sl: 1.09992 })); assert.ok(y.capped && y.lev <= 10 + 1e-9, String(y.lev));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sgfx-t-')); fs.writeFileSync(path.join(dir, 'handel.json'), JSON.stringify({ settings: { v: 2, maxOpen: 4, maxLeverage: 10 } }));
+  const s = createTrader({ dir, broker: stubBroker(), now: () => NOW }).status().settings; assert.deepStrictEqual([s.maxLeverage, s.maxOpen], [100, 4]);
 });

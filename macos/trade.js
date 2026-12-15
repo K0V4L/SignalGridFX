@@ -2,7 +2,7 @@ const $ = id => document.getElementById(id), T = window.trade;
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 let S = null, formDirty = false;
 const msg = (t, ms = 5000) => { const m = $('msg'); m.textContent = t; m.style.display = 'block'; clearTimeout(m._t); m._t = setTimeout(() => m.style.display = 'none', ms); };
-const LIM = ['riskPct', 'dailyLossPct', 'maxOpen', 'maxLeverage', 'minConf', 'maxSlipPips', 'confirmSec', 'useH4', 'trailOn', 'trailBeR', 'trailAtr'];
+const LIM = ['riskPct', 'dailyLossPct', 'maxOpen', 'maxLeverage', 'minConf', 'maxSlipPips', 'confirmSec', 'useH4', 'trailOn', 'trailBeR', 'trailAtr', 'source'];
 document.querySelectorAll('.grid input, .grid select').forEach(el => el.addEventListener('input', () => { if (LIM.includes(el.id)) formDirty = true; }));
 
 function render(s) {
@@ -41,7 +41,7 @@ $('accs').addEventListener('change', async e => { if (e.target.name === 'acc') {
 $('enable').onclick = async () => { const r = await T.set({ enabled: !S.settings.enabled }); if (r && r.error) msg(r.error, 9000); refresh(); };
 $('autoSw').onchange = async e => { const on = e.target.checked; const r = await T.set(on ? { enabled: true, exec: 'auto' } : { enabled: false }); if (r && r.error) msg(r.error, 9000); else msg(on ? 'Handel automatyczny włączony (demo).' : 'Handel wyłączony.'); refresh(); };
 $('exec').onchange = async e => { const r = await T.set({ exec: e.target.value }); if (r && r.error) msg(r.error, 9000); refresh(); };
-$('saveLim').onclick = async () => { const p = {}; for (const k of LIM) { const v = $(k).value; p[k] = k === 'useH4' || k === 'trailOn' ? v === '1' : k === 'minConf' ? Number(v) / 100 : Number(v); }
+$('saveLim').onclick = async () => { const p = {}; for (const k of LIM) { const v = $(k).value; p[k] = k === 'useH4' || k === 'trailOn' ? v === '1' : k === 'minConf' ? Number(v) / 100 : k === 'source' ? v : Number(v); }
   formDirty = false; const r = await T.set(p); msg(r && r.error ? r.error : 'Limity zapisane.'); refresh(); };
 $('kill').onclick = () => T.kill();
 document.querySelectorAll('[data-url]').forEach(a => a.addEventListener('click', e => { e.preventDefault(); T.open(a.dataset.url); }));

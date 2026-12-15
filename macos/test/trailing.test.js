@@ -100,7 +100,7 @@ const tick = async (B, T, bid) => { B.quotes['EUR/USD'] = { bid, ask: +(bid + 0.
 test('handel: SL u brokera przesuwany przez AmendPositionSLTP (z TP), tylko w stronę zysku, najwyżej co 5 s', async () => {
   const B = stub(), T = createTrader({ dir: fs.mkdtempSync(path.join(os.tmpdir(), 'sgfx-tr-')), broker: B, now: () => B.clock.get(), confirm: async () => true });
   T.setSettings({ enabled: true });
-  const r = await T.onSignal({ id: 1, sym: 'EUR/USD', side: 'BUY', price: 1.10002, conf: 0.7, sl: 1.09852, tp: 1.10452, atr: 0.001, live: true, passH4: true, trendH4: true });
+  const r = await T.onSignal({ id: 1, src: 'net', sym: 'EUR/USD', side: 'BUY', price: 1.10002, conf: 0.7, sl: 1.09852, tp: 1.10452, atr: 0.001, live: true, passH4: true, trendH4: true });
   assert.ok(r.ok); assert.ok(T._st().trail[77]);
   await tick(B, T, 1.1010); assert.strictEqual(B.amends.length, 0, 'zysk < 1 × SL');
   await tick(B, T, 1.10152); assert.deepStrictEqual(B.amends[0], [77, 1.10002, 1.10452], 'break-even z niezmienionym TP');

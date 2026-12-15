@@ -6,7 +6,11 @@
      Werdykt nie liczy trendu M15 (EMA20/50) ani trendu H4 (decyzja użytkownika 15.12.2026); sygnały i filtr H4 bez zmian.
      Przewaga (Monte Carlo: szansa dojścia do TP = 3R przed SL = 1R), Router (składa werdykt).
    Werdykt: ALERT ≥ 70 · OBSERWUJ 45–69 · POMIŃ < 45 · BLOKADA, gdy Tarcza < 30.
-   To opis bieżącej sytuacji, nie osobny sygnał: sygnał KUP/SPRZEDAJ daje tylko reguła progu na zamkniętej świecy. */
+   WEJŚCIE Z SIECI (decyzja użytkownika 15.12.2026): gdy para wchodzi w ALERT (albo w ALERCIE zmienia kierunek), powstaje
+   sygnał wejścia 'net-signal' → handel składa zlecenie RYNKOWE. Parametry jak Scalping M5 v2 (założenia): SL 1,2 × ATR(14) z M5,
+   TP 1,5 × SL, wyjście po czasie 60 min, koszt ≤ 20% SL; ta sama para najwcześniej 5 min po poprzednim wejściu w tym samym kierunku.
+   Siła sygnału = werdykt. V.strengths() podaje werdykt i kierunek każdej pary — handel porównuje nim otwarte pozycje.
+   Sygnały strategii (reguła progu na zamkniętej świecy) liczą się dalej, ale domyślnie nie otwierają pozycji. */
 const VERD = (() => {
   const AG = [
     { id: 'trend', name: 'Impuls', role: 'MACD, momentum, VWAP i Stochastic' },
@@ -17,6 +21,8 @@ const VERD = (() => {
     { id: 'przewaga', name: 'Przewaga', role: 'szansa TP (3R) przed SL (1R) z Monte Carlo' },
     { id: 'router', name: 'Router', role: 'składa oceny w werdykt' }
   ];
+  const NET = { slAtr: 1.2, rr: 1.5, holdMin: 60, maxCostShare: 0.2, cooldownMin: 5 };
+  let nid = 900000;
   const PATHS = 300, STEPS = 48, TPR = 3, SLR = 1;
   const V = { agents: AG, by: {}, log: [], lastT: -1, k: 0.5 };
   const st = sym => V.by[sym] || (V.by[sym] = { sym, verdict: 50, dir: 1, decision: 'POMIŃ', agents: {}, probs: { tp: 0, sl: 0, none: 1 }, reason: '', hist: [] });
@@ -90,9 +96,26 @@ const VERD = (() => {
     if (reasons.length) why += '; ' + reasons.join(', ');
     why += `; szansa TP ${Math.round(o.probs.tp * 100)}% / SL ${Math.round(o.probs.sl * 100)}%`;
     o.reason = why;
+    if (o.decision === 'ALERT' && (prevDec !== 'ALERT' || prevDir !== dir)) netEntry(S, a, o);
     if (prevDec !== o.decision && (o.decision === 'ALERT' || prevDec === 'ALERT' || o.decision === 'BLOKADA')) push(S, { sym: a.sym, kind: o.decision, v, dir, text: `${o.decision} ${v} · ${dir > 0 ? 'KUP' : 'SPRZEDAJ'} · ${why}` });
     return o;
   }
+  // sygnał wejścia z sieci: zlecenie rynkowe w kierunku werdyktu
+  function netEntry(S, a, o) {
+    const z = SC[a.sym] && SC[a.sym].st, atr = z && z.atr > 0 ? z.atr : 0; if (!atr || !(a.bid > 0)) return null;
+    const now = Date.now(), L = o.lastEntry; if (L && L.dir === o.dir && now - L.ts < NET.cooldownMin * 60e3) return null;
+    const side = o.dir > 0 ? 'BUY' : 'SELL', d = o.dir > 0 ? 1 : -1, entry = side === 'BUY' ? a.ask : a.bid, slDist = NET.slAtr * atr, tpDist = NET.rr * slDist;
+    const pip = a.cost.pip || a.pip, comm = FX.commissionPips(a.sym, entry, a.cost), slPips = slDist / pip, cost = a.spread + comm;
+    const sig = { id: ++nid, src: 'net', strat: 'net', stratName: 'Sieć decyzyjna', sym: a.sym, side, price: entry, bid: a.bid, ask: a.ask, spread: a.spread,
+      conf: o.verdict / 100, verdict: o.verdict, decision: o.decision, score: o.inputs ? o.inputs.vscore : 0, atr, sl: entry - d * slDist, tp: entry + d * tpDist,
+      slPips, tpPips: tpDist / pip, comm, exp: now + NET.holdMin * 60e3, costShare: slPips > 0 ? cost / slPips : null, costly: cost > NET.maxCostShare * slPips,
+      trendH4: null, passH4: true, muted: a.muted ? a.muted.title : null, closed: S.mode === 'live' && !a.open, live: S.mode === 'live', ts: now, time: new Date(now), reasons: [] };
+    o.lastEntry = { ts: now, dir: o.dir };
+    S.emit('net-signal', sig);
+    return sig;
+  }
+  V.NET = NET;
+  V.strengths = () => { const m = {}; for (const k in V.by) m[k] = { v: V.by[k].verdict, dir: V.by[k].dir, dec: V.by[k].decision }; return m; };
   function push(S, e) { e.time = new Date(); V.log.unshift(e); if (V.log.length > 150) V.log.pop(); S.emit('vlog', e); }
   V.list = () => Object.values(V.by).sort((x, y) => y.verdict - x.verdict);
   SIM.on('tick', S => { if (S.t - V.lastT < 1 && V.lastT >= 0) return; V.lastT = S.t; for (const a of S.assets) evalAsset(S, a); S.emit('verdict', V); });

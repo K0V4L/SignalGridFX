@@ -56,8 +56,9 @@ table{width:100%;border-collapse:collapse;font:12px ui-monospace,Menlo,monospace
   <div class="grid">
     <label>Ryzyko na transakcję (% salda, maks. 2)<input id="riskPct" type="number" step="0.05" min="0.05" max="2"></label>
     <label>Dzienna strata (% salda, potem blokada do północy)<input id="dailyLossPct" type="number" step="0.5" min="0.5" max="10"></label>
-    <label>Maks. otwartych pozycji (1–3)<input id="maxOpen" type="number" step="1" min="1" max="3"></label>
-    <label>Maks. dźwignia (1:x, najwyżej 1:10)<input id="maxLeverage" type="number" step="1" min="1" max="10"></label>
+    <label>Źródło wejść<select id="source"><option value="net">sieć decyzyjna (werdykt ALERT ≥ 70)</option><option value="strat">sygnały strategii (reguła na świecy)</option></select></label>
+    <label>Maks. otwartych pozycji (1–5)<input id="maxOpen" type="number" step="1" min="1" max="5"></label>
+    <label>Maks. łączna dźwignia (1:x; demo do 1:100, live zawsze najwyżej 1:10)<input id="maxLeverage" type="number" step="1" min="1" max="100"></label>
     <label>Minimalna pewność sygnału (%)<input id="minConf" type="number" step="5" min="0" max="99"></label>
     <label>Maks. ucieczka ceny od sygnału (pips)<input id="maxSlipPips" type="number" step="0.5" min="0.2" max="20"></label>
     <label>Czas na potwierdzenie (s)<input id="confirmSec" type="number" step="5" min="5" max="120"></label>
@@ -67,6 +68,7 @@ table{width:100%;border-collapse:collapse;font:12px ui-monospace,Menlo,monospace
     <label>Potem stop za ceną (× ATR)<input id="trailAtr" type="number" step="0.1" min="0.5" max="5"></label>
   </div>
   <p class="m" style="margin-top:6px">Trailing stop: gdy pozycja zarobi tyle, ile wynosił SL, stop idzie na cenę wejścia, a potem 1,5 × ATR za najlepszą ceną. Nigdy nie cofa się w stronę straty, TP zostaje. Nowy SL aplikacja wysyła do cTradera (najwyżej co 5 s), więc działa tylko, gdy aplikacja jest uruchomiona. Te same parametry liczą dziennik i backtest.</p>
+  <p class="m" style="margin-top:6px">Pełny limit pozycji: nowy sygnał jest porównywany z siłą otwartych pozycji (bieżący werdykt sieci dla ich par). Jeśli jest silniejszy o co najmniej 10 pkt od pozycji trzymanej co najmniej 5 min, aplikacja zamyka najsłabszą (przy remisie w granicach 3 pkt: najbardziej stratną) i otwiera nową. Najwyżej jedna zamiana na minutę. Tylko zlecenia rynkowe.</p>
   <div class="row"><button id="saveLim">Zapisz limity</button><span class="m">SL i TP są wysyłane do brokera razem ze zleceniem.</span></div>
 </div>
 
