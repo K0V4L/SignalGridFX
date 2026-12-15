@@ -216,3 +216,11 @@ test('scalpState: VWAP, Keltner, Stochastic i CPR na ostatniej świecy M5', () =
   assert.ok(s.vwap > 0); assert.ok(s.cpr && s.cpr.r1 > s.cpr.p && s.cpr.p > s.cpr.s1);
   assert.strictEqual(STRAT.scalpState(bars.slice(0, 10)), null);
 });
+
+test('filtr H4: scalping go pomija, Swing H4 i London go używają', () => {
+  const down = { up: false };
+  assert.strictEqual(STRAT.usesH4('scalp'), false); assert.strictEqual(STRAT.usesH4('scalp2'), false);
+  assert.strictEqual(STRAT.usesH4('grid'), true); assert.strictEqual(STRAT.usesH4('london'), true);
+  assert.strictEqual(STRAT.h4Pass('scalp2', 'BUY', down), true); assert.strictEqual(STRAT.h4Pass('scalp', 'BUY', null), true);
+  assert.strictEqual(STRAT.h4Pass('grid', 'BUY', down), false); assert.strictEqual(STRAT.h4Pass('london', 'SELL', down), true);
+});

@@ -61,7 +61,7 @@ const SIM = (() => {
     const st = STRAT.get(id), side = e.side, entry = side === 'BUY' ? a.ask : a.bid, d = side === 'BUY' ? 1 : -1, L = { sl: entry - d * e.slDist, tp: entry + d * e.tpDist };
     const muted = MARKET.mutedBy(a.sym, now, S.events, FX.CFG.muteBeforeMin, FX.CFG.muteAfterMin);
     const closed = S.mode === 'live' && !MARKET.isOpen(a.sym, now);
-    const tr = a.trend, pass = FX.passH4(side, tr), pip = a.cost.pip || a.pip, comm = FX.commissionPips(a.sym, entry, a.cost), slPips = e.slDist / pip;
+    const tr = a.trend, pass = STRAT.h4Pass(id, side, tr), pip = a.cost.pip || a.pip, comm = FX.commissionPips(a.sym, entry, a.cost), slPips = e.slDist / pip;
     const costly = !STRAT.costOk(id, slPips, a.spread + comm), active = id === S.strategy;
     const sig = { id: ++sid, strat: id, stratName: st.short, active, sym: a.sym, side, score: e.score, conf: FX.confidence(e.score), price: entry, bid: a.bid, ask: a.ask, spread: a.spread,
       atr: e.atr, sl: L.sl, tp: L.tp, slPips, tpPips: e.tpDist / pip, comm, exp: e.exp || null, costShare: STRAT.costShare(slPips, a.spread + comm), costly,

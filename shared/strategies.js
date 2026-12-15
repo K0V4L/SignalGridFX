@@ -42,10 +42,10 @@
   const LIST = [
     { id: 'grid', name: 'Swing H4 (ocena wskaźników)', short: 'Swing H4', tf: 'M15', btTfs: ['M15', 'H1', 'H4'], rr: FX.CFG.rr, maxCostShare: null,
       desc: `6 wskaźników → ocena −1…+1, sygnał po przekroczeniu ±${String(FX.CFG.threshold).replace('.', ',')} na zamkniętej świecy M15. SL ${String(FX.CFG.slAtr).replace('.', ',')}×ATR, TP ${FX.CFG.rr}×SL.` },
-    { id: 'scalp', name: 'Scalping M5', short: 'Scalping M5', tf: 'M5', btTfs: ['M5'], rr: CFG.scalp.rr, maxCostShare: CFG.scalp.maxCostShare,
-      desc: 'Trend EMA20/EMA50 na M5, cofnięcie do EMA20 i powrót w kierunku trendu, RSI(7) bez skrajności, tylko w sesji Londynu lub Nowego Jorku. SL 1,2×ATR, TP 1,5×SL, wyjście po 60 min. Pomija sygnał, gdy spread + prowizja > 20% SL.' },
-    { id: 'scalp2', name: 'Scalping M5 v2 (VWAP, Keltner+RSI, CPR)', short: 'Scalping M5 v2', tf: 'M5', btTfs: ['M5'], rr: CFG.scalp2.rr, maxCostShare: CFG.scalp2.maxCostShare, lookback: CFG.scalp2.lookback,
-      desc: 'Trzy układy na M5 w sesji Londynu lub Nowego Jorku: przebicie VWAP dnia z potwierdzeniem MACD(8,21,5) i Stochastic(5,3,3); odbicie od wstęgi Keltnera(7) z RSI(7) wychodzącym ze strefy 80/20; poziomy CPR z poprzedniego dnia (odbicie od S1/R1, przebicie P, wybicie R1/S1). SL 1,2×ATR, TP 1,5×SL albo do poziomu CPR, wyjście po 60 min. Pomija sygnał, gdy spread + prowizja > 20% SL.' },
+    { id: 'scalp', name: 'Scalping M5', short: 'Scalping M5', tf: 'M5', h4: false, btTfs: ['M5'], rr: CFG.scalp.rr, maxCostShare: CFG.scalp.maxCostShare,
+      desc: 'Trend EMA20/EMA50 na M5, cofnięcie do EMA20 i powrót w kierunku trendu, RSI(7) bez skrajności, tylko w sesji Londynu lub Nowego Jorku. SL 1,2×ATR, TP 1,5×SL, wyjście po 60 min. Pomija sygnał, gdy spread + prowizja > 20% SL. Bez filtra trendu H4.' },
+    { id: 'scalp2', name: 'Scalping M5 v2 (VWAP, Keltner+RSI, CPR)', short: 'Scalping M5 v2', tf: 'M5', h4: false, btTfs: ['M5'], rr: CFG.scalp2.rr, maxCostShare: CFG.scalp2.maxCostShare, lookback: CFG.scalp2.lookback,
+      desc: 'Trzy układy na M5 w sesji Londynu lub Nowego Jorku: przebicie VWAP dnia z potwierdzeniem MACD(8,21,5) i Stochastic(5,3,3); odbicie od wstęgi Keltnera(7) z RSI(7) wychodzącym ze strefy 80/20; poziomy CPR z poprzedniego dnia (odbicie od S1/R1, przebicie P, wybicie R1/S1). SL 1,2×ATR, TP 1,5×SL albo do poziomu CPR, wyjście po 60 min. Pomija sygnał, gdy spread + prowizja > 20% SL. Bez filtra trendu H4.' },
     { id: 'london', name: 'Wybicie sesji londyńskiej (rano)', short: 'London breakout', tf: 'M15', btTfs: ['M15'], rr: CFG.london.rr, maxCostShare: CFG.london.maxCostShare,
       desc: 'Zakres z nocy 00:00–07:00 czasu Londynu. Pierwsze zamknięcie świecy M15 nad zakresem (KUP) albo pod nim (SPRZEDAJ) między 07:00 a 10:00, najwyżej raz dziennie na parę. SL w środku zakresu, TP 2×SL, wyjście o 16:00 czasu Londynu. Pomija sygnał, gdy spread + prowizja > 15% SL.' }
   ];
@@ -215,8 +215,11 @@
   function evaluateLast(id, bars, tf) { const n = get(id).lookback || 400, b = bars.length > n ? bars.slice(-n) : bars; if (b.length < 61) return null; return prepare(id, b, tf)(b.length - 1); }
   // czy koszty (spread + prowizja, w pipsach) mieszczą się w dozwolonym udziale SL
   function costOk(id, slPips, costPips) { const s = get(id); return s.maxCostShare == null || !(slPips > 0) || costPips <= s.maxCostShare * slPips; }
+  // filtr trendu H4: strategie scalpingowe go nie używają (decyzja użytkownika 15.12.2026) — każdy kierunek przechodzi
+  const usesH4 = id => get(id).h4 !== false;
+  const h4Pass = (id, side, tr) => usesH4(id) ? FX.passH4(side, tr) : true;
   const costShare = (slPips, costPips) => slPips > 0 ? costPips / slPips : null;
 
-  const STRAT = { LIST, BY, CFG, DEFAULT, get, forTf, prepare, evaluateLast, costOk, costShare, tradingDay, scalpState };
+  const STRAT = { LIST, BY, CFG, DEFAULT, get, forTf, prepare, evaluateLast, costOk, costShare, tradingDay, scalpState, usesH4, h4Pass };
   if (isNode) module.exports = STRAT; else root.STRAT = STRAT;
 })(typeof window !== 'undefined' ? window : globalThis);
