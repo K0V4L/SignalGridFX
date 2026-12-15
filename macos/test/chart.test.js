@@ -64,3 +64,9 @@ test('broker: świece wykresu dla każdego interwału, z formującą się świec
   await assert.rejects(b.chartBars('EUR/USD', '2h'), /Nieznany/);
   b.stop();
 });
+
+test('EMA wykresu dobrane do interwału (tabela użytkownika)', () => {
+  const want = { '1m': [9, 21], '5m': [9, 21], '15m': [9, 21], '30m': [12, 26], '1h': [20, 50], '3h': [20, 50], '12h': [20, 50], '1D': [20, 50], '3D': [20, 50], '1W': [20, 50], '1M': [12, 24] };
+  for (const x of CT.LIST) assert.deepStrictEqual(CT.emaFor(x.id), want[x.id], x.id);
+  assert.deepStrictEqual(CT.emaFor('nieznany'), want[CT.DEFAULT]);
+});

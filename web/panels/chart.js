@@ -1,4 +1,4 @@
-/* Panel: Wykres — świece wybranej pary (ceny bid), EMA20 i EMA50, znaczniki sygnałów,
+/* Panel: Wykres — świece wybranej pary (ceny bid), dwie EMA z okresami zależnymi od interwału (CHART_TF.emaFor), znaczniki sygnałów,
    linie SL/TP ostatniego sygnału, zlecenia oczekujące z konta (linia z przyciskiem ✕ = skasuj, z potwierdzeniem) i bieżące bid/ask. Zakładki u góry przełączają parę, drugi rząd — interwał wykresu
    (1m…1M, shared/charttf.js). Interwał wykresu służy tylko do oglądania: sygnały liczą się dalej na interwałach strategii.
    15m to te same świece, na których działa Swing H4; inne interwały aplikacja pobiera z cTradera osobno
@@ -86,7 +86,7 @@
     anchor.key = key; anchor.t = lastT;
     off = Math.max(0, Math.min(off, all.length - Math.min(N, all.length))); // nie dalej niż do najstarszej świecy
     const end = all.length - off, bars = all.slice(Math.max(0, end - N), end), live0 = off === 0;
-    const c = all.map(b => b.c), e20 = FX.ema(c, 20).slice(end - bars.length, end), e50 = FX.ema(c, 50).slice(end - bars.length, end);
+    const c = all.map(b => b.c), [pf, ps] = CHART_TF.emaFor(tf), eF = FX.ema(c, pf).slice(end - bars.length, end), eS = FX.ema(c, ps).slice(end - bars.length, end);
     const t0 = bars[0].t, sigAt = s => s.barT - FX.TF_MIN[s.tf || SIM.tf] * 60e3; // otwarcie świecy, na której powstał sygnał
     const idx = t => { if (t < t0) return -1; let i = bars.length - 1; while (i > 0 && bars[i].t > t) i--; return i; };
     const sig = SIM.signals.find(s => s.sym === a.sym);
@@ -108,7 +108,7 @@
       ctx.fillStyle = live0 && i === bars.length - 1 && (a.cur || !nat) ? col + '88' : col; const y0 = y(Math.max(b.o, b.c)), y1 = y(Math.min(b.o, b.c));
       ctx.fillRect(xx - Math.max(1, cw * 0.32), y0, Math.max(2, cw * 0.64), Math.max(1, y1 - y0)); });
     // EMA
-    for (const [s, col] of [[e20, C.cyan], [e50, C.accent]]) { ctx.strokeStyle = col; ctx.lineWidth = 1.3; ctx.beginPath(); s.forEach((v, i) => i ? ctx.lineTo(x(i), y(v)) : ctx.moveTo(x(i), y(v))); ctx.stroke(); }
+    for (const [s, col] of [[eF, C.cyan], [eS, C.accent]]) { ctx.strokeStyle = col; ctx.lineWidth = 1.3; ctx.beginPath(); s.forEach((v, i) => i ? ctx.lineTo(x(i), y(v)) : ctx.moveTo(x(i), y(v))); ctx.stroke(); }
     // sygnały
     for (const s of SIM.signals) { if (s.sym !== a.sym) continue; const i = idx(sigAt(s)); if (i < 0 || i >= bars.length) continue;
       const b = bars[i], buy = s.side === 'BUY', yy = buy ? y(b.l) + 10 : y(b.h) - 10;
@@ -152,7 +152,7 @@
       ctx.font = '600 10px "JetBrains Mono",monospace'; const tw = ctx.measureText(txt).width + 12; ctx.fillStyle = '#0b101acc'; ctx.fillRect(L, T, tw, 17);
       ctx.fillStyle = C.warn; ctx.textBaseline = 'middle'; ctx.fillText(txt, L + 6, T + 9); ctx.font = '10px "JetBrains Mono",monospace'; ctx.textBaseline = 'bottom';
     }
-    ctx.fillText(`${a.sym} · ${X.name}${note} · ${bars.length} świec · EMA20 ━ EMA50 ━ · ▲ KUP ▼ SPRZEDAJ (szare: wyciszone)${mine.length ? ' · ┅ zlecenia oczekujące (✕ = skasuj)' : ''}`, L, h - 2);
+    ctx.fillText(`${a.sym} · ${X.name}${note} · ${bars.length} świec · EMA${pf} ━ EMA${ps} ━ · ▲ KUP ▼ SPRZEDAJ (szare: wyciszone)${mine.length ? ' · ┅ zlecenia oczekujące (✕ = skasuj)' : ''}`, L, h - 2);
   }
   Panels.register('chart', {
     init(body) {
