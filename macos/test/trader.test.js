@@ -223,3 +223,19 @@ test('dźwignia: demo i live domyślnie do 1:100; stare ustawienia 1:10 → 1:10
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sgfx-t-')); fs.writeFileSync(path.join(dir, 'handel.json'), JSON.stringify({ settings: { v: 2, maxOpen: 4, maxLeverage: 10 } }));
   const s = createTrader({ dir, broker: stubBroker(), now: () => NOW }).status().settings; assert.deepStrictEqual([s.maxLeverage, s.maxOpen], [100, 4]);
 });
+
+test('scalping: pozycje zamykane o 16:55 NY (5 min przed zamknięciem sesji), od 16:55 bez nowych; Swing bez zmian', async () => {
+  let t = Date.UTC(2026, 11, 15, 21, 30); // 16:30 NY
+  const B = stubBroker(), T = createTrader({ dir: fs.mkdtempSync(path.join(os.tmpdir(), 'sgfx-t-')), broker: B, now: () => t, confirm: async () => true });
+  T.setSettings({ enabled: true, exec: 'auto' });
+  const r1 = await T.onSignal(sig({ profile: 'scalp', exp: t + 60 * 60e3 }));
+  assert.ok(r1.ok, JSON.stringify(r1));
+  const r2 = await T.onSignal(sig({ id: 2, sym: 'GBP/USD', bid: 1.25, ask: 1.25002, price: 1.25002, sl: 1.24852, tp: 1.25452, profile: 'swing', exp: null }));
+  assert.ok(r2.ok, JSON.stringify(r2));
+  t = Date.UTC(2026, 11, 15, 21, 54); await T.expire(); assert.strictEqual(B.closes.length, 0);
+  t = Date.UTC(2026, 11, 15, 21, 55); await T.expire();
+  assert.deepStrictEqual(B.closes.map(c => c[0]), [r1.pos.id], 'zamknięta tylko pozycja scalpingu');
+  assert.match(T.status().history[0].text, /5 min przed zamknięciem sesji NY/);
+  const r3 = await T.onSignal(sig({ id: 3, sym: 'AUD/USD', bid: 0.66, ask: 0.66002, price: 0.66002, sl: 0.65852, tp: 0.66452, strat: 'scalp2', src: 'net', exp: t + 60 * 60e3 }));
+  assert.match(r3.skip, /5 min przed zamknięciem sesji NY/);
+});
