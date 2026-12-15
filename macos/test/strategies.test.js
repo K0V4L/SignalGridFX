@@ -208,3 +208,11 @@ test('scalping v2: evaluateLast liczy na ostatnich 700 świecach (pełny poprzed
   for (let n = 700; n < 1400; n += 7) { const b = bars.slice(0, n), e = STRAT.evaluateLast('scalp2', b, 'M5'), r = STRAT.prepare('scalp2', b.slice(-700), 'M5')(699);
     assert.deepStrictEqual(e, r); }
 });
+
+test('scalpState: VWAP, Keltner, Stochastic i CPR na ostatniej świecy M5', () => {
+  const bars = BT.synthBars('EUR/USD', 'M5', Date.UTC(2026, 1, 2), Date.UTC(2026, 1, 6), 7), s = STRAT.scalpState(bars);
+  assert.ok(s && s.atr > 0 && s.kcUp > s.kcMid && s.kcMid > s.kcDn);
+  assert.ok(s.stK >= 0 && s.stK <= 100 && s.rsi >= 0 && s.rsi <= 100);
+  assert.ok(s.vwap > 0); assert.ok(s.cpr && s.cpr.r1 > s.cpr.p && s.cpr.p > s.cpr.s1);
+  assert.strictEqual(STRAT.scalpState(bars.slice(0, 10)), null);
+});

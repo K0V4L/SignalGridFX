@@ -1,6 +1,8 @@
 /* Panel: Sieć decyzyjna — jak wskaźniki wybranej pary przepływają przez agentów do werdyktu.
-   Lewa kolumna: wejścia (6 wskaźników M15 z wartością i zmianą z ostatniej minuty, trend H4, spread względem ATR, dane makro, rynek).
-   Środek: agenci Trend, Przewaga, Rewersja, Zmienność, Tarcza (0–100). Dalej Router (werdykt 0–100) i decyzja
+   Lewa kolumna: wejścia (5 wskaźników z wartością i zmianą z ostatniej minuty, VWAP/Stochastic/Keltner+RSI/CPR z M5
+   jak w Scalping M5 v2 — z opisem stanu zamiast zmiany, spread względem ATR, dane makro, rynek).
+   Bez trendu M15 i H4 — werdykt ich nie liczy (decyzja użytkownika 15.12.2026).
+   Środek: agenci Impuls, Przewaga, Rewersja, Zmienność, Poziomy (CPR), Tarcza (0–100). Dalej Router (werdykt 0–100) i decyzja
    ALERT / OBSERWUJ / POMIŃ / BLOKADA oraz szanse TP / SL / brak rozstrzygnięcia z modelu Monte Carlo.
    Krawędź = wkład wejścia w agenta, liczony tymi samymi wzorami co werdykt (web/verdict.js → o.parts):
    kolor kierunku (zielony KUP, czerwony SPRZEDAJ) = za werdyktem, szary = przeciw, żółty = kara ryzyka; grubość i liczba
@@ -11,17 +13,19 @@
   const IN = [
     { id: 'MACD', name: 'MACD', to: ['trend', 'przewaga'] },
     { id: 'Momentum', name: 'Momentum', to: ['trend', 'przewaga'] },
-    { id: 'Trend', name: 'Trend M15', to: ['trend', 'przewaga'] },
-    { id: 'H4', name: 'Trend H4', to: ['trend', 'tarcza'] },
+    { id: 'VWAP', name: 'VWAP M5', to: ['trend', 'przewaga'] },
+    { id: 'Stochastic', name: 'Stochastic M5', to: ['trend', 'przewaga'] },
     { id: 'Z-score', name: 'Z-score', to: ['rewersja', 'przewaga'] },
     { id: 'RSI', name: 'RSI', to: ['rewersja', 'przewaga'] },
+    { id: 'Keltner+RSI', name: 'Keltner+RSI M5', to: ['rewersja', 'przewaga'] },
     { id: 'Zmienność ATR', name: 'Zmienność ATR', to: ['zmiennosc', 'przewaga'] },
+    { id: 'CPR', name: 'CPR (pivot)', to: ['poziomy', 'przewaga'] },
     { id: 'Spread', name: 'Spread / ATR', to: ['tarcza'] },
     { id: 'Makro', name: 'Dane makro', to: ['tarcza'] },
     { id: 'Rynek', name: 'Rynek', to: ['tarcza'] }
   ];
-  const AGS = ['trend', 'przewaga', 'rewersja', 'zmiennosc', 'tarcza'];
-  const RW = { trend: 0.34, rewersja: 0.18, zmiennosc: 0.18, przewaga: 0.3 }; // wagi routera (verdict.js)
+  const AGS = ['trend', 'przewaga', 'rewersja', 'zmiennosc', 'poziomy', 'tarcza'];
+  const RW = { trend: 0.3, rewersja: 0.16, zmiennosc: 0.14, poziomy: 0.12, przewaga: 0.28 }; // wagi routera (verdict.js)
   const DEC = ['ALERT', 'OBSERWUJ', 'POMIŃ', 'BLOKADA'];
   const DESC = { ALERT: 'werdykt ≥ 70', OBSERWUJ: '45–69', 'POMIŃ': '< 45', BLOKADA: 'Tarcza < 30' };
   const hist = {}; // historia wskaźników co ~1 s, do kolumny „zmiana 1 min”
@@ -33,14 +37,17 @@
   // wkład wejścia → agent dla wybranej pary (− = przeciw werdyktowi)
   function contrib(o, a, inp, ag) {
     const P = o.parts || {}, dir = o.dir || 1;
-    if (ag === 'przewaga') return FX.INDICATORS.includes(inp) ? dir * (a.ind[inp] || 0) * FX.CFG.weights[inp] * 2.5 : 0;
+    if (ag === 'przewaga') { const X = (o.inputs || {}).scalp;
+      if (X && inp in X) return dir * X[inp] * 0.3 / 4 * 1.4 * 2.5;
+      return FX.INDICATORS.includes(inp) && inp !== 'Trend' ? dir * (a.ind[inp] || 0) * FX.CFG.weights[inp] / (1 - FX.CFG.weights.Trend) * (X ? 0.7 : 1) * 2.5 : 0; }
     return (P[ag] && P[ag][inp]) || 0;
   }
   function inputVal(o, a, inp) {
     const I = o.inputs || {};
     if (FX.INDICATORS.includes(inp)) { const v = a.ind[inp] || 0, h = hist[a.sym], old = h && h.length ? h[0][inp] : v;
       return { txt: num(v), d: num(v - old), col: v >= 0 ? C.buy : C.sell, dcol: v - old >= 0 ? C.buy : C.sell, bar: v }; }
-    if (inp === 'H4') return I.h4 ? { txt: I.h4 > 0 ? '▲ wzrost' : '▼ spadek', d: I.h4ok ? 'zgodny' : 'przeciw', col: I.h4 > 0 ? C.buy : C.sell, dcol: I.h4ok ? C.dim : C.warn, bar: I.h4 } : { txt: 'brak', d: '', col: C.dim, bar: 0 };
+    if (I.scalp && inp in I.scalp) { const v = I.scalp[inp], t = (I.scalpTxt || {})[inp] || '';
+      return { txt: num(v), d: t, col: v >= 0 ? C.buy : C.sell, dcol: C.dim, bar: v, wide: true }; }
     if (inp === 'Spread') { const p = (I.sprR || 0) * 100; return { txt: p.toFixed(1).replace('.', ',') + '%', d: p > 8 ? 'szeroki' : 'ok', col: p > 8 ? C.warn : C.ink, dcol: p > 8 ? C.warn : C.dim, bar: -Math.min(1, p / 20) }; }
     if (inp === 'Makro') return I.muted ? { txt: 'wyciszone', d: '', col: C.warn, bar: -1, tip: I.muted } : { txt: 'spokój', d: '', col: C.dim, bar: 0 };
     if (inp === 'Rynek') return I.closed ? { txt: 'zamknięty', d: '', col: C.sell, bar: -1 } : { txt: 'otwarty', d: '', col: C.dim, bar: 0 };
@@ -49,7 +56,7 @@
   // geometria: pozycje węzłów zależne od rozmiaru panelu
   function geo(w, h) {
     const top = 26, bot = 18, H = h - top - bot, narrow = w < 520;
-    const xIn = Math.round(Math.min(narrow ? 150 : 210, w * 0.36)), xAg = Math.round(xIn + (w - xIn) * (narrow ? 0.30 : 0.33)),
+    const xIn = Math.round(Math.min(narrow ? 150 : w > 900 ? 250 : 210, w * 0.36)), xAg = Math.round(xIn + (w - xIn) * (narrow ? 0.30 : 0.33)),
       xR = Math.round(xIn + (w - xIn) * (narrow ? 0.58 : 0.60)), xD = Math.round(w - (narrow ? 82 : w > 900 ? 150 : 124));
     const rowH = H / IN.length; nodes = {};
     IN.forEach((n, i) => { nodes['in:' + n.id] = { x: xIn, y: top + rowH * (i + 0.5), rowH }; });
@@ -156,9 +163,10 @@
         if (hv) { ctx.fillStyle = '#ffffff0d'; ctx.fillRect(2, y - N.rowH / 2 + 1, N.x + 4, N.rowH - 2); }
         ctx.textAlign = 'left'; ctx.font = `500 ${fs}px ${FONT}`; ctx.fillStyle = '#aab6cc'; ctx.fillText(n.name, 8, y - (N.rowH > 26 ? 4 : 0));
         ctx.textAlign = 'right'; ctx.font = `600 ${fs}px ${FONT}`; ctx.fillStyle = v.col;
-        const dx = G.narrow ? 0 : 50; ctx.fillText(v.txt, N.x - 12 - dx, y - (N.rowH > 26 ? 4 : 0));
-        if (!G.narrow && v.d) { ctx.font = `500 ${fs - 1}px ${FONT}`; ctx.fillStyle = v.dcol || C.dim; ctx.fillText(v.d, N.x - 12, y - (N.rowH > 26 ? 4 : 0)); }
-        if (N.rowH > 26) { const bw = N.x - 20, bx = 8, by = y + 7; ctx.fillStyle = '#141b29'; ctx.fillRect(bx, by, bw, 3);
+        const two = N.rowH > 26, dx = G.narrow ? 0 : 50; ctx.fillText(v.txt, N.x - 12 - (v.wide ? 0 : dx), y - (two ? 4 : 0));
+        if (v.wide) { if (two && v.d) { ctx.textAlign = 'left'; ctx.font = `500 ${fs - 2}px ${FONT}`; ctx.fillStyle = C.dim; ctx.fillText(v.d, 8, y + 8, N.x - 20); } }
+        else if (!G.narrow && v.d) { ctx.font = `500 ${fs - 1}px ${FONT}`; ctx.fillStyle = v.dcol || C.dim; ctx.fillText(v.d, N.x - 12, y - (N.rowH > 26 ? 4 : 0)); }
+        if (N.rowH > 26 && !v.wide) { const bw = N.x - 20, bx = 8, by = y + 7; ctx.fillStyle = '#141b29'; ctx.fillRect(bx, by, bw, 3);
           const bv = Math.max(-1, Math.min(1, v.bar)); ctx.fillStyle = hexA(bv >= 0 ? C.buy : (n.id === 'Spread' || n.id === 'Makro' || n.id === 'Rynek' ? C.warn : C.sell), 0.8);
           ctx.fillRect(bv >= 0 ? bx + bw / 2 : bx + bw / 2 + bv * bw / 2, by, Math.abs(bv) * bw / 2, 3); }
         const act = Math.max(...n.to.map(g => Math.abs(contrib(o, a, n.id, g))));
