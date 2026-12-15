@@ -139,7 +139,7 @@ test('handel: drogi sygnał pomijany, pozycja z limitem czasu zamykana po jego u
     placeMarket: async x => { const p = { id: 701, sym: x.sym, side: x.side, units: x.units, price: 1.10002, sl: 1.0994, tp: 1.1009, label: x.label }; B.positions.push(p); return p; },
     closePosition: async (id, units) => { B.closes.push([id, units]); B.positions = B.positions.filter(p => p.id !== id); } };
   const T = createTrader({ dir: fs.mkdtempSync(path.join(os.tmpdir(), 'sgfx-s-')), broker: B, now: () => clock, confirm: async () => true });
-  T.setSettings({ enabled: true });
+  T.setSettings({ enabled: true, source: 'strat' }); // sygnał strategii (wejścia z sieci są domyślne)
   const base = { id: 1, sym: 'EUR/USD', side: 'BUY', price: 1.10002, bid: 1.1, ask: 1.10002, conf: 0.7, sl: 1.09942, tp: 1.10092, slPips: 6, tpPips: 9, live: true, passH4: true, trendH4: true, muted: null, closed: false, strat: 'scalp', stratName: 'Scalping M5' };
   assert.match((await T.onSignal({ ...base, costly: true, costShare: 0.3 })).skip, /za drogo/);
   const r = await T.onSignal({ ...base, exp: NOW + 3600e3 }); assert.ok(r.ok, JSON.stringify(r));
