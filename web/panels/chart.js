@@ -73,42 +73,6 @@
   // symulacja: nowa świeca na każdym zamknięciu symulowanej świecy (co 3 s)
   SIM.on('bar', () => { if (SIM.mode !== 'sim') return; for (const k in cache) { const e = cache[k]; if (!e || !e.sim) continue; const lb = e.bars[e.bars.length - 1];
     e.bars.push({ t: CHART_TF.nextStart(k.split('|')[1], lb.t), o: lb.c, h: lb.c, l: lb.c, c: lb.c }); if (e.bars.length > H_MAX + 50) e.bars.shift(); } });
-  // MACD: linia = EMA(close, szybka) − EMA(close, wolna); sygnałowa = SMA(linia MACD, okres sygnału); histogram = linia − sygnałowa.
-  // Ustawienia wg interwału: M1–M15 → 21, 31, 5 (mniej szumu; ustalone z użytkownikiem), od M30 wzwyż → standard 12, 26, 9.
-  const macdCfg = id => CHART_TF.BY[id].ms <= 15 * 60e3 ? { f: 21, s: 31, g: 5 } : { f: 12, s: 26, g: 9 };
-  function macdSeries(closes, P) {
-    const ef = FX.ema(closes, P.f), es = FX.ema(closes, P.s), m = closes.map((_, i) => ef[i] - es[i]);
-    const sg = P.g <= 1 ? m.slice() : FX.sma(m, P.g);
-    return { m, sg, hist: m.map((v, i) => v - sg[i]) };
-  }
-  function drawMacd(all, end, nb, x, cw, L, R, top, bot, w) {
-    const P = macdCfg(tf), M = macdSeries(all.map(b => b.c), P), st = end - nb;
-    const m = M.m.slice(st, end), sg = M.sg.slice(st, end), hs = M.hist.slice(st, end), first = Math.max(0, P.s - 1 - st); // pierwsze świece bez pełnej historii pomijamy
-    const vals = []; for (let i = first; i < nb; i++) for (const v of [m[i], sg[i], hs[i]]) if (isFinite(v)) vals.push(v);
-    ctx.strokeStyle = C.line; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(L, top - 2); ctx.lineTo(w - R, top - 2); ctx.stroke();
-    ctx.font = '10px "JetBrains Mono",monospace'; ctx.textBaseline = 'top'; ctx.textAlign = 'left'; ctx.fillStyle = C.dim;
-    const parts = [[`MACD ${P.f},${P.s},${P.g}  `, C.dim], ['━ MACD  ', C.cyan], P.g > 1 ? ['━ sygnałowa (SMA)  ', C.warn] : ['sygnałowa = MACD przy okresie 1  ', C.dim], [P.g > 1 ? '▲▼ przecięcie linii  △▽ przecięcie zera' : '△▽ przecięcie zera', C.dim]];
-    let lx = L + 2; for (const [t, col] of parts) { ctx.fillStyle = col; ctx.fillText(t, lx, top); lx += ctx.measureText(t).width; }
-    if (!vals.length) return;
-    const amp = Math.max(...vals.map(Math.abs)) || 1, t2 = top + 14, mid = (t2 + bot) / 2, ys = v => mid - v / amp * (bot - t2) / 2;
-    // linia zero
-    ctx.strokeStyle = C.grid; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(L, mid); ctx.lineTo(w - R, mid); ctx.stroke(); ctx.setLineDash([]);
-    ctx.fillStyle = C.dim; ctx.textBaseline = 'middle'; ctx.fillText('0', w - R + 4, mid);
-    // histogram (przy sygnałowej 1 jest zerowy, bo sygnałowa = linia MACD)
-    const bw = Math.max(1, cw * 0.6);
-    for (let i = first; i < nb; i++) { const v = hs[i]; if (!isFinite(v) || !v) continue; const up = v >= 0, grow = i > 0 && Math.abs(v) >= Math.abs(hs[i - 1] || 0);
-      ctx.fillStyle = (up ? C.buy : C.sell) + (grow ? 'cc' : '66'); const y0 = ys(v); ctx.fillRect(x(i) - bw / 2, Math.min(y0, mid), bw, Math.max(1, Math.abs(y0 - mid))); }
-    // linie
-    for (const [s, col] of [[m, C.cyan], [sg, C.warn]]) { if (P.g <= 1 && s === sg) continue; ctx.strokeStyle = col; ctx.lineWidth = 1.3; ctx.beginPath(); let on = false;
-      for (let i = first; i < nb; i++) { const v = s[i]; if (!isFinite(v)) { on = false; continue; } on ? ctx.lineTo(x(i), ys(v)) : ctx.moveTo(x(i), ys(v)); on = true; } ctx.stroke(); }
-    // przecięcia: MACD × sygnałowa (wypełnione ▲ bycze / ▼ niedźwiedzie) oraz MACD × zero (puste — potwierdzenie impulsu)
-    const tri = (i, upw, fill, yy) => { ctx.beginPath(); if (upw) { ctx.moveTo(x(i), yy - 5); ctx.lineTo(x(i) - 4, yy + 3); ctx.lineTo(x(i) + 4, yy + 3); } else { ctx.moveTo(x(i), yy + 5); ctx.lineTo(x(i) - 4, yy - 3); ctx.lineTo(x(i) + 4, yy - 3); } ctx.closePath();
-      const col = upw ? C.buy : C.sell; if (fill) { ctx.fillStyle = col; ctx.fill(); } else { ctx.strokeStyle = col; ctx.lineWidth = 1.2; ctx.stroke(); } };
-    for (let i = Math.max(1, first + 1); i < nb; i++) {
-      if (P.g > 1 && isFinite(hs[i]) && isFinite(hs[i - 1])) { if (hs[i - 1] <= 0 && hs[i] > 0) tri(i, true, true, ys(m[i]) + 9); else if (hs[i - 1] >= 0 && hs[i] < 0) tri(i, false, true, ys(m[i]) - 9); }
-      if (m[i - 1] <= 0 && m[i] > 0) tri(i, true, false, mid + 9); else if (m[i - 1] >= 0 && m[i] < 0) tri(i, false, false, mid - 9);
-    }
-  }
   function draw() {
     hits = []; if (!ctx) return;
     const a = SIM.asset(UI.focus); if (!a) return;
@@ -133,7 +97,7 @@
     // zlecenia oczekujące tej pary: bliskie mieszczą się w skali, dalekie rysujemy przy krawędzi ze strzałką
     const mine = SIM.mode === 'live' ? orders.filter(o => o.sym === a.sym && o.price > 0) : [], span0 = hi - lo;
     for (const o of mine) if (o.price >= lo - span0 && o.price <= hi + span0) { lo = Math.min(lo, o.price); hi = Math.max(hi, o.price); }
-    const pad = (hi - lo) * 0.06 || a.pip, R = 64, L = 8, T = 8, B = 18, cw = (w - L - R) / N, MH = Math.max(56, Math.round(h * 0.26)), HB = h - B - MH; // MH: wysokość panelu MACD
+    const pad = (hi - lo) * 0.06 || a.pip, R = 64, L = 8, T = 8, B = 18, cw = (w - L - R) / N, HB = h - B;
     const y = p => T + (hi + pad - p) / (hi - lo + 2 * pad) * (HB - T), x = i => L + (i + 0.5) * cw + (live0 ? N - bars.length : 0) * cw;
     // siatka
     ctx.font = '10px "JetBrains Mono",monospace'; ctx.fillStyle = C.dim; ctx.strokeStyle = C.grid; ctx.lineWidth = 1; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
@@ -180,7 +144,6 @@
     ctx.font = '10px "JetBrains Mono",monospace'; ctx.textBaseline = 'middle';
     // bid / ask
     for (const [p, col] of [[a.bid, C.sell], [a.ask, C.buy]]) { if (y(p) < T || y(p) > HB) continue; ctx.fillStyle = col; ctx.fillRect(w - R, y(p) - 7, R - 2, 14); ctx.fillStyle = '#07090f'; ctx.textAlign = 'left'; ctx.fillText(p.toFixed(a.digits), w - R + 3, y(p)); }
-    drawMacd(all, end, bars.length, x, cw, L, R, HB + 4, h - B - 2, w);
     ctx.fillStyle = C.dim; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
     const note = SIM.mode === 'live' ? (nat ? '' : ' · sygnały liczone na M15/M5') : nat ? ' (symulacja: świeca = 3 s)' : ' (symulacja: świece losowe)';
     if (!live0) { // przewinięte w przeszłość: zakres dat i podpowiedź powrotu
