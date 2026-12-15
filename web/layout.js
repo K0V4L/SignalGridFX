@@ -9,20 +9,22 @@ const Layout=(()=>{
     quotes:{x:0,y:0,w:3,h:17}, chart:{x:3,y:0,w:6,h:17}, wallet:{x:9,y:0,w:3,h:17},
     score:{x:0,y:17,w:4,h:16}, feed:{x:4,y:17,w:5,h:16}, sessions:{x:9,y:17,w:3,h:16},
     orb:{x:0,y:33,w:6,h:24}, verdicts:{x:6,y:33,w:3,h:24}, calendar:{x:9,y:33,w:3,h:24},
-    journal:{x:0,y:57,w:8,h:22}, backtest:{x:8,y:57,w:4,h:22}
+    network:{x:0,y:57,w:12,h:22},
+    journal:{x:0,y:79,w:8,h:22}, backtest:{x:8,y:79,w:4,h:22}
   };
   // układ „Jeden ekran”: 3 pasy po 13 wierszy — mieści się na ekranie laptopa po dopasowaniu wysokości
   const COMPACT={
     quotes:{x:0,y:0,w:3,h:13}, chart:{x:3,y:0,w:6,h:13}, wallet:{x:9,y:0,w:3,h:13},
     score:{x:0,y:13,w:3,h:13}, feed:{x:3,y:13,w:3,h:13}, sessions:{x:6,y:13,w:2,h:13}, verdicts:{x:8,y:13,w:2,h:13}, calendar:{x:10,y:13,w:2,h:13},
-    orb:{x:0,y:26,w:3,h:13}, journal:{x:3,y:26,w:6,h:13}, backtest:{x:9,y:26,w:3,h:13}
+    orb:{x:0,y:26,w:2,h:13}, network:{x:2,y:26,w:4,h:13}, journal:{x:6,y:26,w:4,h:13}, backtest:{x:10,y:26,w:2,h:13}
   };
   const UMIN=14; // poniżej tej wysokości wiersza panele są nieczytelne
   const MIN={w:2,h:7};
   let L={}, hidden=new Set(), main, secs={}, titles={}, active=false, ph, drag=null;
   const clone=o=>JSON.parse(JSON.stringify(o));
   const load=()=>{try{const s=JSON.parse(localStorage.getItem(KEY)||'null'); if(s&&s.items){L=s.items;hidden=new Set(s.hidden||[])}}catch(e){}
-    for(const k in DEF)if(!L[k])L[k]=clone(DEF[k]); for(const k in L)if(!DEF[k])delete L[k]};
+    const had=Object.keys(L).length; // nowy panel w zapamiętanym układzie trafia na dół, nie przesuwa reszty
+    for(const k in DEF)if(!L[k])L[k]=had?{...clone(DEF[k]),y:9999}:clone(DEF[k]); for(const k in L)if(!DEF[k])delete L[k]};
   const save=()=>{try{localStorage.setItem(KEY,JSON.stringify({items:L,hidden:[...hidden]}))}catch(e){}};
   const hit=(a,b)=>a.x<b.x+b.w&&b.x<a.x+a.w&&a.y<b.y+b.h&&b.y<a.y+a.h;
   // ułóż: element przypięty (przeciągany) zostaje na miejscu, reszta grawituje w górę bez kolizji

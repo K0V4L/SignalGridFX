@@ -36,6 +36,15 @@ const VERD = (() => {
     if (S.mode === 'live' && !a.open) { risk += 0.8; reasons.push('rynek zamknięty'); }
     if (tr && !h4ok) { risk += 0.2; reasons.push('przeciw trendowi H4'); }
     ag.tarcza = Math.round(clamp(100 - risk * 100, 0, 100));
+    // wkłady wejść do agentów (dla panelu Sieć decyzyjna): + = za kierunkiem werdyktu, − = przeciw
+    const pSpr = clamp((sprR - 0.03) / 0.2, 0, 1) * 0.35;
+    o.parts = {
+      trend: { MACD: dir * 0.35 * I.MACD * 0.85, Momentum: dir * 0.35 * I.Momentum * 0.85, Trend: dir * 0.3 * I.Trend * 0.85, H4: tr ? (h4ok ? 0.15 : -0.15) : 0 },
+      rewersja: { 'Z-score': dir * 0.55 * I['Z-score'], RSI: dir * 0.45 * I.RSI },
+      zmiennosc: { 'Zmienność ATR': dir * I['Zmienność ATR'] },
+      tarcza: { Spread: -pSpr, Makro: a.muted ? -0.6 : 0, Rynek: S.mode === 'live' && !a.open ? -0.8 : 0, H4: tr && !h4ok ? -0.2 : 0 }
+    };
+    o.inputs = { sprR, h4: tr ? (tr.up ? 1 : -1) : 0, h4ok: !!(tr && h4ok), muted: a.muted ? a.muted.title.split(' ·')[0] : null, closed: S.mode === 'live' && !a.open, score: sc };
     const pr = mc(V.k * Math.abs(sc) * 2 + 0.6 * (ag.trend - 50) / 100);
     o.probs = { tp: o.probs.tp * 0.5 + pr.tp * 0.5, sl: o.probs.sl * 0.5 + pr.sl * 0.5, none: 0 }; o.probs.none = Math.max(0, 1 - o.probs.tp - o.probs.sl);
     const ev = o.probs.tp * TPR - o.probs.sl * SLR; ag.przewaga = to100(clamp(ev / 1.2, -1, 1));
