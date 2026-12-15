@@ -1,5 +1,5 @@
 /* Panel: Kalendarz makro — ważne dane (NFP, CPI, decyzje banków centralnych i inne o dużym wpływie),
-   pary, których dotyczą, i okno wyciszenia sygnałów (30 min przed i po). */
+   pary, których dotyczą, i okno wyciszenia sygnałów (15 min przed i po). */
 {
   let root, last = 0;
   UI.css('cl-css', `.cl{position:absolute;inset:0;overflow:auto;padding:6px 10px 8px;font:11px/1.4 var(--mono);scrollbar-width:thin}
