@@ -18,9 +18,7 @@
     { id: 'Keltner+RSI', name: 'Keltner+RSI M5', to: ['rewersja', 'przewaga'] },
     { id: 'Zmienność ATR', name: 'Zmienność ATR', to: ['zmiennosc', 'przewaga'] },
     { id: 'CPR', name: 'CPR (pivot)', to: ['poziomy', 'przewaga'] },
-    { id: 'Spread', name: 'Spread / ATR', to: ['tarcza'] },
-    { id: 'Makro', name: 'Dane makro', to: ['tarcza'] },
-    { id: 'Rynek', name: 'Rynek', to: ['tarcza'] }
+    { id: 'Spread', name: 'Spread / ATR', to: ['tarcza'] }
   ];
   const AGS = ['trend', 'przewaga', 'rewersja', 'zmiennosc', 'poziomy', 'tarcza'];
   const RW = { trend: 0.3, rewersja: 0.16, zmiennosc: 0.14, poziomy: 0.12, przewaga: 0.28 }; // wagi routera (verdict.js)
@@ -46,8 +44,6 @@
     if (I.scalp && inp in I.scalp) { const v = I.scalp[inp], t = (I.scalpTxt || {})[inp] || '';
       return { txt: num(v), d: t, col: v >= 0 ? C.buy : C.sell, dcol: C.dim, bar: v, wide: true }; }
     if (inp === 'Spread') { const p = (I.sprR || 0) * 100; return { txt: p.toFixed(1).replace('.', ',') + '%', d: p > 8 ? 'szeroki' : 'ok', col: p > 8 ? C.warn : C.ink, dcol: p > 8 ? C.warn : C.dim, bar: -Math.min(1, p / 20) }; }
-    if (inp === 'Makro') return I.muted ? { txt: 'wyciszone', d: '', col: C.warn, bar: -1, tip: I.muted } : { txt: 'spokój', d: '', col: C.dim, bar: 0 };
-    if (inp === 'Rynek') return I.closed ? { txt: 'zamknięty', d: '', col: C.sell, bar: -1 } : { txt: 'otwarty', d: '', col: C.dim, bar: 0 };
     return { txt: '–', d: '', col: C.dim, bar: 0 };
   }
   const spk = {}; // mini-wykresy: wartości wejść co ~1 s, ostatnie 120 próbek

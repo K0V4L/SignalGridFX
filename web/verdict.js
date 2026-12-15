@@ -2,7 +2,7 @@
    Co sekundę siedmiu agentów ocenia każdą parę na danych, które aplikacja już ma (wskaźniki, świece, spread, kalendarz):
      Impuls (MACD, momentum, VWAP, Stochastic), Rewersja (Z-score, RSI, Keltner+RSI 80/20), Zmienność (ATR: czy ruch nabiera siły),
      Poziomy (CPR z poprzedniego dnia: P, BC/TC, R1, S1). VWAP, Stochastic, Keltner+RSI i CPR liczone na M5 tak jak w Scalping M5 v2.
-     Tarcza (ryzyko: spread względem ATR, dane makro, zamknięty rynek),
+     Tarcza (ryzyko: spread względem ATR; dane makro i zamknięty rynek nie wchodzą do werdyktu),
      Werdykt nie liczy trendu M15 (EMA20/50) ani trendu H4 (decyzja użytkownika 15.12.2026); sygnały i filtr H4 bez zmian.
      Przewaga (Monte Carlo: szansa dojścia do TP = 3R przed SL = 1R), Router (składa werdykt).
    Werdykt: ALERT ≥ 70 · OBSERWUJ 45–69 · POMIŃ < 45 · BLOKADA, gdy Tarcza < 30.
@@ -13,7 +13,7 @@ const VERD = (() => {
     { id: 'rewersja', name: 'Rewersja', role: 'odchylenie od średniej (Z-score, RSI, Keltner+RSI 80/20)' },
     { id: 'zmiennosc', name: 'Zmienność', role: 'ATR: czy ruch nabiera siły' },
     { id: 'poziomy', name: 'Poziomy', role: 'CPR: linia centralna P, R1 i S1 z poprzedniego dnia' },
-    { id: 'tarcza', name: 'Tarcza', role: 'ryzyko: spread, dane makro, zamknięty rynek' },
+    { id: 'tarcza', name: 'Tarcza', role: 'ryzyko: spread względem ATR' },
     { id: 'przewaga', name: 'Przewaga', role: 'szansa TP (3R) przed SL (1R) z Monte Carlo' },
     { id: 'router', name: 'Router', role: 'składa oceny w werdykt' }
   ];
@@ -60,8 +60,7 @@ const VERD = (() => {
     let risk = clamp((sprR - 0.03) / 0.2, 0, 1) * 0.35;
     const reasons = [];
     if (sprR > 0.08) reasons.push('szeroki spread');
-    if (a.muted) { risk += 0.6; reasons.push('dane makro: ' + a.muted.title.split(' ·')[0]); }
-    if (S.mode === 'live' && !a.open) { risk += 0.8; reasons.push('rynek zamknięty'); }
+    // dane makro i zamknięty rynek nie wchodzą do werdyktu (decyzja użytkownika 15.12.2026); wyciszanie sygnałów działa osobno
     ag.tarcza = Math.round(clamp(100 - risk * 100, 0, 100));
     // wkłady wejść do agentów (dla panelu Sieć decyzyjna): + = za kierunkiem werdyktu, − = przeciw
     const pSpr = clamp((sprR - 0.03) / 0.2, 0, 1) * 0.35;
@@ -70,9 +69,9 @@ const VERD = (() => {
       rewersja: { 'Z-score': dir * 0.4 * I['Z-score'], RSI: dir * 0.3 * I.RSI, 'Keltner+RSI': dir * 0.3 * X['Keltner+RSI'] },
       zmiennosc: { 'Zmienność ATR': dir * I['Zmienność ATR'] },
       poziomy: { CPR: dir * X.CPR },
-      tarcza: { Spread: -pSpr, Makro: a.muted ? -0.6 : 0, Rynek: S.mode === 'live' && !a.open ? -0.8 : 0 }
+      tarcza: { Spread: -pSpr }
     };
-    o.inputs = { sprR, muted: a.muted ? a.muted.title.split(' ·')[0] : null, closed: S.mode === 'live' && !a.open, score: a.score, vscore: sc, scalp: X, scalpTxt: sp ? sp.txt : null, vwapVol: sp ? sp.vwapVol : false };
+    o.inputs = { sprR, score: a.score, vscore: sc, scalp: X, scalpTxt: sp ? sp.txt : null, vwapVol: sp ? sp.vwapVol : false };
     const pr = mc(V.k * Math.abs(sc) * 2 + 0.6 * (ag.trend - 50) / 100);
     o.probs = { tp: o.probs.tp * 0.5 + pr.tp * 0.5, sl: o.probs.sl * 0.5 + pr.sl * 0.5, none: 0 }; o.probs.none = Math.max(0, 1 - o.probs.tp - o.probs.sl);
     const ev = o.probs.tp * TPR - o.probs.sl * SLR; ag.przewaga = to100(clamp(ev / 1.2, -1, 1));
