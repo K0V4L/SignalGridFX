@@ -127,3 +127,14 @@ test('backtest: raport CSV i README oznaczają rodzaj danych', () => {
   // weekend: syntetyczne dane nie mają świec w zamkniętym rynku
   for (const r of res) for (const t of r.trades.A) assert.ok(MARKET.isOpen('EUR/USD', t.t), 'wejście w weekend');
 });
+
+test('EMA wg interwału (tabela użytkownika): sieć i wykres mają te same okresy', () => {
+  const CT = require('../shared/charttf.js');
+  assert.deepStrictEqual(FX.emaFor('M15'), [9, 21]); assert.deepStrictEqual(FX.emaFor('M5'), [9, 21]);
+  assert.deepStrictEqual(FX.emaFor('M30'), [12, 26]); assert.deepStrictEqual(FX.emaFor('H4'), [20, 50]); assert.deepStrictEqual(FX.emaFor('MN1'), [12, 24]);
+  for (const x of CT.LIST) assert.deepStrictEqual(CT.emaFor(x.id), FX.emaFor(x.base), x.id);
+  const up = Array.from({ length: 120 }, (_, i) => { const c = 1 + i * 0.001; return { t: i * 900e3, o: c - 0.0005, h: c + 0.0005, l: c - 0.001, c }; });
+  const r = FX.trendEma(up, 'M15'); assert.ok(r.v > 0.5); assert.strictEqual(r.fast, 9); assert.strictEqual(r.slow, 21);
+  assert.ok(FX.trendEma(up.map(b => ({ ...b, c: 2 - b.c, o: 2 - b.o, h: 2 - b.l, l: 2 - b.h })), 'M15').v < -0.5);
+  assert.strictEqual(FX.trendEma(up.slice(0, 20), 'M15'), null);
+});

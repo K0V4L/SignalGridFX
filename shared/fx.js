@@ -97,6 +97,17 @@
     const c = closed.map(b => b.c), e20 = ema(c, 20), e50 = ema(c, 50), i = c.length - 1;
     return { up: e20[i] > e50[i], e20: e20[i], e50: e50[i], t: closed[i].t };
   }
+  // Okresy EMA (szybka, wolna) według interwału — tabela użytkownika 15.12.2026, bez innych wariantów:
+  // M5/M15 9/21, M30 12/26, H1–W1 20/50, MN1 12/24 (M1 nie było w tabeli — jak M5). Używa sieć decyzyjna (i wykres, shared/charttf.js).
+  const EMA_TF = { M1: [9, 21], M5: [9, 21], M15: [9, 21], M30: [12, 26], H1: [20, 50], H4: [20, 50], H12: [20, 50], D1: [20, 50], W1: [20, 50], MN1: [12, 24] };
+  const emaFor = tf => (EMA_TF[tf] || EMA_TF.M15).slice();
+  // trend EMA szybka vs wolna na ostatniej świecy (−1 spadek … +1 wzrost, względem ATR14), okresy według interwału
+  function trendEma(bars, tf) {
+    const b = bars.length > 400 ? bars.slice(-400) : bars, [f, s] = emaFor(tf); if (b.length < s + 10) return null;
+    const c = b.map(x => x.c), i = c.length - 1, ef = ema(c, f)[i], es = ema(c, s)[i], A = atr(b, 14)[i];
+    if (!(A > 0)) return null;
+    return { v: Math.tanh((ef - es) / A), fast: f, slow: s, ef, es };
+  }
   // czy kierunek przechodzi filtr H4 (obie strony równorzędne)
   const passH4 = (side, tr) => tr == null ? false : side === 'BUY' ? tr.up === true : tr.up === false;
 
@@ -131,6 +142,6 @@
   function convert(amount, from, to, mids) { if (from === to) return amount; const a = usdPer(from, mids), b = usdPer(to, mids); return a && b ? amount * a / b : null; }
 
   const FX = { PAIRS, BY, pair, CFG, INDICATORS, TF_MIN, COMMISSION_RATE, MIN_TRADES, clamp, round, toPips, fromPips, commissionPips,
-    ema, sma, rsi, atr, series, evaluate, trendH4, passH4, levels, confidence, topReasons, breakeven, wilson, edgeVerdict, usdPer, convert };
+    ema, sma, rsi, atr, series, evaluate, trendH4, EMA_TF, emaFor, trendEma, passH4, levels, confidence, topReasons, breakeven, wilson, edgeVerdict, usdPer, convert };
   if (typeof module !== 'undefined' && module.exports) module.exports = FX; else root.FX = FX;
 })(typeof window !== 'undefined' ? window : globalThis);

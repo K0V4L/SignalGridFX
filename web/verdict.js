@@ -3,7 +3,8 @@
      Impuls (MACD, momentum, VWAP, Stochastic), Rewersja (Z-score, RSI, Keltner+RSI 80/20), Zmienność (ATR: czy ruch nabiera siły),
      Poziomy (CPR z poprzedniego dnia: P, BC/TC, R1, S1). VWAP, Stochastic, Keltner+RSI i CPR liczone na M5 tak jak w Scalping M5 v2.
      Tarcza (ryzyko: spread względem ATR; dane makro i zamknięty rynek nie wchodzą do werdyktu),
-     Werdykt nie liczy trendu M15 (EMA20/50) ani trendu H4 (decyzja użytkownika 15.12.2026); sygnały i filtr H4 bez zmian.
+     Okresy EMA w sieci według interwału (tabela użytkownika, FX.emaFor): trend M15 = EMA9/21, trend H4 = EMA20/50.
+     Werdykt nie liczy trendu M15 ani trendu H4 (decyzja użytkownika 15.12.2026); sygnały i filtr H4 bez zmian.
      Przewaga (Monte Carlo: szansa dojścia do TP = 3R przed SL = 1R), Router (składa werdykt).
    Werdykt: ALERT ≥ 70 · OBSERWUJ 45–69 · POMIŃ < 45 · BLOKADA, gdy Tarcza < 30.
    WEJŚCIE Z SIECI (decyzja użytkownika 15.12.2026): gdy para wchodzi w ALERT (albo w ALERCIE zmienia kierunek), powstaje
@@ -15,7 +16,7 @@
      Scalping M5 / M5 v2 → jak wyżej (VWAP, Stochastic, Keltner+RSI, CPR z M5; wejścia w sesji Londynu lub NY).
      London breakout → wejście Zakres nocy (00–07 Londyn) zamiast wskaźników M5; wejście tylko 07:00–10:00 Londynu, gdy cena jest
        poza zakresem w kierunku werdyktu, najwyżej raz dziennie na parę; SL w środku zakresu (min. 1 × ATR M15), wyjście o 16:00 Londynu, koszt ≤ 15% SL.
-     Swing H4 → wskaźniki M15 Z trendem (EMA20/50 M15) i trend H4 jako wejście; wejście tylko zgodnie z trendem H4 (jak filtr strategii),
+     Swing H4 → wskaźniki M15 Z trendem (EMA9/21 M15) i trend H4 jako wejście; wejście tylko zgodnie z trendem H4 (jak filtr strategii),
        SL 1,5 × ATR(14) M15, bez wyjścia po czasie, ta sama para najwcześniej po 60 min; bez wejść 17:00–18:00 NY (rolowanie, szerokie spready).
      R:R 1:3 we wszystkich profilach (decyzja użytkownika). Otwarte pozycje przy przełączeniu zostają z własnym SL/TP/wyjściem.
    Wejście: para wchodzi w ALERT (albo w ALERCIE zmienia kierunek) → wejście „uzbrojone”; zlecenie powstaje, gdy warunki profilu
@@ -33,7 +34,7 @@ const VERD = (() => {
   const NET = { slAtr: 1.2, rr: 3, holdMin: 60, maxCostShare: 0.2, cooldownMin: 5 };
   const ROLE0 = AG.map(g => g.role);
   // profile sieci zgodne ze strategiami. ag: wagi wejść w agentach; base: udział oceny wskaźników M15; ex: wagi wejść dodatkowych w ocenie
-  const NAMES = { MACD: 'MACD', Momentum: 'Momentum', Trend: 'Trend M15 (EMA20/50)', 'Trend H4': 'Trend H4 (EMA20/50)', VWAP: 'VWAP M5', Stochastic: 'Stochastic M5',
+  const NAMES = { MACD: 'MACD', Momentum: 'Momentum', Trend: `Trend M15 (EMA${FX.emaFor('M15').join('/')})`, 'Trend H4': `Trend H4 (EMA${FX.emaFor('H4').join('/')})`, VWAP: 'VWAP M5', Stochastic: 'Stochastic M5',
     'Z-score': 'Z-score', RSI: 'RSI', 'Keltner+RSI': 'Keltner+RSI M5', 'Zmienność ATR': 'Zmienność ATR', CPR: 'CPR (pivot)', 'Zakres nocy': 'Zakres nocy 00–07' };
   const PROF = {
     scalp: { id: 'scalp', name: 'Scalping M5 v2', trend: false, base: 0.7, ex: { VWAP: 0.105, Stochastic: 0.105, 'Keltner+RSI': 0.105, CPR: 0.105 },
@@ -77,8 +78,13 @@ const VERD = (() => {
       + (R.ok ? '' : ' · zakres poza normą');
     return { v, txt, R };
   }
-  function h4Input(a) { const tr = a.trend; if (!tr) return { v: 0, txt: 'brak danych H4' };
-    const g = tr.e50 ? (tr.e20 - tr.e50) / tr.e50 : 0; return { v: (tr.up ? 1 : -1) * Math.max(0.4, Math.tanh(Math.abs(g) / 0.002)), txt: tr.up ? 'EMA20 > EMA50 (wzrost)' : 'EMA20 < EMA50 (spadek)' }; }
+  // trend H4 sieci: EMA wg tabeli dla H4 (20/50), na zamkniętych świecach H4
+  function h4Input(a) { const [f, sl] = FX.emaFor('H4'), closed = (a.h4 || []).slice(-400); // a.h4 = zamknięte świece H4
+    if (closed.length < 60) return { v: 0, txt: 'brak danych H4' };
+    const c = closed.map(b => b.c), i = c.length - 1, ef = FX.ema(c, f)[i], es = FX.ema(c, sl)[i], up = ef > es, g = es ? (ef - es) / es : 0;
+    return { v: (up ? 1 : -1) * Math.max(0.4, Math.tanh(Math.abs(g) / 0.002)), txt: up ? `EMA${f} > EMA${sl} (wzrost)` : `EMA${f} < EMA${sl} (spadek)` }; }
+  // trend M15 sieci: EMA wg tabeli dla M15 (9/21) na świecach M15 z formującą się; zastępuje Trend z oceny strategii (EMA20/50)
+  function m15Trend(a) { const b = a.cur ? a.bars.concat([a.cur]) : a.bars, r = FX.trendEma(b, 'M15'); return r ? r.v : 0; }
   // wskaźniki Scalping M5 v2 (−1 SPRZEDAJ … +1 KUP), liczone na zamkniętych świecach M5, cena bieżąca
   const SC = {}, SCALP = ['VWAP', 'Stochastic', 'Keltner+RSI', 'CPR'];
   function scalpInputs(S, a) {
@@ -105,7 +111,7 @@ const VERD = (() => {
     for (let p = 0; p < PATHS; p++) { let x = 0; for (let k = 0; k < STEPS; k++) { x += mu * dt + gauss() * sq; if (x >= TPR) { tp++; break; } if (x <= -SLR) { sl++; break; } } }
     return { tp: tp / PATHS, sl: sl / PATHS, none: (PATHS - tp - sl) / PATHS }; }
   function evalAsset(S, a) {
-    const o = st(a.sym), I = a.ind, P = prof, now = Date.now(), sp = scalpInputs(S, a);
+    const o = st(a.sym), P = prof, I = P.trend ? { ...a.ind, Trend: m15Trend(a) } : a.ind, now = Date.now(), sp = scalpInputs(S, a);
     const X = sp ? { ...sp.x } : { VWAP: 0, Stochastic: 0, 'Keltner+RSI': 0, CPR: 0 }, XT = sp ? { ...sp.txt } : {};
     if (P.id === 'london') { const L = londonInputs(a, now); X['Zakres nocy'] = L ? L.v : 0; XT['Zakres nocy'] = L ? L.txt : 'brak świec'; o.range = L ? L.R : null; }
     if (P.id === 'swing') { const H = h4Input(a); X['Trend H4'] = H.v; XT['Trend H4'] = H.txt; }
