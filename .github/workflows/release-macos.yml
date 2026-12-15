@@ -17,7 +17,11 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-latest
+    # Maszyny Mac z procesorem Apple (macos-latest) bywają w GitHubie niedostępne
+    # („capacity constraints”) — 15.12.2026 dwie budowy czekały po 15 min i padły.
+    # Mac Intel buduje obie paczki (arm64 i x64) tak samo, a jest łatwiej dostępny.
+    runs-on: macos-15-intel
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
