@@ -145,8 +145,8 @@ function createBroker({ dir, crypt, openExternal = () => {}, WebSocketImpl, fetc
   function onSpot(p) {
     const sym = B.bySymId[num(p.symbolId)]; if (!sym) return; const S = B.symbols[sym], q = B.quotes[sym] || (B.quotes[sym] = {});
     const d = 10 ** (S.digits || 5), r = v => Math.round(num(v) / 100000 * d) / d;
-    if (p.bid != null) q.bid = r(p.bid); if (p.ask != null) q.ask = r(p.ask); q.t = num(p.timestamp) || now();
-    if (q.bid > 0 && q.ask > 0) { q.spreadPips = (q.ask - q.bid) / S.pip; (q.sp || (q.sp = [])).push(q.spreadPips); if (q.sp.length > 2000) q.sp.shift(); B.emit('tick', { sym, bid: q.bid, ask: q.ask, t: q.t }); }
+    if (p.bid != null) q.bid = r(p.bid); if (p.ask != null) q.ask = r(p.ask); const rx = now(), srv = num(p.timestamp) || null; q.t = srv || rx; q.rx = rx;
+    if (q.bid > 0 && q.ask > 0) { q.spreadPips = (q.ask - q.bid) / S.pip; (q.sp || (q.sp = [])).push(q.spreadPips); if (q.sp.length > 2000) q.sp.shift(); B.emit('tick', { sym, bid: q.bid, ask: q.ask, t: q.t, rx, srv }); }
   }
   // po zamknięciu świecy pobierz ostatnie zamknięte świece (te same, które widzi backtest)
   async function refreshBars() {

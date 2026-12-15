@@ -130,3 +130,18 @@ test('portfel: saldo, kapitał z wynikiem otwartych pozycji (z prowizją i swape
   assert.ok(Math.abs(w.equity - 10008.84) < 1e-9); assert.strictEqual(w.margin, 320); assert.ok(Math.abs(w.free - 9688.84) < 1e-9);
   B.connected = () => false; assert.deepStrictEqual(T.wallet(), { connected: false });
 });
+
+test('portfel: wynik transakcji aplikacji dziś i od początku, osobno dla konta; taśma zamkniętych', async () => {
+  const B = stubBroker(), T = mk(B);
+  const close = (id, g, side = 1) => B.emit('execution', { position: { positionId: id, positionStatus: 2, price: 1.1, tradeData: { symbolId: 1, label: 'SGFX', tradeSide: side, volume: 1000000 } },
+    deal: { executionPrice: side === 1 ? 1.1012 : 1.0988, closePositionDetail: { grossProfit: g, swap: 0, commission: -60, moneyDigits: 2, entryPrice: 1.1, closedVolume: 1000000 } } });
+  close(1, 1260); close(2, -900, 2);
+  B.emit('execution', { position: { positionId: 3, positionStatus: 2, tradeData: { symbolId: 1, label: 'ręczna' } }, deal: { closePositionDetail: { grossProfit: 5000, moneyDigits: 2 } } });
+  const w = T.wallet();
+  assert.deepStrictEqual({ n: w.stats.all.n, wins: w.stats.all.wins, pnl: w.stats.all.pnl }, { n: 2, wins: 1, pnl: 2.4 });
+  assert.strictEqual(w.stats.today.n, 2); assert.strictEqual(w.closed.length, 2);
+  assert.deepStrictEqual({ sym: w.closed[1].sym, side: w.closed[1].side, pips: w.closed[1].pips, units: w.closed[1].units }, { sym: 'EUR/USD', side: 'BUY', pips: 12, units: 10000 });
+  assert.strictEqual(w.closed[0].side, 'SELL'); assert.strictEqual(w.closed[0].pips, 12);
+  B.account = { id: 999, login: 1, isLive: false };
+  assert.strictEqual(T.wallet().stats.all.n, 0, 'inne konto: osobne liczby');
+});

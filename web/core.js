@@ -5,7 +5,7 @@
    Dane na żywo przychodzą z aplikacji macOS (window.fx z preload-main.js): kwotowania bid/ask i zamknięte świece z cTradera.
    Bez aplikacji albo bez logowania działa symulacja (świeca trwa wtedy 3 s zamiast 15 min).
    Sygnał jest sprawdzany tylko na zamkniętej świecy, tym samym kodem co backtest (shared/fx.js).
-   Ocena na bieżąco (orb, werdykty) liczona jest dodatkowo co sekundę z formującej się świecy, ale sama nie daje sygnału.
+   Ocena na bieżąco (werdykty, sieć decyzyjna, ślad decyzji) liczona jest dodatkowo co sekundę z formującej się świecy, ale sama nie daje sygnału.
    Strategie (shared/strategies.js): wszystkie liczone są na każdej zamkniętej świecy swojego interwału (Swing H4 i wybicie
    londyńskie na M15, scalping na M5). Sygnały wybranej strategii idą jako 'signal' (lista, wykres, powiadomienia, handel),
    sygnały pozostałych jako 'signal-bg' — tylko do dziennika, żeby każda strategia zbierała własne próbne transakcje.
@@ -24,7 +24,7 @@ const INDICATORS = FX.INDICATORS;
 const SIM = (() => {
   const S = {
     mode: 'init', tf: 'M15', strategy: STRAT.DEFAULT, tickMs: 250, simBarMs: 3000, t: 0,
-    assets: [], signals: [], events: [], calSrc: 'reguła', calUpdated: 0, account: null, conn: { state: 'off' },
+    assets: [], signals: [], events: [], lat: [], calSrc: 'reguła', calUpdated: 0, account: null, conn: { state: 'off' },
     stats: { signals: 0, buy: 0, sell: 0, muted: 0, closed: 0, filtered: 0 },
     _h: {}, on(e, f) { (this._h[e] = this._h[e] || []).push(f); }, emit(e, d) { (this._h[e] || []).forEach(f => { try { f(d); } catch (err) { console.error(err); } }); },
     asset(sym) { return this.assets.find(a => a.sym === sym); }
@@ -112,7 +112,7 @@ const SIM = (() => {
       const shock = Math.random() < 0.004 ? gauss() * a.vol * 1.5 : 0;
       a.bid += a.drift / per + gauss() * a.vol / Math.sqrt(per) + shock;
       a.spread = Math.max(P.spread * 0.6, P.spread * (1 + gauss() * 0.25) + (shock ? P.spread * 2 : 0));
-      a.ask = a.bid + a.spread * a.pip; pushMid(a); a.quoteT = Date.now();
+      a.ask = a.bid + a.spread * a.pip; pushMid(a); a.quoteT = a.rxT = Date.now();
       if (!a.cur) a.cur = { t: bt, o: a.bid, h: a.bid, l: a.bid, c: a.bid };
       a.cur.h = Math.max(a.cur.h, a.bid); a.cur.l = Math.min(a.cur.l, a.bid); a.cur.c = a.bid;
       const sub = Math.floor(((simTicks - 1) % per) / (per / 3)), t5 = bt + sub * 5 * 60e3; // trzy świece M5 w jednej M15
@@ -150,7 +150,9 @@ const SIM = (() => {
       const a = S.asset(m.sym); if (!a) return;
       if (m.bid > 0) a.bid = m.bid; if (m.ask > 0) a.ask = m.ask; if (!(a.bid > 0 && a.ask > 0)) return;
       a.spread = (a.ask - a.bid) / (a.cost.pip || a.pip); a.spreadHist.push(a.spread); if (a.spreadHist.length > 500) a.spreadHist.shift();
-      pushMid(a); a.quoteT = m.t || Date.now(); addTick(a, a.bid, a.ask, a.quoteT);
+      pushMid(a); a.quoteT = m.t || Date.now(); a.rxT = Date.now(); addTick(a, a.bid, a.ask, a.quoteT);
+      // opóźnienie: serwer cTrader → aplikacja (gdy cTrader podał czas serwera; zawiera różnicę zegarów) i aplikacja → strona
+      if (m.rx) { const L = { t: a.rxT, srv: m.srv ? m.rx - m.srv : null, ipc: Math.max(0, a.rxT - m.rx) }; a.lat = L; S.lat.push({ sym: a.sym, ...L }); if (S.lat.length > 3000) S.lat.splice(0, 500); }
       return;
     }
     if (m.type === 'bars') {

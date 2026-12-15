@@ -271,7 +271,9 @@ async function switchAccount(id) {
 ipcMain.on('fx:signal', (e, sig) => {
   if (!fromMain(e) || !sig || typeof sig.sym !== 'string') return;
   notifySignal(sig);
-  if (trader) trader.onSignal(sig).catch(err => log('trade', err.message));
+  // wynik handlu dla sygnału (ślad decyzji na stronie): zlecenie, pominięcie z powodem albo błąd
+  if (trader) trader.onSignal(sig).then(r => toPage({ type: 'sigres', id: sig.id, sym: sig.sym, t: Date.now(), ok: !!(r && r.ok), skip: r && r.skip || null, error: r && r.error || null,
+    pos: r && r.pos ? { price: r.pos.price, units: r.pos.units, sl: r.pos.sl, tp: r.pos.tp } : null })).catch(err => log('trade', err.message));
 });
 ipcMain.handle('fx:history', async (e, sym, tf, from, to) => {
   if (!fromMain(e) || !broker.connected() || !['M1', 'M5', 'M15', 'H1', 'H4'].includes(tf)) return null;
@@ -323,7 +325,7 @@ function create() {
 function smoke() {
   setTimeout(async () => {
     if (process.env.SG_SMOKE_BT) { await backtest(false); console.log('BACKTEST', JSON.stringify({ state: lastBacktest.state, dir: lastBacktest.dir, rows: (lastBacktest.rows || []).length })); }
-    if (process.env.SG_SMOKE_LAYOUT) { await page("Layout.close('orb')"); await page('Layout.tidy()'); console.log('LAYOUT', await page('JSON.stringify(Layout.state.hidden)')); }
+    if (process.env.SG_SMOKE_LAYOUT) { await page("Layout.close('sessions')"); await page('Layout.tidy()'); console.log('LAYOUT', await page('JSON.stringify(Layout.state.hidden)')); }
     if (process.env.SG_SMOKE_TRADEWIN) { openTradeWindow(); await new Promise(r => setTimeout(r, 2000)); fs.writeFileSync(process.env.SG_SMOKE_TRADEWIN, (await tradeWin.webContents.capturePage()).toPNG()); }
     const img = await win.webContents.capturePage(); fs.writeFileSync(process.env.SG_SMOKE, img.toPNG());
     const r = await page('JSON.stringify({errs:window.__errs||[],mode:SIM.mode,sig:SIM.stats.signals,hash:location.hash,fx:!!window.fx,bt:document.querySelector(".bt")&&document.querySelector(".bt").innerText.slice(0,120)})');
