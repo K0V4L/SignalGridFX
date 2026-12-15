@@ -7,7 +7,9 @@
    Przełączenia 06:55 i 10:05 tylko w dni robocze Londynu; zamknięcie NY tylko od poniedziałku do piątku czasu NY.
    Od piątkowego zamknięcia do poniedziałku 06:55 działa więc Swing H4.
    Ręczny wybór strategii przy włączonym harmonogramie obowiązuje do najbliższego przełączenia.
-   Otwarte pozycje przy przełączeniu zostają z własnym SL, TP i wyjściem po czasie (nic nie jest zamykane). */
+   Otwarte pozycje przy przełączeniu zostają z własnym SL, TP i wyjściem po czasie (nic nie jest zamykane).
+   Wyjątek: pozycje ze scalpingu (Scalping M5, M5 v2 i sieć w profilu scalpingu) zamykane są o 16:55 czasu Nowego Jorku,
+   5 min przed zamknięciem sesji NY; od 16:55 do 17:00 NY scalping nie otwiera nowych pozycji. */
 (function (root) {
   const isNode = typeof module !== 'undefined' && module.exports;
   const MARKET = isNode ? require('./market.js') : root.MARKET;
@@ -39,6 +41,17 @@
     return { id: cur.id, from: cur.t, step: cur.step, next: nxt ? { id: nxt.id, t: nxt.t, step: nxt.step } : null };
   }
 
-  const SCHED = { STEPS, slotAt, events };
+  // Scalping: wszystkie pozycje zamykane 5 min przed zamknięciem sesji NY (prośba użytkownika 15.12.2026) — 16:55 czasu Nowego Jorku.
+  const SCALP_CUT = { h: 16, m: 55 }, NY_CLOSE = 17 * 60;
+  // najbliższe odcięcie scalpingu (ms UTC) od chwili t; między 16:55 a 17:00 NY = to bieżące (już minione)
+  function scalpCutoff(t) {
+    const L = MARKET.local(NY, t), c = MARKET.at(NY, L.y, L.m, L.d, SCALP_CUT.h, SCALP_CUT.m);
+    if (L.min < NY_CLOSE) return c;
+    const N = MARKET.local(NY, t + 86400e3); return MARKET.at(NY, N.y, N.m, N.d, SCALP_CUT.h, SCALP_CUT.m);
+  }
+  const inScalpCutoff = t => { const L = MARKET.local(NY, t); return L.min >= SCALP_CUT.h * 60 + SCALP_CUT.m && L.min < NY_CLOSE; };
+  const isScalp = sig => !!sig && (sig.profile === 'scalp' || sig.strat === 'scalp' || sig.strat === 'scalp2');
+
+  const SCHED = { STEPS, slotAt, events, scalpCutoff, inScalpCutoff, isScalp };
   if (isNode) module.exports = SCHED; else root.SCHED = SCHED;
 })(typeof window !== 'undefined' ? window : globalThis);

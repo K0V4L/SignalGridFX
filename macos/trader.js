@@ -24,6 +24,7 @@ const fs = require('fs'), path = require('path');
 const FX = require('./shared/fx.js');
 const MARKET = require('./shared/market.js');
 const TRAIL = require('./shared/trailing.js');
+const SCHED = require('./shared/schedule.js');
 
 const LABEL = 'SGFX';
 const LIVE_LEV = 100;
@@ -43,6 +44,7 @@ function createTrader({ dir, broker, confirm = async () => false, notify = () =>
   if (!SOURCES[st.settings.source]) st.settings.source = DEF.source;
   if (!st.expiry || typeof st.expiry !== 'object') st.expiry = {};
   if (!st.trail || typeof st.trail !== 'object') st.trail = {};
+  if (!st.nyCut || typeof st.nyCut !== 'object') st.nyCut = {}; // pozycje scalpingu zamykane 5 min przed zamknięciem NY
   if (!Array.isArray(st.closed)) st.closed = [];
   st.settings.enabled = false; // po uruchomieniu aplikacji handel zawsze startuje wyłączony
   let asking = false, busy = false, lastRot = 0;
@@ -115,6 +117,8 @@ function createTrader({ dir, broker, confirm = async () => false, notify = () =>
     if (sig.closed || !MARKET.isOpen(sig.sym, now())) return skip('rynek zamknięty');
     if (sig.muted) return skip('wyciszony: ' + sig.muted);
     if (sig.costly) return skip(`spread + prowizja to ${Math.round((sig.costShare || 0) * 100)}% SL — za drogo dla tej strategii`);
+    if (SCHED.isScalp(sig) && SCHED.inScalpCutoff(now())) return skip('scalping: 5 min przed zamknięciem sesji NY nie otwieram nowych pozycji');
+    if (SCHED.isScalp(sig)) { const cut = SCHED.scalpCutoff(now()); if (!sig.exp || cut < sig.exp) sig = { ...sig, exp: cut, nyCut: true }; }
     if (sig.exp && sig.exp <= now() + 60e3) return skip('za mało czasu do wyjścia po czasie');
     if (s.useH4 && !sig.passH4) return skip(sig.trendH4 == null ? 'brak danych trendu H4' : 'kierunek przeciw trendowi H4');
     if (sig.conf < s.minConf) return skip(`pewność ${Math.round(sig.conf * 100)}% < ${Math.round(s.minConf * 100)}%`);
@@ -165,6 +169,7 @@ function createTrader({ dir, broker, confirm = async () => false, notify = () =>
         catch (e) { try { await broker.closePosition(pos.id, pos.units); } catch {} hist('błąd', `${sig.sym}: nie udało się ustawić SL/TP (${e.message}), pozycja zamknięta.`); notify('Pozycja zamknięta', `${sig.sym}: brak SL/TP u brokera.`); return { error: 'brak SL/TP' }; }
       }
       if (sig.exp) st.expiry[pos.id] = sig.exp;
+      if (sig.nyCut) st.nyCut[pos.id] = true;
       if (sig.atr > 0 && pos.sl) st.trail[pos.id] = { sym: sig.sym, ...TRAIL.init({ side: sig.side, entry: pos.price, sl: pos.sl, atr: sig.atr }), sent: pos.sl, tp: pos.tp || null };
       hist('zlecenie', `${sig.stratName ? sig.stratName + ': ' : ''}${sig.side === 'BUY' ? 'KUP' : 'SPRZEDAJ'} ${sig.sym} ${pos.units} jedn. @ ${pos.price} · SL ${pos.sl} · TP ${pos.tp}${sig.exp ? ' · wyjście najpóźniej ' + new Date(sig.exp).toTimeString().slice(0, 5) : ''} (${a.isLive ? 'LIVE' : 'demo'}, ${s.exec === 'auto' ? 'automat' : 'potwierdzone'})`, { sym: sig.sym });
       notify(`Zlecenie: ${sig.side === 'BUY' ? 'KUP' : 'SPRZEDAJ'} ${sig.sym}`, `${pos.units} jedn. @ ${pos.price} · SL ${pos.sl} · TP ${pos.tp}`);
@@ -255,9 +260,12 @@ function createTrader({ dir, broker, confirm = async () => false, notify = () =>
   async function expire() {
     const open = appPositions(), ids = new Set(open.map(p => String(p.id)));
     for (const id of Object.keys(st.expiry)) if (!ids.has(String(id))) delete st.expiry[id];
+    for (const id of Object.keys(st.nyCut)) if (!ids.has(String(id))) delete st.nyCut[id];
     if (broker.connected()) for (const id of Object.keys(st.trail)) if (!ids.has(String(id))) { delete st.trail[id]; rt.delete(Number(id)); }
     for (const p of open) { const exp = st.expiry[p.id]; if (!exp || exp > now()) continue;
-      try { await broker.closePosition(p.id, p.units); delete st.expiry[p.id]; hist('czas', `${p.sym}: minął limit czasu strategii, pozycja zamknięta po cenie rynkowej.`, { sym: p.sym }); }
+      try { await broker.closePosition(p.id, p.units); delete st.expiry[p.id];
+        if (st.nyCut[p.id]) { delete st.nyCut[p.id]; hist('czas', `${p.sym}: scalping — 5 min przed zamknięciem sesji NY, pozycja zamknięta po cenie rynkowej.`, { sym: p.sym }); }
+        else hist('czas', `${p.sym}: minął limit czasu strategii, pozycja zamknięta po cenie rynkowej.`, { sym: p.sym }); }
       catch (e) { hist('błąd', `${p.sym}: nie udało się zamknąć po czasie: ${e.message}`); } }
   }
   async function poll() { if (!broker.connected()) return; rollDay(); await broker.reconcile().catch(() => {}); if (broker.refreshTrader) await broker.refreshTrader().catch(() => {}); await expire(); checkDailyLoss(); changed(); }
