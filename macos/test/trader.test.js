@@ -46,7 +46,7 @@ test('demo: suwak „Handel automatyczny” włącza automat jednym krokiem; liv
 });
 
 test('wielkość pozycji z ryzyka % i odległości SL; dźwignia najwyżej 1:10', () => {
-  const B = stubBroker(), T = mk(B); T.setSettings({ maxLeverage: 10 });
+  const B = stubBroker(), T = mk(B); T.setSettings({ maxLeverage: 10, riskPct: 0.5 });
   // 0,5% z 10 000 USD = 50 USD; SL 15 pips = 0,0015 → 33 333 jedn. → krok 1000 → 33 000
   const z = T.size(sig()); assert.strictEqual(z.units, 33000); assert.ok(Math.abs(z.riskAmt - 49.5) < 1e-6);
   // USD/JPY, konto USD: 1 jedn. ceny = 1 JPY = 1/150 USD; SL 30 pips = 0,30 JPY → 50 / (0,30/150) = 25 000
@@ -162,7 +162,8 @@ async function fill5(B, T, str) { // 5 pozycji KUP; siła wg str
 test('domyślnie limit 5 pozycji i źródło wejść = sieć; stare ustawienia 3 → 5', async () => {
   assert.strictEqual(mk(stubBroker()).status().settings.maxOpen, 5); assert.strictEqual(mk(stubBroker()).status().settings.source, 'net');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sgfx-t-')); fs.writeFileSync(path.join(dir, 'handel.json'), JSON.stringify({ settings: { maxOpen: 3, riskPct: 0.3 } }));
-  const s = createTrader({ dir, broker: stubBroker(), now: () => NOW }).status().settings; assert.deepStrictEqual([s.maxOpen, s.riskPct, s.source], [5, 0.3, 'net']);
+  const s = createTrader({ dir, broker: stubBroker(), now: () => NOW }).status().settings; assert.deepStrictEqual([s.maxOpen, s.riskPct, s.source, s.dailyLossPct], [5, 1, 'net', 5], 'stare ustawienia: limit 5, ryzyko 1%, dzienna strata 5%');
+  assert.deepStrictEqual([mk(stubBroker()).status().settings.riskPct, mk(stubBroker()).status().settings.dailyLossPct], [1, 5]);
   const B = broker6(), T = mk(B); await fill5(B, T); assert.strictEqual(B.orders.length, 5);
 });
 
