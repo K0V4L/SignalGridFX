@@ -11,10 +11,17 @@
 .wl table{width:100%;border-collapse:collapse}.wl th{color:var(--dim);font-weight:500;text-align:right;padding:2px 4px;border-bottom:1px solid #1a2130}.wl td{text-align:right;padding:3px 4px;border-bottom:1px solid #111827;white-space:nowrap}
 .wl th:first-child,.wl td:first-child{text-align:left}
 .wl .msg{display:grid;gap:8px;padding:6px 2px}.wl .msg b{font:700 14px var(--sans)}.wl ol{margin:0;padding-left:18px;display:grid;gap:3px}
+.wl .acc{font:600 11px var(--mono);color:var(--ink);background:#111827;border:1px solid #1a2130;border-radius:6px;padding:2px 6px;cursor:pointer}
 .wl button{justify-self:start;font:600 12px var(--sans);color:#07090f;background:var(--cyan);border:0;border-radius:7px;padding:6px 12px;cursor:pointer}`);
   const money = (x, c) => x == null ? '–' : x.toLocaleString('pl-PL', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + (c ? ' ' + UI.esc(c) : '');
   const signed = (x, c) => x == null ? '–' : `<span class="${x >= 0 ? 'u' : 'd'}">${x >= 0 ? '+' : ''}${money(x, c)}</span>`;
   const fmtPx = (sym, v) => v == null ? '–' : sym && typeof SIM !== 'undefined' && SIM.asset(sym) ? UI.px(SIM.asset(sym), v) : String(v);
+  // wybór konta: lista kont, na które dano zgodę przy logowaniu do cTradera (te same co w menu Konto)
+  const accSel = a => {
+    const L = (conn && conn.accounts) || [];
+    if (!window.fx || L.length < 2) return `<b>${UI.esc(String(a.login || ''))}</b>`;
+    return `<select class="acc" data-act="pick" title="Przełącz konto (wyłącza handel)" aria-label="Konto cTrader">${L.map(x => `<option value="${UI.esc(String(x.id))}"${x.id === a.id ? ' selected' : ''}>${x.isLive ? 'LIVE' : 'Demo'} ${UI.esc(String(x.login))}${x.broker ? ' · ' + UI.esc(x.broker) : ''}</option>`).join('')}</select>`;
+  };
   const button = '<button type="button" data-act="account">Połącz konto cTrader (⌥⌘L)</button>';
 
   function notConnected() {
@@ -29,11 +36,12 @@
 
   function render() {
     if (!root) return;
+    if (document.activeElement && document.activeElement.dataset && document.activeElement.dataset.act === 'pick' && root.contains(document.activeElement)) return; // nie zamykaj otwartej listy
     if (!W || !W.connected) { root.innerHTML = notConnected(); return; }
     const c = W.ccy, a = W.account, P = W.positions || [];
     const tile = (k, v, t = '') => `<div class="k" title="${t}"><span>${k}</span><b>${v}</b></div>`;
     const lvl = W.level == null ? '–' : `<span class="${W.level < 150 ? 'd' : W.level < 300 ? 'w' : ''}">${Math.round(W.level).toLocaleString('pl-PL')}%</span>`;
-    let h = `<div class="hd"><span class="tag ${a.isLive ? 'live' : 'demo'}">${a.isLive ? 'LIVE · prawdziwe pieniądze' : 'DEMO · wirtualne pieniądze'}</span><b>${UI.esc(String(a.login || ''))}</b><span class="m">${UI.esc(a.broker || '')}${W.leverage ? ' · dźwignia konta 1:' + Math.round(W.leverage) : ''}</span></div>`;
+    let h = `<div class="hd"><span class="tag ${a.isLive ? 'live' : 'demo'}">${a.isLive ? 'LIVE · prawdziwe pieniądze' : 'DEMO · wirtualne pieniądze'}</span>${accSel(a)}<span class="m">${UI.esc(a.broker || '')}${W.leverage ? ' · dźwignia konta 1:' + Math.round(W.leverage) : ''}</span></div>`;
     h += `<div class="g">${tile('Saldo', money(W.balance, c), 'Pieniądze na koncie bez wyniku otwartych pozycji')}${tile('Kapitał (equity)', money(W.equity, c), 'Saldo plus wynik otwartych pozycji, gdyby zamknąć je teraz')}${tile('Wynik otwartych', signed(W.open, c), 'Z prowizją i swapem')}${tile('Depozyt zajęty', money(W.margin, c), 'Kwota zablokowana przez broker pod otwarte pozycje')}${tile('Wolne środki', money(W.free, c), 'Kapitał minus zajęty depozyt')}${tile('Poziom depozytu', lvl, 'Kapitał / depozyt. Poniżej ok. 50% broker może zamykać pozycje')}${tile('Dziś (pozycje aplikacji)', signed(W.day.pnl, c), 'Wynik transakcji zawartych przez aplikację dzisiaj')}</div>`;
     if (W.day.halted) h += `<div class="d">Dzienny limit straty przekroczony: nowe zlecenia aplikacji wstrzymane do północy.</div>`;
     if (!P.length) h += `<div class="m">Brak otwartych pozycji.</div>`;
@@ -47,6 +55,11 @@
     init(body) {
       root = document.createElement('div'); root.className = 'wl'; body.appendChild(root);
       root.addEventListener('click', e => { if (e.target.dataset.act === 'account' && window.fx) window.fx.cmd('account'); });
+      root.addEventListener('change', e => {
+        if (e.target.dataset.act !== 'pick' || !window.fx) return;
+        const id = Number(e.target.value); e.target.blur();
+        window.fx.cmd('set-account', { id }).then(r => { if (!r || !r.ok) render(); });
+      });
       SIM.on('status', m => { conn = m; if (m.state !== 'live') W = null; render(); });
       conn = SIM.conn; render();
     },
