@@ -1,14 +1,12 @@
-/* Panel: Sieć decyzyjna — jak wskaźniki wybranej pary przepływają przez agentów do werdyktu.
-   Lewa kolumna: wejścia (5 wskaźników z wartością i zmianą z ostatniej minuty, VWAP/Stochastic/Keltner+RSI/CPR z M5
-   jak w Scalping M5 v2 — z opisem stanu zamiast zmiany, spread względem ATR, dane makro, rynek).
-   Bez trendu M15 i H4 — werdykt ich nie liczy (decyzja użytkownika 15.12.2026).
-   Środek: agenci Impuls, Przewaga, Rewersja, Zmienność, Poziomy (CPR), Tarcza (0–100). Dalej Router (werdykt 0–100) i decyzja
-   ALERT / OBSERWUJ / POMIŃ / BLOKADA oraz szanse TP / SL / brak rozstrzygnięcia z modelu Monte Carlo.
-   Krawędź = wkład wejścia w agenta, liczony tymi samymi wzorami co werdykt (web/verdict.js → o.parts):
-   kolor kierunku (zielony KUP, czerwony SPRZEDAJ) = za werdyktem, szary = przeciw, żółty = kara ryzyka; grubość i liczba
-   pakietów = siła. To opis sytuacji, nie osobny sygnał: sygnał daje tylko próg oceny na zamkniętej świecy. */
+/* Panel: Sieć decyzyjna — powłoka neuronowa. Wejścia wybranej pary po lewej (wartość + mini-wykres ostatnich ~2 min),
+   od nich linie do obracającego się torusa z punktów 3D. Torus jest podzielony na sektory agentów
+   (Impuls, Przewaga, Rewersja, Zmienność, Poziomy, Tarcza): kolor i „igły” sektora = ocena agenta 0–100.
+   W otworze torusa Router: werdykt 0–100, kierunek i decyzja. Z torusa wychodzi linia do listy werdyktów wszystkich par po prawej
+   (klik w kartę = wybór pary). Wkłady liczone tymi samymi wzorami co werdykt (web/verdict.js → o.parts):
+   linia w kolorze kierunku (zielony KUP, czerwony SPRZEDAJ) = za werdyktem, szara = przeciw, żółta = kara ryzyka.
+   Bez trendu M15 i H4 (decyzja użytkownika 15.12.2026). Werdykt to opis sytuacji, nie sygnał: sygnał daje próg oceny na zamkniętej świecy. */
 {
-  let O, ctx, S, root, bar, why, chips = {}, hover = null, flash = 0, flashC = '#fff', lastDec = {}, lastDecT = 0;
+  let O, ctx, S, root, bar, why, chips = {}, hover = null, flash = 0, flashC = '#fff', lastDec = {}, yaw = 0, cards = [], drag = null, pitch = 0.42;
   const FONT = '"JetBrains Mono",ui-monospace,monospace';
   const IN = [
     { id: 'MACD', name: 'MACD', to: ['trend', 'przewaga'] },
@@ -32,7 +30,6 @@
   const vc = v => v >= 70 ? C.buy : v >= 45 ? C.warn : C.sell;
   const hexA = (hex, a) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${Math.max(0, Math.min(1, a)).toFixed(3)})`; };
   const num = (x, d = 2) => (x >= 0 ? '+' : '−') + Math.abs(x).toFixed(d).replace('.', ',');
-  let edges = [], packets = [], nodes = {}, pulse = {};
 
   // wkład wejścia → agent dla wybranej pary (− = przeciw werdyktowi)
   function contrib(o, a, inp, ag) {
@@ -53,36 +50,40 @@
     if (inp === 'Rynek') return I.closed ? { txt: 'zamknięty', d: '', col: C.sell, bar: -1 } : { txt: 'otwarty', d: '', col: C.dim, bar: 0 };
     return { txt: '–', d: '', col: C.dim, bar: 0 };
   }
-  // geometria: pozycje węzłów zależne od rozmiaru panelu
+  const spk = {}; // mini-wykresy: wartości wejść co ~1 s, ostatnie 120 próbek
+  let packets = [], pulse = {};
+  // torus z punktów: NU × NV
+  const NU = 150, NV = 22, TP = [];
+  for (let i = 0; i < NU; i++) for (let j = 0; j < NV; j++) TP.push({ u: i / NU * 6.2832, v: j / NV * 6.2832, s: Math.random() * 6.28, sec: Math.floor(i / NU * 6) });
+  const SECU = k => (k + 0.5) / 6 * 6.2832; // środek sektora agenta k (kąt u)
+  const sector = g => AGS.indexOf(g);
+  const agCol = (g, v) => g === 'tarcza' ? (v < 30 ? C.sell : v < 70 ? C.warn : C.buy) : vc(v);
+  const agName = g => (VERD.agents.find(x => x.id === g) || {}).name || g;
+
+  // rzut 3D → 2D (obrót wokół osi pionowej yaw, pochylenie pitch)
+  const P = { cx: 0, cy: 0, k: 1, f: 4 };
+  function proj(x, y, z) {
+    const cy = Math.cos(yaw), sy = Math.sin(yaw), x1 = x * cy - y * sy, y1 = x * sy + y * cy;
+    const cp = Math.cos(pitch), sp = Math.sin(pitch), y2 = y1 * cp - z * sp, z2 = y1 * sp + z * cp;
+    const s = P.f / (P.f + y2); return [P.cx + x1 * s * P.k, P.cy - z2 * s * P.k, y2, s];
+  }
+  const RM = 1, RN = 0.42; // promień główny i rurki
+  const tor = (u, v, r = RN) => [(RM + r * Math.cos(v)) * Math.cos(u), (RM + r * Math.cos(v)) * Math.sin(u), r * Math.sin(v)];
   function geo(w, h) {
-    const top = 26, bot = 18, H = h - top - bot, narrow = w < 520;
-    const xIn = Math.round(Math.min(narrow ? 150 : w > 900 ? 250 : 210, w * 0.36)), xAg = Math.round(xIn + (w - xIn) * (narrow ? 0.30 : 0.33)),
-      xR = Math.round(xIn + (w - xIn) * (narrow ? 0.58 : 0.60)), xD = Math.round(w - (narrow ? 82 : w > 900 ? 150 : 124));
-    const rowH = H / IN.length; nodes = {};
-    IN.forEach((n, i) => { nodes['in:' + n.id] = { x: xIn, y: top + rowH * (i + 0.5), rowH }; });
-    const agH = H / AGS.length; AGS.forEach((g, i) => { nodes['ag:' + g] = { x: xAg, y: top + agH * (i + 0.5) }; });
-    nodes.router = { x: xR, y: top + H * 0.42 };
-    const dH = Math.min(30, H * 0.11); DEC.forEach((d, i) => { nodes['d:' + d] = { x: xD, y: top + 6 + dH * (i + 0.5), h: dH }; });
-    return { top, H, xIn, xAg, xR, xD, narrow, dH };
+    const narrow = w < 620, top = 22, bot = 16, H = h - top - bot;
+    const xIn = Math.round(Math.min(narrow ? 140 : 220, w * 0.27)), xOut = Math.round(w - Math.min(narrow ? 118 : 170, w * 0.24));
+    const rowH = H / IN.length;
+    const rows = IN.map((n, i) => ({ n, x: xIn, y: top + rowH * (i + 0.5), rowH }));
+    P.cx = (xIn + xOut) / 2; P.cy = top + H * 0.52; P.k = Math.max(30, Math.min((xOut - xIn) * 0.29, H * 0.42));
+    return { narrow, top, H, xIn, xOut, rows, rowH };
   }
-  function bez(a, b, u) { const mx = (a.x + b.x) / 2, x = (1 - u) ** 3 * a.x + 3 * (1 - u) ** 2 * u * mx + 3 * (1 - u) * u * u * mx + u ** 3 * b.x,
-    y = (1 - u) ** 3 * a.y + 3 * (1 - u) ** 2 * u * a.y + 3 * (1 - u) * u * u * b.y + u ** 3 * b.y; return [x, y]; }
-  function curve(a, b) { const mx = (a.x + b.x) / 2; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.bezierCurveTo(mx, a.y, mx, b.y, b.x, b.y); }
-
-  function buildEdges(o, a) {
-    const dirC = o.dir > 0 ? C.buy : C.sell, E = [];
-    for (const n of IN) for (const g of n.to) { const c = contrib(o, a, n.id, g);
-      E.push({ from: 'in:' + n.id, to: 'ag:' + g, c, col: g === 'tarcza' ? C.warn : c >= 0 ? dirC : '#7d8aa3', k: g === 'tarcza' ? Math.abs(c) * 1.6 : Math.abs(c) * (g === 'przewaga' ? 1 : 2.2) }); }
-    const A = o.agents || {};
-    for (const g of AGS) { let c, col;
-      if (g === 'tarcza') { c = (A.tarcza - 100) / 100; col = c < -0.05 ? C.warn : '#7d8aa3'; }
-      else { c = RW[g] * ((A[g] || 50) - 50) / 50 * 2.4; col = c >= 0 ? dirC : '#7d8aa3'; }
-      E.push({ from: 'ag:' + g, to: 'router', c, col, k: Math.abs(c) }); }
-    for (const d of DEC) { const on = o.decision === d; E.push({ from: 'router', to: 'd:' + d, c: on ? 1 : 0, col: on ? (d === 'BLOKADA' ? C.sell : d === 'POMIŃ' ? '#7d8aa3' : vc(o.verdict)) : '#2a3550', k: on ? 0.8 : 0, dec: true }); }
-    return E;
+  function spark(x, y, w, h, arr, col) {
+    if (!arr || arr.length < 2) return; const n = arr.length;
+    ctx.strokeStyle = '#1c2537'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x, y + h / 2); ctx.lineTo(x + w, y + h / 2); ctx.stroke();
+    ctx.strokeStyle = col; ctx.lineWidth = 1.3; ctx.beginPath();
+    arr.forEach((v, i) => { const px = x + i / (n - 1) * w, py = y + h / 2 - Math.max(-1, Math.min(1, v)) * h / 2; i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); });
+    ctx.stroke();
   }
-  const related = (e, hv) => !hv || e.from === hv || e.to === hv || (hv === 'router' && (e.to === 'router' || e.from === 'router'));
-
   function render() { // HTML: pasek par i podpis
     const o = VERD.by[UI.focus];
     for (const s in chips) chips[s].classList.toggle('on', s === UI.focus);
@@ -102,6 +103,16 @@
 .nw-why{padding:4px 10px 7px;font:10.5px/1.4 var(--mono);color:#aab6cc;border-top:1px solid var(--line);max-height:4.4em;overflow:hidden}
 .nw-n{display:block;color:var(--dim)}`);
 
+  UI.css('nw-css', `.nw{position:absolute;inset:0;display:flex;flex-direction:column}
+.nw-bar{display:flex;gap:4px;padding:6px 8px 0;flex-wrap:wrap}
+.nw-bar button{font:600 10.5px var(--mono);color:var(--dim);background:#111827;border:1px solid var(--line);border-radius:6px;padding:3px 7px;cursor:pointer;min-height:24px}
+.nw-bar button.on{color:var(--ink);border-color:var(--acc);background:#8f7bff22}
+.nw-bar button:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+.nw-cv{flex:1;position:relative;min-height:0}
+.nw-why{padding:4px 10px 7px;font:10.5px/1.4 var(--mono);color:#aab6cc;border-top:1px solid var(--line);max-height:4.4em;overflow:hidden}
+.nw-n{display:block;color:var(--dim)}`);
+
+  let G = null, labels = [];
   Panels.register('network', {
     init(body, sim) {
       S = sim; root = document.createElement('div'); root.className = 'nw';
@@ -111,19 +122,33 @@
       const cw = document.createElement('div'); cw.className = 'nw-cv';
       why = document.createElement('div'); why.className = 'nw-why'; why.setAttribute('aria-live', 'polite');
       root.append(bar, cw, why); body.appendChild(root);
-      O = UI.canvas(cw); ctx = O.ctx; O.cv.setAttribute('role', 'img');
+      O = UI.canvas(cw); ctx = O.ctx; O.cv.setAttribute('role', 'img'); O.cv.style.touchAction = 'none';
       const pos = e => { const r = O.cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
-      O.cv.addEventListener('pointermove', e => { const [x, y] = pos(e); let best = null, bd = 26 * 26;
-        for (const k in nodes) { const n = nodes[k]; if (k.startsWith('in:') && x < n.x + 8 && Math.abs(y - n.y) < n.rowH / 2) { best = k; break; }
-          const d = (n.x - x) ** 2 + (n.y - y) ** 2; if (d < bd) { bd = d; best = k; } }
-        hover = best; O.cv.style.cursor = best ? 'help' : 'default';
-        const ag = best && best.startsWith('ag:') && VERD.agents.find(g => g.id === best.slice(3));
-        O.cv.title = ag ? `${ag.name}: ${ag.role}` : best === 'router' ? 'Router: składa oceny agentów w werdykt 0–100' : best && best.startsWith('d:') ? `${best.slice(2)}: ${DESC[best.slice(2)]}` : best ? 'Wejście: ' + IN.find(n => 'in:' + n.id === best).name : ''; });
-      O.cv.addEventListener('pointerleave', () => { hover = null; });
-      for (const a of S.assets) hist[a.sym] = [];
+      const pick = (x, y) => {
+        if (!G) return null;
+        for (const c of cards) if (x >= c.x && x <= c.x + c.w && y >= c.y && y <= c.y + c.h) return 'card:' + c.sym;
+        if (x < G.xIn + 8) { const r = G.rows.find(r => Math.abs(y - r.y) < r.rowH / 2); if (r) return 'in:' + r.n.id; }
+        let best = null, bd = 30 * 30; for (const l of labels) { const d = (l.x - x) ** 2 + (l.y - y) ** 2; if (d < bd) { bd = d; best = 'ag:' + l.g; } }
+        if (best) return best;
+        if ((x - P.cx) ** 2 + (y - P.cy) ** 2 < (P.k * 0.4) ** 2) return 'router';
+        return null;
+      };
+      O.cv.addEventListener('pointerdown', e => { const [x, y] = pos(e); drag = { x, y, yaw, pitch, moved: false }; });
+      O.cv.addEventListener('pointermove', e => { const [x, y] = pos(e);
+        if (drag && e.buttons) { if (Math.abs(x - drag.x) + Math.abs(y - drag.y) > 4) drag.moved = true;
+          if (drag.moved) { yaw = drag.yaw + (x - drag.x) * 0.008; pitch = Math.max(0.12, Math.min(1.3, drag.pitch + (y - drag.y) * 0.006)); return; } }
+        hover = pick(x, y); O.cv.style.cursor = hover && hover.startsWith('card:') ? 'pointer' : hover ? 'help' : 'grab';
+        const g = hover && hover.startsWith('ag:') && VERD.agents.find(x => x.id === hover.slice(3));
+        O.cv.title = g ? `${g.name}: ${g.role}` : hover === 'router' ? 'Router: składa oceny agentów w werdykt 0–100 (ALERT ≥ 70 · OBSERWUJ 45–69 · POMIŃ < 45 · BLOKADA, gdy Tarcza < 30)'
+          : hover && hover.startsWith('card:') ? 'Pokaż sieć dla ' + hover.slice(5) : hover ? 'Wejście: ' + IN.find(n => 'in:' + n.id === hover).name : 'przeciągnij: obrót'; });
+      O.cv.addEventListener('pointerup', e => { const [x, y] = pos(e); if (drag && !drag.moved) { const k = pick(x, y); if (k && k.startsWith('card:')) UI.setFocus(k.slice(5)); } drag = null; });
+      O.cv.addEventListener('pointerleave', () => { hover = null; drag = null; });
+      for (const a of S.assets) { hist[a.sym] = []; spk[a.sym] = {}; }
       SIM.on('verdict', () => { const now = Date.now();
-        for (const a of S.assets) { const h = hist[a.sym]; h.push({ t: now, ...a.ind }); while (h.length > 1 && now - h[0].t > 60000) h.shift(); }
-        const o = VERD.by[UI.focus]; if (o && lastDec[UI.focus] && lastDec[UI.focus] !== o.decision) { pulse['d:' + o.decision] = 1; pulse.router = 1; }
+        for (const a of S.assets) { const h = hist[a.sym]; h.push({ t: now, ...a.ind }); while (h.length > 1 && now - h[0].t > 60000) h.shift();
+          const o = VERD.by[a.sym]; if (!o || !o.inputs) continue;
+          for (const n of IN) { const arr = spk[a.sym][n.id] || (spk[a.sym][n.id] = []); arr.push(inputVal(o, a, n.id).bar); if (arr.length > 120) arr.shift(); } }
+        const o = VERD.by[UI.focus]; if (o && lastDec[UI.focus] && lastDec[UI.focus] !== o.decision) pulse.router = 1;
         for (const s in VERD.by) lastDec[s] = VERD.by[s].decision;
         if (!root.closest('.panel').hidden) render(); });
       SIM.on('signal', s => { if (s.sym === UI.focus) { flash = 1; flashC = s.side === 'BUY' ? C.buy : C.sell; } });
@@ -134,87 +159,96 @@
       const w = O.w, h = O.h, t = now / 1000; ctx.clearRect(0, 0, w, h);
       const a = S.asset(UI.focus), o = VERD.by[UI.focus];
       if (!a || !o || !o.agents) { ctx.fillStyle = C.dim; ctx.font = `500 11px ${FONT}`; ctx.fillText('czekam na pierwszą ocenę…', 12, 24); return; }
-      const G = geo(w, h), fs = G.narrow ? 9.5 : 10.5;
-      edges = buildEdges(o, a); flash = Math.max(0, flash - dt * 0.7);
-      for (const k in pulse) pulse[k] = Math.max(0, pulse[k] - dt * 0.8);
-      // nagłówki kolumn
-      ctx.font = `600 9px ${FONT}`; ctx.fillStyle = C.dim; ctx.textBaseline = 'top'; ctx.textAlign = 'left';
-      ctx.fillText(G.narrow ? 'WEJŚCIA' : 'WEJŚCIA · wartość · zmiana 1 min', 8, 6);
-      ctx.textAlign = 'center'; ctx.fillText('AGENCI', G.xAg, 6); ctx.fillText('ROUTER', G.xR, 6);
-      ctx.textAlign = 'right'; ctx.fillText('DECYZJA', w - 8, 6);
-      // krawędzie
+      G = geo(w, h); const fs = G.narrow ? 9.5 : 10.5, A = o.agents, dirC = o.dir > 0 ? C.buy : C.sell;
+      if (!drag) yaw += dt * 0.18; flash = Math.max(0, flash - dt * 0.6); pulse.router = Math.max(0, (pulse.router || 0) - dt * 0.8);
+      for (const k in pulse) if (k !== 'router') pulse[k] = Math.max(0, pulse[k] - dt * 1.2);
+      const hvIn = hover && hover.startsWith('in:') ? hover.slice(3) : null, hvAg = hover && hover.startsWith('ag:') ? hover.slice(3) : null;
+      // nagłówki
+      ctx.textBaseline = 'top'; ctx.font = `600 9px ${FONT}`; ctx.fillStyle = C.dim;
+      ctx.textAlign = 'left'; ctx.fillText('WEJŚCIA · ' + UI.focus, 8, 5);
+      ctx.textAlign = 'center'; ctx.fillText('POWŁOKA AGENTÓW · otwór = Router', P.cx, 5);
+      ctx.textAlign = 'right'; ctx.fillText('WERDYKTY · wszystkie pary', w - 8, 5);
+      // poświata za torusem
+      const gl = ctx.createRadialGradient(P.cx, P.cy, 0, P.cx, P.cy, P.k * 1.7);
+      gl.addColorStop(0, hexA(vc(o.verdict), 0.10 + pulse.router * 0.15)); gl.addColorStop(0.55, 'rgba(76,201,240,0.04)'); gl.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = gl; ctx.fillRect(G.xIn, 0, G.xOut - G.xIn, h);
+      // linie wejście → sektor agenta (przez punkt na powierzchni torusa)
+      const anchor = g => { const k = sector(g), u = SECU(k); let best = null;
+        for (const dv of [0, 1.2, -1.2, 2.4, -2.4, 3.14]) { const q = proj(...tor(u, dv)); if (!best || q[2] < best[2]) best = q; } return best; };
+      const anc = {}; for (const g of AGS) anc[g] = anchor(g);
       ctx.lineCap = 'round';
-      for (const e of edges) { const A = nodes[e.from], B = nodes[e.to]; if (!A || !B) continue;
-        const rel = related(e, hover), m = Math.min(1, e.k);
-        ctx.strokeStyle = hexA(e.col, (e.dec && !e.c ? 0.5 : 0.10 + m * 0.65 + flash * 0.4) * (rel ? 1 : 0.18));
-        ctx.lineWidth = 0.6 + m * 3.2 + (e.dec && e.c ? 1 : 0);
-        curve(A, B.x !== undefined && e.to.startsWith('d:') ? { x: B.x - 6, y: B.y } : B); ctx.stroke();
-        if (m > 0.02 && Math.random() < (0.4 + m * 5) * dt && packets.length < 260) packets.push({ e: e.from + '>' + e.to, u: 0, sp: 0.45 + m * 0.9, col: e.col }); }
-      // pakiety płynące w prawo
-      const byKey = {}; for (const e of edges) byKey[e.from + '>' + e.to] = e;
-      for (let j = packets.length - 1; j >= 0; j--) { const p = packets[j], e = byKey[p.e]; p.u += p.sp * dt;
-        if (!e || p.u >= 1) { if (e) pulse[e.to] = Math.min(1, (pulse[e.to] || 0) + 0.08); packets.splice(j, 1); continue; }
-        const [x, y] = bez(nodes[e.from], nodes[e.to], p.u); ctx.globalAlpha = related(e, hover) ? 0.95 : 0.2;
-        ctx.fillStyle = p.col; ctx.beginPath(); ctx.arc(x, y, 1.9, 0, 6.283); ctx.fill(); }
+      for (const r of G.rows) { const n = r.n, rel = !hvIn || hvIn === n.id;
+        for (const g of n.to) { const c = contrib(o, a, n.id, g), m = Math.min(1, g === 'tarcza' ? Math.abs(c) * 1.6 : Math.abs(c) * (g === 'przewaga' ? 1 : 2.2));
+          const col = g === 'tarcza' ? C.warn : c >= 0 ? dirC : '#7d8aa3', B = anc[g], A0 = { x: r.x + 6, y: r.y };
+          const c1x = A0.x + (B[0] - A0.x) * 0.45, c2x = B[0] - (B[0] - A0.x) * 0.25;
+          ctx.strokeStyle = hexA(col, (0.06 + m * 0.55 + flash * 0.3) * (rel ? 1 : 0.15) * (hvAg && hvAg !== g ? 0.3 : 1)); ctx.lineWidth = 0.5 + m * 2.4;
+          ctx.beginPath(); ctx.moveTo(A0.x, A0.y); ctx.bezierCurveTo(c1x, A0.y, c2x, B[1], B[0], B[1]); ctx.stroke();
+          if (m > 0.03 && Math.random() < (0.3 + m * 4) * dt && packets.length < 220) packets.push({ r, g, u: 0, sp: 0.4 + m * 0.8, col }); } }
+      for (let j = packets.length - 1; j >= 0; j--) { const p = packets[j]; p.u += p.sp * dt; const B = anc[p.g];
+        if (p.u >= 1) { pulse['ag:' + p.g] = Math.min(1, (pulse['ag:' + p.g] || 0) + 0.15); packets.splice(j, 1); continue; }
+        const A0 = { x: p.r.x + 6, y: p.r.y }, c1x = A0.x + (B[0] - A0.x) * 0.45, c2x = B[0] - (B[0] - A0.x) * 0.25, u = p.u, iu = 1 - u;
+        const x = iu ** 3 * A0.x + 3 * iu * iu * u * c1x + 3 * iu * u * u * c2x + u ** 3 * B[0], y = iu ** 3 * A0.y + 3 * iu * iu * u * A0.y + 3 * iu * u * u * B[1] + u ** 3 * B[1];
+        ctx.globalAlpha = !hvIn || hvIn === p.r.n.id ? 0.95 : 0.15; ctx.fillStyle = p.col; ctx.beginPath(); ctx.arc(x, y, 1.8, 0, 6.283); ctx.fill(); }
       ctx.globalAlpha = 1;
-      // wejścia (lewa kolumna)
-      ctx.textBaseline = 'middle';
-      for (const n of IN) { const N = nodes['in:' + n.id], v = inputVal(o, a, n.id), hv = hover === 'in:' + n.id, y = N.y;
-        if (hv) { ctx.fillStyle = '#ffffff0d'; ctx.fillRect(2, y - N.rowH / 2 + 1, N.x + 4, N.rowH - 2); }
-        ctx.textAlign = 'left'; ctx.font = `500 ${fs}px ${FONT}`; ctx.fillStyle = '#aab6cc'; ctx.fillText(n.name, 8, y - (N.rowH > 26 ? 4 : 0));
-        ctx.textAlign = 'right'; ctx.font = `600 ${fs}px ${FONT}`; ctx.fillStyle = v.col;
-        const two = N.rowH > 26, dx = G.narrow ? 0 : 50; ctx.fillText(v.txt, N.x - 12 - (v.wide ? 0 : dx), y - (two ? 4 : 0));
-        if (v.wide) { if (two && v.d) { ctx.textAlign = 'left'; ctx.font = `500 ${fs - 2}px ${FONT}`; ctx.fillStyle = C.dim; ctx.fillText(v.d, 8, y + 8, N.x - 20); } }
-        else if (!G.narrow && v.d) { ctx.font = `500 ${fs - 1}px ${FONT}`; ctx.fillStyle = v.dcol || C.dim; ctx.fillText(v.d, N.x - 12, y - (N.rowH > 26 ? 4 : 0)); }
-        if (N.rowH > 26 && !v.wide) { const bw = N.x - 20, bx = 8, by = y + 7; ctx.fillStyle = '#141b29'; ctx.fillRect(bx, by, bw, 3);
-          const bv = Math.max(-1, Math.min(1, v.bar)); ctx.fillStyle = hexA(bv >= 0 ? C.buy : (n.id === 'Spread' || n.id === 'Makro' || n.id === 'Rynek' ? C.warn : C.sell), 0.8);
-          ctx.fillRect(bv >= 0 ? bx + bw / 2 : bx + bw / 2 + bv * bw / 2, by, Math.abs(bv) * bw / 2, 3); }
-        const act = Math.max(...n.to.map(g => Math.abs(contrib(o, a, n.id, g))));
-        ctx.fillStyle = '#0c1019'; ctx.strokeStyle = hexA(v.col === C.dim ? '#7d8aa3' : v.col, 0.4 + Math.min(0.6, act * 2)); ctx.lineWidth = 1.4;
-        ctx.beginPath(); ctx.arc(N.x, y, 4.5, 0, 6.283); ctx.fill(); ctx.stroke(); }
-      // agenci
-      const R = Math.max(11, Math.min(20, G.H / AGS.length * 0.3));
-      for (const g of AGS) { const N = nodes['ag:' + g], v = o.agents[g] || 0, col = g === 'tarcza' ? (v < 30 ? C.sell : v < 70 ? C.warn : C.buy) : vc(v), pl = pulse['ag:' + g] || 0;
-        const gl = ctx.createRadialGradient(N.x, N.y, 0, N.x, N.y, R * 2.4); gl.addColorStop(0, hexA(col, 0.18 + pl * 0.35)); gl.addColorStop(1, hexA(col, 0));
-        ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(N.x, N.y, R * 2.4, 0, 6.283); ctx.fill();
-        ctx.fillStyle = '#0c1019'; ctx.beginPath(); ctx.arc(N.x, N.y, R, 0, 6.283); ctx.fill();
-        ctx.strokeStyle = '#1c2537'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(N.x, N.y, R, 0, 6.283); ctx.stroke();
-        ctx.strokeStyle = col; ctx.beginPath(); ctx.arc(N.x, N.y, R, -Math.PI / 2, -Math.PI / 2 + v / 100 * 6.283); ctx.stroke();
-        ctx.textAlign = 'center'; ctx.fillStyle = col; ctx.font = `800 ${R > 15 ? 12 : 10}px ${FONT}`; ctx.fillText(String(v), N.x, N.y + 0.5);
-        ctx.fillStyle = hover === 'ag:' + g ? '#fff' : C.ink; ctx.font = `600 ${fs - 0.5}px ${FONT}`; ctx.textBaseline = 'top';
-        ctx.fillText(VERD.agents.find(x => x.id === g).name, N.x, N.y + R + 3); ctx.textBaseline = 'middle'; }
-      // router
-      { const N = nodes.router, v = o.verdict, col = vc(v), RR = R * 1.45, pl = pulse.router || 0, br = 1 + Math.sin(t * 2.2) * 0.04;
-        const gl = ctx.createRadialGradient(N.x, N.y, 0, N.x, N.y, RR * 3); gl.addColorStop(0, hexA(col, 0.28 + pl * 0.4 + flash * 0.3)); gl.addColorStop(1, hexA(col, 0));
-        ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(N.x, N.y, RR * 3, 0, 6.283); ctx.fill();
-        ctx.fillStyle = '#0c1019'; ctx.beginPath(); ctx.arc(N.x, N.y, RR * br, 0, 6.283); ctx.fill();
-        ctx.strokeStyle = '#1c2537'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(N.x, N.y, RR * br, 0, 6.283); ctx.stroke();
-        ctx.strokeStyle = col; ctx.beginPath(); ctx.arc(N.x, N.y, RR * br, -Math.PI / 2, -Math.PI / 2 + v / 100 * 6.283); ctx.stroke();
-        ctx.textAlign = 'center'; ctx.fillStyle = col; ctx.font = `800 ${RR > 22 ? 18 : 14}px ${FONT}`; ctx.fillText(String(v), N.x, N.y - 1);
-        ctx.font = `700 ${fs - 1}px ${FONT}`; ctx.fillStyle = o.dir > 0 ? C.buy : C.sell; ctx.fillText(o.dir > 0 ? '▲ KUP' : '▼ SPRZ.', N.x, N.y + RR + 9);
-        if (flash > 0) { ctx.strokeStyle = hexA(flashC, flash * 0.8); ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(N.x, N.y, RR + (1 - flash) * 40, 0, 6.283); ctx.stroke();
-          ctx.fillStyle = hexA(flashC, flash); ctx.font = `800 ${fs}px ${FONT}`; ctx.fillText('SYGNAŁ ' + (flashC === C.buy ? 'KUP' : 'SPRZEDAJ'), N.x, N.y - RR - 12); } }
-      // decyzje
-      const bw = G.narrow ? 76 : w > 900 ? 142 : 116;
-      for (const d of DEC) { const N = nodes['d:' + d], on = o.decision === d, pl = pulse['d:' + d] || 0,
-          col = d === 'ALERT' ? C.buy : d === 'OBSERWUJ' ? C.warn : d === 'BLOKADA' ? C.sell : '#7d8aa3';
-        const x = N.x - 6, y = N.y - N.h / 2 + 2, hh = N.h - 4;
-        ctx.fillStyle = on ? hexA(col, 0.16 + pl * 0.3) : '#0f1522'; ctx.strokeStyle = on ? col : '#1c2537'; ctx.lineWidth = on ? 1.5 : 1;
-        ctx.beginPath(); ctx.roundRect(x, y, bw, hh, 6); ctx.fill(); ctx.stroke();
-        ctx.textAlign = 'left'; ctx.fillStyle = on ? col : C.dim; ctx.font = `700 ${fs - 0.5}px ${FONT}`; ctx.fillText(d, x + 8, N.y);
-        const lw = ctx.measureText(d).width; ctx.font = `500 ${fs - 2}px ${FONT}`;
-        if (x + 8 + lw + 8 + ctx.measureText(DESC[d]).width < x + bw - 6) { ctx.textAlign = 'right'; ctx.fillStyle = C.dim; ctx.fillText(DESC[d], x + bw - 6, N.y); } }
-      // szanse TP / SL / brak (model, nie historia)
-      { const P = o.probs || { tp: 0, sl: 0, none: 1 }, y0 = nodes['d:BLOKADA'].y + G.dH / 2 + 18, x = w - bw - 14, ww = bw + 6;
-        if (y0 + 58 < h) {
-          ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.font = `600 9px ${FONT}`; ctx.fillStyle = C.dim; ctx.fillText('SZANSE · model MC', x, y0);
-          [['TP 3R', P.tp, C.buy], ['SL 1R', P.sl, C.sell], ['brak', P.none, '#7d8aa3']].forEach(([l, p, c], i) => { const yy = y0 + 14 + i * 15;
-            ctx.fillStyle = C.ink; ctx.font = `500 ${fs - 1}px ${FONT}`; ctx.fillText(l, x, yy); ctx.textAlign = 'right'; ctx.fillText(Math.round(p * 100) + '%', x + ww, yy); ctx.textAlign = 'left';
-            ctx.fillStyle = '#141b29'; ctx.fillRect(x, yy + 11, ww, 2.5); ctx.fillStyle = c; ctx.fillRect(x, yy + 11, ww * p, 2.5); });
-          ctx.textBaseline = 'middle'; } }
-      // stopka: legenda kolorów
+      // punkty torusa (od najdalszych)
+      const pts = [];
+      for (const p of TP) { const g = AGS[p.sec], v = A[g] || 50, str = g === 'tarcza' ? (100 - v) / 100 : Math.abs(v - 50) / 50;
+        const br = 1 + Math.sin(t * 1.4 + p.s) * 0.015 + (pulse['ag:' + g] || 0) * 0.04, [x, y, z] = tor(p.u, p.v, RN * br), q = proj(x, y, z);
+        pts.push([q[0], q[1], q[2], q[3], g, v, str, p]); }
+      pts.sort((A1, B1) => B1[2] - A1[2]);
+      for (const [x, y, z, s, g, v, str, p] of pts) {
+        const depth = Math.max(0, Math.min(1, (1.6 - z) / 3.2)), hl = hvAg ? (g === hvAg ? 1 : 0.35) : 1;
+        const tw = 0.6 + 0.4 * Math.sin(t * 2 + p.s * 3), mix = Math.min(1, 0.25 + str * 0.9);
+        ctx.fillStyle = mix > 0.35 ? hexA(agCol(g, v), (0.25 + depth * 0.75) * tw * hl * Math.max(0.6, mix)) : `rgba(150,190,255,${((0.18 + depth * 0.65) * tw * hl).toFixed(3)})`;
+        const sz = (1 + depth * 1.8) * s; ctx.fillRect(x - sz / 2, y - sz / 2, sz, sz); }
+      // igły sektorów (siła agenta) i etykiety
+      labels = [];
+      AGS.forEach((g, k) => { const v = A[g] || 50, str = g === 'tarcza' ? (100 - v) / 100 : Math.abs(v - 50) / 50, col = agCol(g, v), u0 = SECU(k);
+        const n = Math.round(4 + str * 16);
+        for (let i = 0; i < n; i++) { const u = u0 + (i / n - 0.5) * 0.8, vv = (Math.sin(i * 12.9898) * 0.5) * 1.2, L = RN * (0.25 + str * 1.3) * (0.6 + 0.4 * Math.sin(t * 3 + i));
+          const b = tor(u, vv), e = tor(u, vv, RN + L), pb = proj(...b), pe = proj(...e), depth = Math.max(0, Math.min(1, (1.6 - pe[2]) / 3.2));
+          ctx.strokeStyle = hexA(col, (0.15 + depth * 0.6) * (hvAg && hvAg !== g ? 0.3 : 1)); ctx.lineWidth = 1;
+          ctx.beginPath(); ctx.moveTo(pb[0], pb[1]); ctx.lineTo(pe[0], pe[1]); ctx.stroke(); }
+        const lp = proj(...tor(u0, Math.PI / 2, RN * 1.9)); labels.push({ g, x: lp[0], y: lp[1], z: lp[2], v, col }); });
+      // etykiety agentów (z przodu jaśniejsze)
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      for (const l of labels) { const depth = Math.max(0.35, Math.min(1, (1.6 - l.z) / 3.2)), on = hvAg === l.g;
+        ctx.font = `600 ${fs - 0.5}px ${FONT}`; ctx.fillStyle = hexA(on ? '#ffffff' : '#d7e0ef', depth); ctx.fillText(agName(l.g), l.x, l.y - 7);
+        ctx.font = `800 ${fs + 1}px ${FONT}`; ctx.fillStyle = hexA(l.col, depth); ctx.fillText(String(l.v), l.x, l.y + 6); }
+      // Router w otworze
+      { const v = o.verdict, col = vc(v), rr = P.k * 0.26, br = 1 + Math.sin(t * 2.2) * 0.03;
+        ctx.strokeStyle = '#1c2537'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(P.cx, P.cy, rr * br, 0, 6.283); ctx.stroke();
+        ctx.strokeStyle = col; ctx.beginPath(); ctx.arc(P.cx, P.cy, rr * br, -Math.PI / 2, -Math.PI / 2 + v / 100 * 6.283); ctx.stroke();
+        ctx.fillStyle = col; ctx.font = `800 ${rr > 24 ? 20 : 15}px ${FONT}`; ctx.fillText(String(v), P.cx, P.cy - 4);
+        ctx.font = `700 ${fs - 1.5}px ${FONT}`; ctx.fillStyle = o.decision === 'BLOKADA' ? C.sell : o.decision === 'POMIŃ' ? C.dim : col; ctx.fillText(o.decision, P.cx, P.cy + rr * 0.45);
+        ctx.fillStyle = dirC; ctx.fillText(o.dir > 0 ? '▲ KUP' : '▼ SPRZEDAJ', P.cx, P.cy - rr * 0.62);
+        if (flash > 0) { ctx.strokeStyle = hexA(flashC, flash * 0.8); ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(P.cx, P.cy, P.k * (1.1 + (1 - flash) * 0.5), P.k * (1.1 + (1 - flash) * 0.5) * Math.cos(pitch) + 6, 0, 0, 6.283); ctx.stroke();
+          ctx.fillStyle = hexA(flashC, flash); ctx.font = `800 ${fs}px ${FONT}`; ctx.fillText('SYGNAŁ ' + (flashC === C.buy ? 'KUP' : 'SPRZEDAJ'), P.cx, P.cy - P.k * 0.95); } }
+      // wejścia: nazwa, wartość, mini-wykres
+      for (const r of G.rows) { const n = r.n, v = inputVal(o, a, n.id), on = hvIn === n.id, y = r.y, two = r.rowH > 24;
+        if (on) { ctx.fillStyle = '#ffffff0d'; ctx.fillRect(2, y - r.rowH / 2 + 1, r.x + 4, r.rowH - 2); }
+        ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.font = `500 ${fs - 0.5}px ${FONT}`; ctx.fillStyle = '#aab6cc'; ctx.fillText(n.name, 8, two ? y - 6 : y);
+        ctx.textAlign = 'right'; ctx.font = `600 ${fs - 0.5}px ${FONT}`; ctx.fillStyle = v.col; ctx.fillText(v.txt, r.x - 8, two ? y - 6 : y);
+        if (two) spark(8, y + 1, r.x - 16, Math.min(12, r.rowH - 14), (spk[UI.focus] || {})[n.id], hexA(v.col === C.dim ? '#7d8aa3' : v.col === C.ink ? '#7d8aa3' : v.col, 0.85));
+        ctx.fillStyle = '#0c1019'; ctx.strokeStyle = hexA(v.col === C.dim || v.col === C.ink ? '#7d8aa3' : v.col, 0.8); ctx.lineWidth = 1.3; ctx.beginPath(); ctx.arc(r.x + 6, y, 3.5, 0, 6.283); ctx.fill(); ctx.stroke(); }
+      // werdykty wszystkich par po prawej + linia z torusa do wybranej
+      const L = VERD.list(), cw = w - G.xOut - 10, chh = Math.min(34, (G.H - 6) / L.length - 4); cards = [];
+      L.forEach((q, i) => { const x = G.xOut + 2, y = G.top + 4 + i * (chh + 4), foc = q.sym === UI.focus, col = vc(q.verdict), hv = hover === 'card:' + q.sym;
+        cards.push({ sym: q.sym, x, y, w: cw, h: chh });
+        ctx.fillStyle = foc ? hexA(col, 0.14) : hv ? '#141b29' : '#0f1522'; ctx.strokeStyle = foc ? col : '#1c2537'; ctx.lineWidth = foc ? 1.4 : 1;
+        ctx.beginPath(); ctx.roundRect(x, y, cw, chh, 5); ctx.fill(); ctx.stroke();
+        ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.font = `700 ${fs - 0.5}px ${FONT}`; ctx.fillStyle = C.asset[q.sym] || C.ink; ctx.fillText(q.sym, x + 7, y + chh * (chh > 26 ? 0.33 : 0.5));
+        ctx.textAlign = 'right'; ctx.font = `800 ${fs + 1}px ${FONT}`; ctx.fillStyle = col; ctx.fillText(String(q.verdict), x + cw - 7, y + chh / 2);
+        if (chh > 26) { ctx.textAlign = 'left'; ctx.font = `600 ${fs - 2}px ${FONT}`; ctx.fillStyle = q.decision === 'BLOKADA' ? C.sell : q.decision === 'POMIŃ' ? C.dim : col;
+          ctx.fillText(`${q.decision} · ${q.dir > 0 ? '▲ KUP' : '▼ SPRZ.'}`, x + 7, y + chh * 0.72); }
+        if (foc) { const sp = proj(...tor(-yaw, 0, RN)); let best = sp; for (let k = 0; k < 24; k++) { const q2 = proj(...tor(k / 24 * 6.283, 0, RN)); if (q2[0] > best[0]) best = q2; }
+          const ex = best[0] + 4, ey = best[1]; ctx.strokeStyle = hexA(col, 0.55 + pulse.router * 0.4); ctx.lineWidth = 1.6;
+          ctx.beginPath(); ctx.moveTo(ex, ey); ctx.bezierCurveTo(ex + (x - ex) * 0.6, ey, x - (x - ex) * 0.3, y + chh / 2, x - 1, y + chh / 2); ctx.stroke();
+          const u = (t * 0.6) % 1; ctx.fillStyle = col; ctx.beginPath(); ctx.arc(ex + (x - ex) * u, ey + (y + chh / 2 - ey) * (u * u * (3 - 2 * u)), 2, 0, 6.283); ctx.fill(); } });
+      // stopka
       ctx.textAlign = 'left'; ctx.textBaseline = 'bottom'; ctx.font = `500 9px ${FONT}`; ctx.fillStyle = C.dim;
-      if (w > 420) ctx.fillText(`linia w kolorze kierunku = za werdyktem · szara = przeciw · żółta = ryzyko${S.mode === 'sim' ? ' · dane: SYMULACJA' : ''}`, 8, h - 3);
+      const P2 = o.probs || { tp: 0, sl: 0 };
+      if (w > 480) ctx.fillText(`kolor kierunku = za werdyktem · szary = przeciw · żółty = ryzyko · szansa TP ${Math.round(P2.tp * 100)}% / SL ${Math.round(P2.sl * 100)}% (model MC)${S.mode === 'sim' ? ' · dane: SYMULACJA' : ''} · przeciągnij: obrót`, 8, h - 2);
     }
   });
 }
