@@ -250,12 +250,24 @@ ipcMain.handle('fx:cmd', async (e, name, args) => {
   if (name === 'hello') { setTimeout(() => { broker.replay(); const c = calendar.get(); toPage({ type: 'calendar', ...c }); if (lastBacktest) toPage({ type: 'backtest', data: lastBacktest }); pushTrade(); }, 50); return broker.status(); }
   if (name === 'account' || name === 'trade-open') return openTradeWindow();
   if (name === 'kill') return emergencyStop();
+  if (name === 'set-account') return switchAccount(args && args.id);
   if (name === 'backtest') return backtest(!!(args && args.real));
   if (name === 'strategy') { const id = args && args.id; if (STRAT.BY[id] && cfg.strategy !== id) { cfg.strategy = id; save(); buildMenuSoon(); } return; }
   if (name === 'cancel-order') return cancelOrder(args && args.id);
   if (name === 'backtest-open') { const d = lastBacktest && lastBacktest.dir; if (d) shell.openPath(d); return; }
   return null;
 });
+// przełączenie konta z panelu Portfel: tylko konto z listy tokenu; handel wyłączany; LIVE wymaga potwierdzenia
+async function switchAccount(id) {
+  const a = broker.accounts.find(x => x.id === Number(id));
+  if (!a) return { error: 'Nie ma takiego konta.' };
+  if (broker.account && broker.account.id === a.id) return { ok: true };
+  if (a.isLive) {
+    const r = await dialog.showMessageBox(win, { type: 'warning', buttons: ['Anuluj', 'Przełącz na LIVE'], defaultId: 0, cancelId: 0, message: `Przełączyć na konto LIVE ${a.login}?`, detail: 'To konto z prawdziwymi pieniędzmi. Handel aplikacji zostanie wyłączony; włączysz go ręcznie w oknie Konto i handel (⌥⌘T).' });
+    if (r.response !== 1) return { error: 'Anulowano.' };
+  }
+  trader.setSettings({ enabled: false }); broker.setAccount(a.id); return { ok: true };
+}
 ipcMain.on('fx:signal', (e, sig) => {
   if (!fromMain(e) || !sig || typeof sig.sym !== 'string') return;
   notifySignal(sig);
