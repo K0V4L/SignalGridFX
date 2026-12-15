@@ -88,13 +88,15 @@ async function confirmTrade(sig, text, st) {
 // zmiany ustawień handlu; konto live i automat wymagają wyraźnej zgody
 async function setTrade(patch) {
   const cur = trader.status(), a = broker.account;
+  const autoNow = patch.exec === 'auto' && cur.settings.exec !== 'auto';
   if (patch.enabled === true && !cur.settings.enabled && a) {
-    const r = await dialog.showMessageBox(tradeWin || win, { type: 'warning', buttons: [a.isLive ? 'Włącz handel na koncie LIVE' : 'Włącz handel na demo', 'Anuluj'], defaultId: 1, cancelId: 1,
-      message: a.isLive ? 'Włączyć handel prawdziwymi pieniędzmi?' : 'Włączyć handel na koncie demo?',
-      detail: `Konto ${a.isLive ? 'LIVE' : 'demo'} ${a.login}. Start w trybie z potwierdzeniem każdego zlecenia. Ryzyko ${cur.settings.riskPct}% salda na transakcję, dzienny limit straty ${cur.settings.dailyLossPct}%, maks. ${cur.settings.maxOpen} pozycje, dźwignia do 1:${cur.settings.maxLeverage}. Trailing stop: ${cur.settings.trailOn ? `włączony (break-even po ${cur.settings.trailBeR} × SL, potem ${cur.settings.trailAtr} × ATR za ceną)` : 'wyłączony'}. Wyłącznik awaryjny: ⌥⌘K.\n\nReguły sygnałów nie mają potwierdzonej przewagi. To nie jest porada inwestycyjna.` });
+    const r = await dialog.showMessageBox(tradeWin || win, { type: 'warning', buttons: [a.isLive ? 'Włącz handel na koncie LIVE' : autoNow ? 'Włącz handel automatyczny na demo' : 'Włącz handel na demo', 'Anuluj'], defaultId: 1, cancelId: 1,
+      message: a.isLive ? 'Włączyć handel prawdziwymi pieniędzmi?' : autoNow ? 'Włączyć handel automatyczny na koncie demo?' : 'Włączyć handel na koncie demo?',
+      detail: `Konto ${a.isLive ? 'LIVE' : 'demo'} ${a.login}. ${autoNow && !a.isLive ? 'Zlecenia będą składane bez pytania przy każdym sygnale spełniającym warunki.' : 'Start w trybie z potwierdzeniem każdego zlecenia.'} Ryzyko ${cur.settings.riskPct}% salda na transakcję, dzienny limit straty ${cur.settings.dailyLossPct}%, maks. ${cur.settings.maxOpen} pozycje, dźwignia do 1:${cur.settings.maxLeverage}. Trailing stop: ${cur.settings.trailOn ? `włączony (break-even po ${cur.settings.trailBeR} × SL, potem ${cur.settings.trailAtr} × ATR za ceną)` : 'wyłączony'}. Wyłącznik awaryjny: ⌥⌘K.\n\nReguły sygnałów nie mają potwierdzonej przewagi. To nie jest porada inwestycyjna.` });
     if (r.response !== 0) return { error: 'Anulowano.' };
+    if (autoNow && !a.isLive) { const res = trader.setSettings(patch); pushTrade(); return res; } // jedno okienko zamiast dwóch
   }
-  if (patch.exec === 'auto' && cur.settings.exec !== 'auto') {
+  if (autoNow) {
     const r = await dialog.showMessageBox(tradeWin || win, { type: 'warning', buttons: ['Włącz automat', 'Anuluj'], defaultId: 1, cancelId: 1,
       message: `Włączyć automat${a && a.isLive ? ' na koncie LIVE' : ''}?`, detail: `Zlecenia będą składane bez pytania przy każdym sygnale spełniającym warunki. Limity zostają: ryzyko ${cur.settings.riskPct}%, dzienna strata ${cur.settings.dailyLossPct}%, maks. ${cur.settings.maxOpen} pozycje, dźwignia do 1:${cur.settings.maxLeverage}. Wyłącznik awaryjny: ⌥⌘K.` });
     if (r.response !== 0) return { error: 'Anulowano.' };
@@ -156,6 +158,9 @@ function buildMenu() {
       { type: 'separator' },
       { label: 'Handel włączony', type: 'checkbox', checked: st.enabled, enabled: ct.state === 'live', click: async () => { const r = await setTrade({ enabled: !st.enabled }); if (r.error && r.error !== 'Anulowano.') dialog.showMessageBox(win, { type: 'info', message: r.error }); buildMenu(); } },
       { label: 'Z potwierdzeniem', type: 'radio', checked: st.exec === 'confirm', enabled: st.enabled, click: async () => { await setTrade({ exec: 'confirm' }); buildMenu(); } },
+      { label: 'Handel automatyczny (demo)', type: 'checkbox', checked: st.enabled && st.exec === 'auto', enabled: ct.state === 'live' && !!ct.account && !ct.account.isLive,
+        click: async () => { const on = st.enabled && st.exec === 'auto'; const r = await setTrade(on ? { enabled: false } : { enabled: true, exec: 'auto' }); if (r.error && r.error !== 'Anulowano.') dialog.showMessageBox(win, { type: 'info', message: r.error }); buildMenu(); } },
+      { type: 'separator' },
       { label: 'Automat', type: 'radio', checked: st.exec === 'auto', enabled: st.enabled, click: async () => { const r = await setTrade({ exec: 'auto' }); if (r.error && r.error !== 'Anulowano.') dialog.showMessageBox(win, { type: 'info', message: r.error }); buildMenu(); } },
       { type: 'separator' },
       { label: 'Wyłącznik awaryjny (STOP)', accelerator: 'Alt+CmdOrCtrl+K', click: emergencyStop }

@@ -31,7 +31,18 @@ test('domyślnie wyłączony; po włączeniu tylko tryb z potwierdzeniem', async
   assert.strictEqual(T.status().settings.enabled, false);
   assert.deepStrictEqual(await T.onSignal(sig()), { skip: 'handel wyłączony' }); assert.strictEqual(B.orders.length, 0);
   assert.ok(T.setSettings({ enabled: true }).ok); assert.strictEqual(T.status().settings.exec, 'confirm');
-  assert.match(T.setSettings({ exec: 'auto' }).error, /5 potwierdzonych/);
+  assert.ok(T.setSettings({ exec: 'auto' }).ok, 'na demo automat od razu');
+});
+
+test('demo: suwak „Handel automatyczny” włącza automat jednym krokiem; live nadal wymaga 5 potwierdzeń', async () => {
+  const B = stubBroker(); let asked = 0; const T = mk(B, { confirm: async () => { asked++; return true; } });
+  const r = T.setSettings({ enabled: true, exec: 'auto' });
+  assert.ok(r.ok); assert.strictEqual(r.settings.exec, 'auto'); assert.strictEqual(T.status().gates.autoFree, true);
+  assert.ok((await T.onSignal(sig())).ok); assert.strictEqual(asked, 0, 'bez okienka'); assert.strictEqual(B.orders.length, 1);
+  const L = stubBroker({ account: { id: 222, login: 7001, isLive: true } }), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sgfx-t-'));
+  fs.writeFileSync(path.join(dir, 'handel.json'), JSON.stringify({ counters: { demoClosed: 10, confirmed: { 222: 4 } } }));
+  const T2 = createTrader({ dir, broker: L, now: () => NOW, confirm: async () => true });
+  assert.match(T2.setSettings({ enabled: true, exec: 'auto' }).error, /5 potwierdzonych/); assert.strictEqual(T2.status().settings.exec, 'confirm');
 });
 
 test('wielkość pozycji z ryzyka % i odległości SL; dźwignia najwyżej 1:10', () => {

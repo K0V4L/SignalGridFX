@@ -1,7 +1,8 @@
 // Handel na koncie IC Markets przez cTrader (domyślnie WYŁĄCZONY). Logika limitów i zleceń, bez interfejsu.
 // Kolejność wymuszona: konto demo → tryb z potwierdzeniem → automat.
 //   - konto live można włączyć dopiero po 10 zamkniętych transakcjach aplikacji na koncie demo,
-//   - automat na danym koncie dopiero po 5 zleceniach potwierdzonych ręcznie na tym koncie.
+//   - automat na koncie live dopiero po 5 zleceniach potwierdzonych ręcznie na tym koncie;
+//     na koncie demo automat można włączyć od razu (decyzja użytkownika, 15.12.2026).
 // Limity: ryzyko na transakcję w % salda (wielkość z odległości SL), dzienna strata w % (potem blokada do północy),
 // maks. 3 pozycje, jedna na parę, dźwignia najwyżej 1:10 (łączna wartość pozycji ≤ 10 × saldo).
 // SL/TP idą razem ze zleceniem do brokera; gdy pozycja nie ma ich po wykonaniu, aplikacja je dopisuje albo zamyka pozycję.
@@ -51,7 +52,8 @@ function createTrader({ dir, broker, confirm = async () => false, notify = () =>
     return st.day.halted;
   }
   function gates() { const a = acct(); const conf = a ? (st.counters.confirmed[a.id] || 0) : 0;
-    return { demoClosed: st.counters.demoClosed, liveUnlocked: st.counters.demoClosed >= GATE.demoClosed, confirmedHere: conf, autoUnlocked: conf >= GATE.confirmed, need: GATE }; }
+    const demo = !!a && !a.isLive;
+    return { demoClosed: st.counters.demoClosed, liveUnlocked: st.counters.demoClosed >= GATE.demoClosed, confirmedHere: conf, autoUnlocked: demo || conf >= GATE.confirmed, autoFree: demo, need: GATE }; }
 
   // Wielkość pozycji (jednostki) z ryzyka i odległości SL, z limitem dźwigni i krokami wolumenu symbolu.
   function size(sig) {
@@ -178,12 +180,12 @@ function createTrader({ dir, broker, confirm = async () => false, notify = () =>
       if (!a || !broker.connected()) return { error: 'Najpierw połącz się z kontem cTrader.' };
       if (a.isLive && !gates().liveUnlocked) return { error: `Konto live odblokuje się po ${GATE.demoClosed} zamkniętych transakcjach na koncie demo (teraz ${st.counters.demoClosed}).` };
       s.enabled = true; s.accountId = a.id; s.exec = 'confirm';
-      hist('ustawienia', `Handel włączony na koncie ${a.isLive ? 'LIVE' : 'demo'} ${a.login} · tryb z potwierdzeniem`);
+      hist('ustawienia', `Handel włączony na koncie ${a.isLive ? 'LIVE' : 'demo'} ${a.login}${patch.exec === 'auto' ? '' : ' · tryb z potwierdzeniem'}`);
     } else if (patch.enabled === false && s.enabled) { s.enabled = false; hist('ustawienia', 'Handel wyłączony.'); }
     if (patch.exec === 'auto' && s.exec !== 'auto') {
       if (!s.enabled) return { error: 'Najpierw włącz handel (tryb z potwierdzeniem).' };
       if (!gates().autoUnlocked) return { error: `Automat odblokuje się po ${GATE.confirmed} potwierdzonych zleceniach na tym koncie (teraz ${gates().confirmedHere}).` };
-      s.exec = 'auto'; hist('ustawienia', 'Automat włączony.');
+      s.exec = 'auto'; hist('ustawienia', a && !a.isLive ? 'Automat włączony (konto demo: bez wymogu 5 potwierdzeń).' : 'Automat włączony.');
     } else if (patch.exec === 'confirm' && s.exec !== 'confirm') { s.exec = 'confirm'; hist('ustawienia', 'Tryb z potwierdzeniem.'); }
     changed(); return { ok: true, settings: { ...s } };
   }
