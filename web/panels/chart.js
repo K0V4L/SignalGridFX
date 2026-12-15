@@ -5,7 +5,9 @@
    (3h i 3D sklejone z H1 i D1), a w symulacji są wygenerowane. */
 {
   let O, ctx, tabs, cwEl, last = 0, tf = CHART_TF.DEFAULT;
-  const N = 90, cache = {}; // cache[sym|tf] = { bars, at, busy, err, sim }
+  const N_MIN = 20, N_MAX = 350, cache = {}; let N = 90; // N: ile świec widać (kółko myszy nad wykresem zmienia)
+  try { const v = +localStorage.getItem('sgfx-wykres-n'); if (v >= N_MIN && v <= N_MAX) N = v; } catch (e) {}
+  const cache0 = cache; // cache[sym|tf] = { bars, at, busy, err, sim }
   try { const v = localStorage.getItem('sgfx-wykres-tf'); if (v && CHART_TF.BY[v]) tf = v; } catch (e) {}
   UI.css('ch-css', `.ch-t{position:absolute;left:0;right:0;top:0;display:flex;gap:4px;padding:6px 8px;flex-wrap:wrap;z-index:2;align-items:center}
 .ch-t button{font:600 10.5px var(--mono);color:var(--dim);background:#111827;border:1px solid var(--line);border-radius:6px;padding:3px 7px;cursor:pointer}
@@ -16,7 +18,7 @@
   const liveFx = () => SIM.mode === 'live' && window.fx && typeof window.fx.chart === 'function';
   // symulacja: losowe świece kończące się na bieżącej cenie, z czasem dopasowanym do symulowanych świec M15
   function simSeries(a, id) {
-    const x = CHART_TF.BY[id], n = 200, v = a.vol * Math.sqrt(x.ms / (15 * 60e3)), ref = (a.cur || a.bars[a.bars.length - 1] || { t: Date.now() }).t;
+    const x = CHART_TF.BY[id], n = 450, v = a.vol * Math.sqrt(x.ms / (15 * 60e3)), ref = (a.cur || a.bars[a.bars.length - 1] || { t: Date.now() }).t;
     let tEnd = Math.floor(ref / x.ms) * x.ms; if (x.base === 'MN1') { const d = new Date(ref); tEnd = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1); }
     const out = []; let c = a.bid;
     for (let i = 0; i < n; i++) {
@@ -35,7 +37,7 @@
     if (!e) e = cache[k] = { bars: null, at: 0 };
     if (!e.busy && Date.now() - e.at > (e.err ? 15e3 : every)) {
       e.busy = true; e.at = Date.now();
-      window.fx.chart(a.sym, id, 200).then(b => { e.busy = false; if (Array.isArray(b) && b.length) { e.bars = b; e.err = null; } else e.err = 'brak świec'; })
+      window.fx.chart(a.sym, id, 400).then(b => { e.busy = false; if (Array.isArray(b) && b.length) { e.bars = b; e.err = null; } else e.err = 'brak świec'; })
         .catch(err => { e.busy = false; e.err = err && err.message || 'błąd'; });
     }
     return e;
@@ -45,12 +47,12 @@
     const e = load(a, tf); if (!e.bars) return null;
     if (e.sim) { const lb = e.bars[e.bars.length - 1]; lb.c = a.bid; lb.h = Math.max(lb.h, a.bid); lb.l = Math.min(lb.l, a.bid); }
     else CHART_TF.applyTick(tf, e.bars, a.bid, a.quoteT || Date.now());
-    if (e.bars.length > 400) e.bars.splice(0, e.bars.length - 400);
+    if (e.bars.length > 450) e.bars.splice(0, e.bars.length - 450);
     return e.bars;
   }
   // symulacja: nowa świeca na każdym zamknięciu symulowanej świecy (co 3 s)
   SIM.on('bar', () => { if (SIM.mode !== 'sim') return; for (const k in cache) { const e = cache[k]; if (!e || !e.sim) continue; const lb = e.bars[e.bars.length - 1];
-    e.bars.push({ t: CHART_TF.nextStart(k.split('|')[1], lb.t), o: lb.c, h: lb.c, l: lb.c, c: lb.c }); if (e.bars.length > 400) e.bars.shift(); } });
+    e.bars.push({ t: CHART_TF.nextStart(k.split('|')[1], lb.t), o: lb.c, h: lb.c, l: lb.c, c: lb.c }); if (e.bars.length > 450) e.bars.shift(); } });
   function draw() {
     const a = SIM.asset(UI.focus); if (!a) return;
     const w = O.w, h = O.h, X = CHART_TF.BY[tf], nat = native(tf), src = barsFor(a);
@@ -91,7 +93,7 @@
     for (const [p, col] of [[a.bid, C.sell], [a.ask, C.buy]]) { ctx.fillStyle = col; ctx.fillRect(w - R, y(p) - 7, R - 2, 14); ctx.fillStyle = '#07090f'; ctx.textAlign = 'left'; ctx.fillText(p.toFixed(a.digits), w - R + 3, y(p)); }
     ctx.fillStyle = C.dim; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
     const note = SIM.mode === 'live' ? (nat ? '' : ' · sygnały liczone na M15/M5') : nat ? ' (symulacja: świeca = 3 s)' : ' (symulacja: świece losowe)';
-    ctx.fillText(`${a.sym} · ${X.name}${note} · EMA20 ━ EMA50 ━ · ▲ KUP ▼ SPRZEDAJ (szare: wyciszone)`, L, h - 2);
+    ctx.fillText(`${a.sym} · ${X.name}${note} · ${bars.length} świec · EMA20 ━ EMA50 ━ · ▲ KUP ▼ SPRZEDAJ (szare: wyciszone)`, L, h - 2);
   }
   Panels.register('chart', {
     init(body) {
@@ -104,6 +106,18 @@
         else if (d.tf && CHART_TF.BY[d.tf]) { tf = d.tf; try { localStorage.setItem('sgfx-wykres-tf', tf); } catch (err) {} mark(); draw(); } });
       cwEl = document.createElement('div'); cwEl.className = 'ch-c'; body.append(tabs, cwEl); O = UI.canvas(cwEl); ctx = O.ctx;
       new ResizeObserver(() => { cwEl.style.top = tabs.offsetHeight + 'px'; }).observe(tabs);
+      // kółko myszy / gest na gładziku nad wykresem: w górę = przybliż (mniej, większe świece), w dół = oddal (więcej, mniejsze)
+      let acc = 0, saveT = 0;
+      cwEl.addEventListener('wheel', e => {
+        e.preventDefault();
+        const d = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY; acc += d;
+        if (Math.abs(acc) < 4) return;
+        const n = Math.round(UI.clamp(N * Math.exp(acc * 0.0025), N_MIN, N_MAX)); acc = 0;
+        if (n === N) return; N = n; draw();
+        clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem('sgfx-wykres-n', N); } catch (err) {} }, 400);
+      }, { passive: false });
+      cwEl.addEventListener('dblclick', () => { N = 90; draw(); try { localStorage.setItem('sgfx-wykres-n', N); } catch (err) {} });
+      cwEl.title = 'Kółko myszy: przybliż / oddal świece · dwuklik: widok domyślny';
       mark(); UI.onFocus(() => { mark(); draw(); });
     },
     frame(now) { if (now - last > 250) { last = now; draw(); } }
