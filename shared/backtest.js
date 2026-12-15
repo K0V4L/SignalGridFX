@@ -72,7 +72,7 @@
       for (const k in variants) {
         const v = variants[k]; if (v.open) continue;
         if ((tClose - v.lastSig) / 1000 < FX.CFG.cooldownSec) continue;
-        if (k[0] === 'B' && !FX.passH4(side, tr)) continue;
+        if (k[0] === 'B' && !STRAT.h4Pass(strat, side, tr)) continue;
         if (v.trail && !tc.on) continue;
         v.lastSig = tClose;
         v.open = { side, t: nb.t, i0: i + 1, entry, sl: L.sl, tp: L.tp, exp: s.exp, score: s.score, h4: tr ? (tr.up ? 'wzrost' : 'spadek') : 'brak',
