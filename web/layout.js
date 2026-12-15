@@ -9,8 +9,8 @@ const Layout=(()=>{
     quotes:{x:0,y:0,w:3,h:17}, chart:{x:3,y:0,w:6,h:17}, wallet:{x:9,y:0,w:3,h:17},
     score:{x:0,y:17,w:4,h:16}, feed:{x:4,y:17,w:5,h:16}, sessions:{x:9,y:17,w:3,h:16},
     orb:{x:0,y:33,w:6,h:24}, verdicts:{x:6,y:33,w:3,h:24}, calendar:{x:9,y:33,w:3,h:24},
-    network:{x:0,y:57,w:12,h:22},
-    journal:{x:0,y:79,w:8,h:22}, backtest:{x:8,y:79,w:4,h:22}
+    network:{x:0,y:57,w:12,h:30},
+    journal:{x:0,y:87,w:8,h:22}, backtest:{x:8,y:87,w:4,h:22}
   };
   // układ „Jeden ekran”: 3 pasy po 13 wierszy — mieści się na ekranie laptopa po dopasowaniu wysokości
   const COMPACT={

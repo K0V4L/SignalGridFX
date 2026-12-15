@@ -112,6 +112,14 @@
       lv.set(order[j], { p: P, tc: Math.max(tc, bc), bc: Math.min(tc, bc), r1: 2 * P - P0.l, s1: 2 * P - P0.h }); }
     return lv;
   }
+  // stan wskaźników Scalping M5 v2 na ostatniej zamkniętej świecy (dla werdyktu i panelu Sieć decyzyjna)
+  function scalpState(bars) {
+    const K = CFG.scalp2, n = bars.length, i = n - 1; if (n < 60) return null;
+    const c = bars.map(b => b.c), A = FX.atr(bars, 14), A7 = FX.atr(bars, K.kcN), day = bars.map(b => tradingDay(b.t)), V = vwapDaily(bars, day);
+    const r = FX.rsi(c, K.rsiN), kc = FX.ema(c, K.kcN), ST = stochastic(bars, ...K.stoch), cpr = cprLevels(bars, day, K.minPrevDayBars);
+    return { t: bars[i].t, atr: A[i], vwap: V.n[i] >= K.minVwapBars ? V.vw[i] : null, vwapVol: bars.some(b => b.v > 0), rsi: r[i],
+      kcMid: kc[i], kcUp: kc[i] + K.kcMult * A7[i], kcDn: kc[i] - K.kcMult * A7[i], stK: ST.k[i], stD: ST.d[i], cpr: cpr.get(day[i]) || null };
+  }
   function prepScalp2(bars, tf = 'M5') {
     const K = CFG.scalp2, dur = FX.TF_MIN[tf] * 60e3, c = bars.map(b => b.c), A = FX.atr(bars, 14), A7 = FX.atr(bars, K.kcN);
     const day = bars.map(b => tradingDay(b.t)), V = vwapDaily(bars, day), hasVol = bars.some(b => b.v > 0);
@@ -209,6 +217,6 @@
   function costOk(id, slPips, costPips) { const s = get(id); return s.maxCostShare == null || !(slPips > 0) || costPips <= s.maxCostShare * slPips; }
   const costShare = (slPips, costPips) => slPips > 0 ? costPips / slPips : null;
 
-  const STRAT = { LIST, BY, CFG, DEFAULT, get, forTf, prepare, evaluateLast, costOk, costShare, tradingDay };
+  const STRAT = { LIST, BY, CFG, DEFAULT, get, forTf, prepare, evaluateLast, costOk, costShare, tradingDay, scalpState };
   if (isNode) module.exports = STRAT; else root.STRAT = STRAT;
 })(typeof window !== 'undefined' ? window : globalThis);
