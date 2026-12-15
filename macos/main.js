@@ -1,6 +1,6 @@
 // Signal Grid FX — aplikacja macOS (Electron): dashboard sygnałów forex z danymi z IC Markets przez cTrader Open API.
 'use strict';
-const { app, BrowserWindow, Menu, shell, Notification, ipcMain, screen, dialog, safeStorage } = require('electron');
+const { app, BrowserWindow, Menu, shell, Notification, ipcMain, screen, dialog, safeStorage, powerSaveBlocker } = require('electron');
 const path = require('path'), fs = require('fs');
 const NAME = 'Signal Grid FX';
 app.setName(NAME);
@@ -10,6 +10,7 @@ const { createTrader } = require('./trader');
 const { createCalendar } = require('./calendar');
 const { runBacktest } = require('./backtest-run');
 const STRAT = require('./shared/strategies.js');
+const SCHED = require('./shared/schedule.js');
 
 const cfgFile = () => path.join(app.getPath('userData'), 'ustawienia.json');
 let cfg = { bounds: { width: 1600, height: 1000 }, source: 'ctrader', notify: true, minConf: 0.6, autoUpdate: true };
@@ -168,7 +169,7 @@ function buildMenu() {
     { label: 'Sygnały', submenu: [
       { label: 'Powiadomienia systemowe', type: 'checkbox', checked: cfg.notify, click: m => { cfg.notify = m.checked; save(); } },
       { label: 'Strategia', submenu: STRAT.LIST.map(s => ({ label: s.name, type: 'radio', checked: (cfg.strategy || STRAT.DEFAULT) === s.id, click: () => { cfg.strategy = s.id; save(); page(`SG_STRATEGY(${JSON.stringify(s.id)})`); } })) },
-      { label: 'Harmonogram strategii (06:55 London breakout · 10:05 Scalping v2 · po zamknięciu NY Swing H4)', type: 'checkbox', checked: cfg.schedule !== false, click: m => { cfg.schedule = m.checked; save(); page(`SG_SCHEDULE(${m.checked})`); } },
+      { label: 'Harmonogram strategii (06:55 London breakout · 10:05 Scalping v2 · po zamknięciu NY Swing H4)', type: 'checkbox', checked: cfg.schedule !== false, click: m => { cfg.schedule = m.checked; cfg.schedApplied = null; save(); page(`SG_SCHEDULE(${m.checked})`); schedTick(); } },
       { label: 'Minimalna pewność powiadomień', submenu: [0.5, 0.6, 0.7, 0.8].map(v => ({ label: Math.round(v * 100) + '%', type: 'radio', checked: cfg.minConf === v, click: () => { cfg.minConf = v; save(); } })) }
     ] },
     { label: 'Handel', submenu: [
@@ -254,7 +255,7 @@ ipcMain.handle('fx:cmd', async (e, name, args) => {
   if (name === 'set-account') return switchAccount(args && args.id);
   if (name === 'backtest') return backtest(!!(args && args.real));
   if (name === 'strategy') { const id = args && args.id; if (STRAT.BY[id] && cfg.strategy !== id) { cfg.strategy = id; save(); buildMenuSoon(); } return; }
-  if (name === 'schedule') { const on = !!(args && args.on); if (cfg.schedule !== on) { cfg.schedule = on; save(); buildMenuSoon(); } return; }
+  if (name === 'schedule') { const on = !!(args && args.on); if (cfg.schedule !== on) { cfg.schedule = on; cfg.schedApplied = null; save(); buildMenuSoon(); schedTick(); } return; }
   if (name === 'cancel-order') return cancelOrder(args && args.id);
   if (name === 'backtest-open') { const d = lastBacktest && lastBacktest.dir; if (d) shell.openPath(d); return; }
   return null;
@@ -336,6 +337,18 @@ function smoke() {
   }, Number(process.env.SG_SMOKE_MS || 15000));
 }
 
+// ===== harmonogram strategii w procesie głównym =====
+// Strona też ma harmonogram (dla symulacji w przeglądarce), ale w aplikacji pilnuje go proces główny: działa niezależnie od
+// zminimalizowanego/zasłoniętego okna i wymusza zmianę na stronie. Ręczny wybór obowiązuje do najbliższego przełączenia.
+function schedTick() {
+  if (cfg.schedule === false) return;
+  const sl = SCHED.slotAt(Date.now()); if (cfg.schedApplied === sl.from) return;
+  cfg.schedApplied = sl.from; const prev = cfg.strategy || STRAT.DEFAULT; cfg.strategy = sl.id; save(); buildMenuSoon();
+  page(`window.SG_STRATEGY && SG_STRATEGY(${JSON.stringify(sl.id)}, 'harmonogram')`);
+  log(`harmonogram: ${sl.step.label} → ${STRAT.get(sl.id).short}${prev === sl.id ? ' (bez zmiany)' : ''}`);
+  if (prev !== sl.id && Notification.isSupported()) new Notification({ title: `Strategia: ${STRAT.get(sl.id).short}`, body: `Harmonogram (${sl.step.label}). Sieć decyzyjna przełączona. Otwarte pozycje zostają z własnym SL/TP.` }).show();
+}
+
 app.setAboutPanelOptions({ applicationName: NAME, applicationVersion: app.getVersion() });
 app.whenReady().then(() => {
   initServices(); buildMenu(); create();
@@ -343,6 +356,10 @@ app.whenReady().then(() => {
   const tick = () => updater.check({ auto: !!cfg.autoUpdate });
   if (win) win.webContents.once('did-finish-load', () => setTimeout(tick, 800)); else setTimeout(tick, 1500);
   setInterval(tick, 6 * 3600 * 1000);
+  // harmonogram: sprawdzany co 10 s; macOS nie usypia aplikacji (App Nap), żeby przełączenie i handel działały przy schowanym oknie
+  try { powerSaveBlocker.start('prevent-app-suspension'); } catch {}
+  if (win) win.webContents.on('did-finish-load', () => { cfg.schedApplied = null; setTimeout(schedTick, 1500); });
+  setInterval(schedTick, 10e3);
 });
 app.on('window-all-closed', () => app.quit());
 app.on('before-quit', () => { if (updater.U.state === 'ready') updater.install(false); });
