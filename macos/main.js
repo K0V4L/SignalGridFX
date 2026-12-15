@@ -168,6 +168,7 @@ function buildMenu() {
     { label: 'Sygnały', submenu: [
       { label: 'Powiadomienia systemowe', type: 'checkbox', checked: cfg.notify, click: m => { cfg.notify = m.checked; save(); } },
       { label: 'Strategia', submenu: STRAT.LIST.map(s => ({ label: s.name, type: 'radio', checked: (cfg.strategy || STRAT.DEFAULT) === s.id, click: () => { cfg.strategy = s.id; save(); page(`SG_STRATEGY(${JSON.stringify(s.id)})`); } })) },
+      { label: 'Harmonogram strategii (06:55 London breakout · 10:05 Scalping v2 · po zamknięciu NY Swing H4)', type: 'checkbox', checked: cfg.schedule !== false, click: m => { cfg.schedule = m.checked; save(); page(`SG_SCHEDULE(${m.checked})`); } },
       { label: 'Minimalna pewność powiadomień', submenu: [0.5, 0.6, 0.7, 0.8].map(v => ({ label: Math.round(v * 100) + '%', type: 'radio', checked: cfg.minConf === v, click: () => { cfg.minConf = v; save(); } })) }
     ] },
     { label: 'Handel', submenu: [
@@ -253,6 +254,7 @@ ipcMain.handle('fx:cmd', async (e, name, args) => {
   if (name === 'set-account') return switchAccount(args && args.id);
   if (name === 'backtest') return backtest(!!(args && args.real));
   if (name === 'strategy') { const id = args && args.id; if (STRAT.BY[id] && cfg.strategy !== id) { cfg.strategy = id; save(); buildMenuSoon(); } return; }
+  if (name === 'schedule') { const on = !!(args && args.on); if (cfg.schedule !== on) { cfg.schedule = on; save(); buildMenuSoon(); } return; }
   if (name === 'cancel-order') return cancelOrder(args && args.id);
   if (name === 'backtest-open') { const d = lastBacktest && lastBacktest.dir; if (d) shell.openPath(d); return; }
   return null;

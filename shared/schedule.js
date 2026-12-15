@@ -1,0 +1,44 @@
+/* ===== HARMONOGRAM STRATEGII: automatyczne przełączanie wg pory dnia =====
+   Prośba użytkownika (15.12.2026):
+     06:55 czasu Londynu → London breakout (tuż przed oknem wybicia 07:00–10:00),
+     10:05 czasu Londynu → Scalping M5 v2,
+     17:00 czasu Nowego Jorku (zamknięcie sesji NY, koniec dnia handlowego FX) → Swing H4.
+   Godziny liczone w lokalnym czasie miasta, więc same uwzględniają czas letni/zimowy (w Polsce zwykle 7:55, 11:05 i 23:00).
+   Przełączenia 06:55 i 10:05 tylko w dni robocze Londynu; zamknięcie NY tylko od poniedziałku do piątku czasu NY.
+   Od piątkowego zamknięcia do poniedziałku 06:55 działa więc Swing H4.
+   Ręczny wybór strategii przy włączonym harmonogramie obowiązuje do najbliższego przełączenia.
+   Otwarte pozycje przy przełączeniu zostają z własnym SL, TP i wyjściem po czasie (nic nie jest zamykane). */
+(function (root) {
+  const isNode = typeof module !== 'undefined' && module.exports;
+  const MARKET = isNode ? require('./market.js') : root.MARKET;
+  const LON = 'Europe/London', NY = 'America/New_York';
+
+  const STEPS = [
+    { id: 'london', tz: LON, h: 6, m: 55, label: '06:55 Londyn' },
+    { id: 'scalp2', tz: LON, h: 10, m: 5, label: '10:05 Londyn' },
+    { id: 'grid', tz: NY, h: 17, m: 0, label: 'zamknięcie NY (17:00 Nowy Jork)' }
+  ];
+
+  // przełączenia (ms UTC) z dni wokół chwili t, posortowane
+  function events(t) {
+    const out = [];
+    for (let k = -4; k <= 4; k++) {
+      for (const s of STEPS) {
+        const L = MARKET.local(s.tz, t + k * 86400e3);
+        if (L.dow === 0 || L.dow === 6) continue;                 // tylko dni robocze w strefie przełączenia
+        const at = MARKET.at(s.tz, L.y, L.m, L.d, s.h, s.m);
+        if (!out.some(e => e.t === at)) out.push({ t: at, id: s.id, step: s });
+      }
+    }
+    return out.sort((a, b) => a.t - b.t);
+  }
+  // aktywny przedział harmonogramu w chwili t: { id, from (ostatnie przełączenie), next: { id, t } }
+  function slotAt(t) {
+    const ev = events(t); let cur = null, nxt = null;
+    for (const e of ev) { if (e.t <= t) cur = e; else { nxt = e; break; } }
+    return { id: cur.id, from: cur.t, step: cur.step, next: nxt ? { id: nxt.id, t: nxt.t, step: nxt.step } : null };
+  }
+
+  const SCHED = { STEPS, slotAt, events };
+  if (isNode) module.exports = SCHED; else root.SCHED = SCHED;
+})(typeof window !== 'undefined' ? window : globalThis);

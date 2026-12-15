@@ -204,6 +204,22 @@
     };
   }
 
+  // zakres nocy 00:00–07:00 czasu Londynu dla dnia londyńskiego chwili t (dla sieci decyzyjnej w trybie London breakout)
+  // ok = zakres kompletny i o szerokości w granicach jak w strategii (2–12 × ATR)
+  function londonRange(bars, t, tf = 'M15') {
+    const K = CFG.london, durMin = FX.TF_MIN[tf], T = MARKET.local(LON, t), A = FX.atr(bars, 14); let R = null;
+    for (let i = 0; i < bars.length; i++) {
+      const L = MARKET.local(LON, bars[i].t); if (L.y !== T.y || L.m !== T.m || L.d !== T.d) continue;
+      if (L.min >= K.rangeFrom && L.min + durMin <= K.rangeTo) { R = R || { h: -Infinity, l: Infinity, n: 0 }; R.h = Math.max(R.h, bars[i].h); R.l = Math.min(R.l, bars[i].l); R.n++; R.atr = A[i]; }
+    }
+    if (!R) return null;
+    R.mid = (R.h + R.l) / 2; R.w = R.h - R.l; R.min = T.min; R.y = T.y; R.m = T.m; R.d = T.d;
+    R.ok = R.n >= K.minRangeBars && R.atr > 0 && R.w >= K.minRangeAtr * R.atr && R.w <= K.maxRangeAtr * R.atr;
+    R.window = T.min >= K.rangeTo && T.min < K.tradeTo && T.dow >= 1 && T.dow <= 5;
+    R.exitT = MARKET.at(LON, T.y, T.m, T.d, Math.floor(K.exitAt / 60), K.exitAt % 60);
+    return R;
+  }
+
   function prepare(id, bars, tf) {
     const s = get(id), t = tf || s.tf;
     if (s.id === 'scalp') return prepScalp(bars, t);
@@ -220,6 +236,6 @@
   const h4Pass = (id, side, tr) => usesH4(id) ? FX.passH4(side, tr) : true;
   const costShare = (slPips, costPips) => slPips > 0 ? costPips / slPips : null;
 
-  const STRAT = { LIST, BY, CFG, DEFAULT, get, forTf, prepare, evaluateLast, costOk, costShare, tradingDay, scalpState, usesH4, h4Pass };
+  const STRAT = { LIST, BY, CFG, DEFAULT, get, forTf, prepare, evaluateLast, costOk, costShare, tradingDay, scalpState, londonRange, usesH4, h4Pass };
   if (isNode) module.exports = STRAT; else root.STRAT = STRAT;
 })(typeof window !== 'undefined' ? window : globalThis);
