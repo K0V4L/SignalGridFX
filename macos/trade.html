@@ -23,6 +23,11 @@ table{width:100%;border-collapse:collapse;font:12px ui-monospace,Menlo,monospace
 .u{color:var(--buy)}.d{color:var(--sell)}.w{color:var(--warn)}.m{color:var(--dim)}
 #msg{position:fixed;left:22px;right:22px;bottom:10px;padding:8px 12px;border-radius:8px;background:#141b2c;border:1px solid #2a3550;display:none}
 #log{max-height:260px;overflow:auto}
+.sw{display:flex;align-items:center;gap:10px;margin:10px 0 2px;color:var(--ink);font-size:13px;cursor:pointer;width:max-content}
+.sw input{position:absolute;opacity:0;width:1px;height:1px}.sw .tr{width:40px;height:22px;border-radius:11px;background:#2a3550;position:relative;transition:background .15s;flex:none}
+.sw .tr::after{content:'';position:absolute;left:3px;top:3px;width:16px;height:16px;border-radius:50%;background:#d7e0ef;transition:left .15s}
+.sw input:checked+.tr{background:var(--buy)}.sw input:checked+.tr::after{left:21px}.sw input:focus-visible+.tr{outline:2px solid var(--acc);outline-offset:2px}
+.sw.off{opacity:.45;cursor:default}
 </style></head><body>
 <h1>Konto i handel</h1>
 <p>Signal Grid FX łączy się z IC Markets przez cTrader Open API. Klucze i tokeny są szyfrowane w pęku kluczy macOS i nie trafiają do dashboardu.</p>
@@ -45,6 +50,7 @@ table{width:100%;border-collapse:collapse;font:12px ui-monospace,Menlo,monospace
 <h2>3. Handel <small>domyślnie wyłączony</small> <button class="stop" id="kill" title="⌥⌘K">STOP</button></h2>
 <div class="card">
   <div class="steps" id="steps"></div>
+  <label class="sw" id="autoRow"><input type="checkbox" id="autoSw" role="switch"><span class="tr"></span><b>Handel automatyczny</b><span class="m" id="autoNote">tylko konto demo · zlecenia bez pytania</span></label>
   <div class="row"><button id="enable">Włącz handel</button><select id="exec"><option value="confirm">Z potwierdzeniem</option><option value="auto">Automat</option></select><span id="trSt" class="m"></span></div>
   <h2 style="margin-top:16px">Limity</h2>
   <div class="grid">

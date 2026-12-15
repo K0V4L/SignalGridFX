@@ -18,7 +18,10 @@ function render(s) {
   const isLive = a && a.isLive;
   $('steps').innerHTML = `<div class="${a && !isLive && st.enabled ? 'on' : ''}"><b>1. Konto demo</b>${g.demoClosed}/${g.need.demoClosed} zamkniętych transakcji na demo${g.liveUnlocked ? ' · konto live odblokowane' : ''}</div>`
     + `<div class="${st.enabled && st.exec === 'confirm' ? 'on' : ''}"><b>2. Z potwierdzeniem</b>${g.confirmedHere}/${g.need.confirmed} potwierdzonych zleceń na tym koncie</div>`
-    + `<div class="${st.exec === 'auto' ? 'on' : g.autoUnlocked ? '' : 'lock'}"><b>3. Automat</b>${g.autoUnlocked ? 'odblokowany' : 'zablokowany do 5 potwierdzeń'}</div>`;
+    + `<div class="${st.exec === 'auto' ? 'on' : g.autoUnlocked ? '' : 'lock'}"><b>3. Automat</b>${g.autoFree ? 'dostępny od razu (demo)' : g.autoUnlocked ? 'odblokowany' : 'zablokowany do 5 potwierdzeń'}</div>`;
+  const canAuto = ct.state === 'live' && a && !isLive;
+  $('autoSw').checked = !!(st.enabled && st.exec === 'auto'); $('autoSw').disabled = !canAuto; $('autoRow').classList.toggle('off', !canAuto);
+  $('autoNote').textContent = isLive ? 'na koncie LIVE: przez 5 potwierdzeń i listę poniżej' : canAuto ? 'konto demo · zlecenia bez pytania, limity zostają' : 'najpierw połącz konto demo';
   $('enable').textContent = st.enabled ? 'Wyłącz handel' : 'Włącz handel'; $('enable').disabled = !st.enabled && ct.state !== 'live';
   $('exec').value = st.exec; $('exec').disabled = !st.enabled;
   $('trSt').innerHTML = st.enabled ? `<span class="${isLive ? 'd' : 'w'}">Włączony na koncie ${isLive ? 'LIVE' : 'demo'}</span>${s.asking ? ' · czeka na potwierdzenie' : ''}` : 'Wyłączony';
@@ -36,6 +39,7 @@ $('login').onclick = async () => { msg('Otwieram stronę logowania cTrader w prz
 $('logout').onclick = async () => { await T.logout(); msg('Wylogowano.'); refresh(); };
 $('accs').addEventListener('change', async e => { if (e.target.name === 'acc') { await T.setAccount(Number(e.target.value)); msg('Przełączam konto… Handel został wyłączony.'); } });
 $('enable').onclick = async () => { const r = await T.set({ enabled: !S.settings.enabled }); if (r && r.error) msg(r.error, 9000); refresh(); };
+$('autoSw').onchange = async e => { const on = e.target.checked; const r = await T.set(on ? { enabled: true, exec: 'auto' } : { enabled: false }); if (r && r.error) msg(r.error, 9000); else msg(on ? 'Handel automatyczny włączony (demo).' : 'Handel wyłączony.'); refresh(); };
 $('exec').onchange = async e => { const r = await T.set({ exec: e.target.value }); if (r && r.error) msg(r.error, 9000); refresh(); };
 $('saveLim').onclick = async () => { const p = {}; for (const k of LIM) { const v = $(k).value; p[k] = k === 'useH4' || k === 'trailOn' ? v === '1' : k === 'minConf' ? Number(v) / 100 : Number(v); }
   formDirty = false; const r = await T.set(p); msg(r && r.error ? r.error : 'Limity zapisane.'); refresh(); };
