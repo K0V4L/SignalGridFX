@@ -2,7 +2,7 @@
 
 Aplikacja na macOS (Electron), która na żywo generuje sygnały **KUP / SPRZEDAJ** dla 8 par forex: EUR/USD, GBP/USD, USD/JPY, USD/CHF, AUD/USD, USD/CAD, EUR/JPY i XAU/USD. Dane pochodzą z **IC Markets przez cTrader Open API** (konto demo albo live). Bez logowania działa symulacja bez sieci.
 
-Wygląd i obsługa są wzorowane na Signal Grid Crypto: dashboard z panelami, które można przeciągać, zamykać i porządkować (⌥⌘U), legenda, orb z werdyktami 0–100, dziennik sygnałów i automatyczne aktualizacje z GitHub Releases.
+Wygląd i obsługa są wzorowane na Signal Grid Crypto: dashboard z panelami, które można przeciągać, zamykać i porządkować (⌥⌘U), legenda, werdykty 0–100, sieć decyzyjna, ślad decyzji, taśma transakcji, dziennik sygnałów i automatyczne aktualizacje z GitHub Releases.
 
 > Sygnały to proste reguły na wskaźnikach technicznych, a nie sprawdzona strategia. Nie wiadomo, czy zarabiają. To nie jest porada inwestycyjna.
 
@@ -40,7 +40,7 @@ Szczegóły dla użytkownika są w legendzie aplikacji (przycisk „? Legenda”
 | `shared/market.js` | godziny rynku, sesje, kalendarz makro i wyciszanie |
 | `shared/trailing.js` | trailing stop (break-even, potem ATR za ceną) — wspólny dla handlu, dziennika i backtestu |
 | `shared/backtest.js` | backtest, CSV i README z wynikami |
-| `web/` | dashboard: `core.js` (rynek, świece, sygnały), `verdict.js` (agenci i werdykty), `journal.js` (dziennik), `layout.js` (okna paneli), `panels/*.js` (10 paneli), `app.js` (start) |
+| `web/` | dashboard: `core.js` (rynek, świece, sygnały), `verdict.js` (agenci i werdykty), `journal.js` (dziennik), `layout.js` (okna paneli), `panels/*.js` (15 paneli), `app.js` (start) |
 | `macos/` | aplikacja Electron: `ctrader.js` (klient Open API, JSON przez WebSocket), `oauth.js`, `broker.js`, `calendar.js`, `trader.js` (limity i zlecenia), `backtest-run.js`, `updater.js`, okno `trade.html` |
 
 ## Uruchomienie ze źródeł

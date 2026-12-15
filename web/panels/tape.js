@@ -1,0 +1,71 @@
+/* Panel: Taśma transakcji — lista transakcji z czasem, parą, kierunkiem, wejściem, SL, TP i wynikiem, a na dole kafelki dnia.
+   Dwa źródła do wyboru: „Konto” = prawdziwe zlecenia aplikacji na koncie cTrader (otwarte i zamknięte, z procesu głównego),
+   „Dziennik” = próbne transakcje (bez pieniędzy) wszystkich strategii na prawdziwych cenach. Symulacja nie trafia ani tu, ani tu. */
+{
+  UI.css('tp-css', `.tpe{position:absolute;inset:0;display:flex;flex-direction:column;font:11px/1.4 var(--mono);overflow:hidden}
+.tpe .hd{flex:none;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;padding:6px 10px;color:var(--dim);font-size:10.5px}
+.tpe .seg{display:inline-flex;border:1px solid var(--line);border-radius:7px;overflow:hidden}
+.tpe .seg button{font:600 11px var(--mono);color:var(--dim);background:#111827;border:0;padding:4px 10px;cursor:pointer;min-height:26px}
+.tpe .seg button.on{color:var(--ink);background:#8f7bff2e}.tpe .seg button:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
+.tpe .ls{flex:1;min-height:0;overflow:auto;padding:0 10px}
+.tpe table{width:100%;border-collapse:collapse;font-size:10.5px}
+.tpe th{position:sticky;top:0;background:#0c1019;color:var(--dim);font-weight:400;text-align:right;padding:3px 4px;white-space:nowrap}
+.tpe td{padding:3px 4px;border-top:1px solid #141b29;white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums}
+.tpe th:nth-child(-n+3),.tpe td:nth-child(-n+3){text-align:left}
+.tpe .u{color:var(--buy)}.tpe .d{color:var(--sell)}.tpe .o{color:#aab6cc}.tpe .m{color:var(--dim)}
+.tpe .tiles{flex:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:6px;padding:6px 10px 8px;border-top:1px solid #141b29}
+.tpe .t{border:1px solid #1d2840;border-radius:7px;padding:4px 8px;background:#0b101a}.tpe .t>span{display:block;color:var(--dim);font-size:9.5px}.tpe .t b{font:700 13px var(--mono)}
+.tpe .e{color:var(--dim);padding:10px 0}`);
+  let root, el = {}, src = null, auto = true, W = null, need = true, last = 0;
+  const today = t => new Date(t).toDateString() === new Date().toDateString();
+  const hm = t => { const d = new Date(t); return (today(t) ? '' : d.toLocaleDateString('pl-PL', { day: '2-digit', month: '2-digit' }) + ' ') + d.toTimeString().slice(0, 8); };
+  const fpx = (sym, v) => v == null ? '–' : (+v).toFixed(FX.pair(sym) ? FX.pair(sym).digits : 5);
+  const money = (x, c) => x == null ? '–' : (x >= 0 ? '+' : '−') + Math.abs(x).toLocaleString('pl-PL', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + (c ? ' ' + UI.esc(c) : '');
+  const dur = (a, b) => { const m = Math.round(((b || Date.now()) - a) / 60e3); return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + (m % 60) + ' min'; };
+  const sd = s => `<td class="${s === 'BUY' ? 'u' : 'd'}">${s === 'BUY' ? '▲ KUP' : '▼ SPRZ'}</td>`;
+  const tile = (k, v, t = '') => `<div class="t" title="${t}"><span>${k}</span><b>${v}</b></div>`;
+  function tiles(closedToday, nOpen, val, unit) {
+    const n = closedToday.length, w = closedToday.filter(x => val(x) > 0).length, sum = closedToday.reduce((s, x) => s + (val(x) || 0), 0);
+    return tile('Dziś rozliczone', n) + tile('Otwarte', nOpen) + tile('Trafność dziś', n ? `<span class="${w / n >= 0.5 ? 'u' : 'd'}">${Math.round(w / n * 100)}%</span>` : '–', 'odsetek transakcji na plusie po kosztach')
+      + tile('Średnio', n ? `<span class="${sum >= 0 ? 'u' : 'd'}">${unit === 'pips' ? UI.pips(sum / n) : money(sum / n)}</span>` : '–', 'średni wynik rozliczonej transakcji dziś')
+      + tile('Suma dziś', n ? `<span class="${sum >= 0 ? 'u' : 'd'}">${unit === 'pips' ? UI.pips(sum) + ' pips' : money(sum, unit)}</span>` : '–');
+  }
+  function account() {
+    if (!window.fx) return { note: 'Zlecenia konta widać tylko w aplikacji na Macu.', html: '', tiles: '' };
+    if (!W || !W.connected) return { note: 'Konto cTrader nie jest połączone (⌥⌘L).', html: '', tiles: '' };
+    const open = (W.positions || []).filter(p => p.app), C = W.closed || [], ccy = W.ccy;
+    const rows = open.map(p => `<tr><td>${hm(p.openT || Date.now())}</td><td>${UI.esc(p.sym || '?')}</td>${sd(p.side)}<td>${(+p.units).toLocaleString('pl-PL')}</td><td>${fpx(p.sym, p.price)}</td><td>${p.sl ? fpx(p.sym, p.sl) : '<span class="d">brak</span>'}</td><td>${p.tp ? fpx(p.sym, p.tp) : '–'}</td><td class="o">${fpx(p.sym, p.now)}</td><td class="o">otwarta</td><td class="${p.pnl >= 0 ? 'u' : 'd'}">${money(p.pnl)}</td><td>${p.openT ? dur(p.openT) : '–'}</td></tr>`)
+      .concat(C.map(c => `<tr><td>${hm(c.t)}</td><td>${UI.esc(c.sym)}</td>${sd(c.side)}<td>${c.units ? (+c.units).toLocaleString('pl-PL') : '–'}</td><td>${fpx(c.sym, c.entry)}</td><td class="m">–</td><td class="m">–</td><td>${fpx(c.sym, c.exit)}</td><td class="${c.pips > 0 ? 'u' : 'd'}">${c.pips == null ? '–' : UI.pips(c.pips)}</td><td class="${c.pnl >= 0 ? 'u' : 'd'}">${money(c.pnl)}</td><td>${c.openT ? dur(c.openT, c.t) : '–'}</td></tr>`));
+    return { note: `${W.account.isLive ? '<b class="d">LIVE</b>' : '<b style="color:var(--warn)">DEMO</b>'} ${UI.esc(String(W.account.login))} · tylko zlecenia aplikacji (ręczne pozycje są w Portfelu) · wynik z prowizją i swapem`,
+      html: rows.length ? `<table><thead><tr><th>czas</th><th>para</th><th>kier.</th><th>jedn.</th><th>wejście</th><th>SL</th><th>TP</th><th>wyjście / teraz</th><th>pips</th><th>wynik</th><th>trwało</th></tr></thead><tbody>${rows.join('')}</tbody></table>` : '',
+      tiles: tiles(C.filter(c => today(c.t)), open.length, c => c.pnl, ccy), empty: 'Aplikacja nie zawarła jeszcze transakcji na tym koncie. Zlecenia pojawią się tu, gdy włączysz Handel (⌥⌘T).' };
+  }
+  function journal() {
+    const E = (JOURNAL.data || JOURNAL.load()).entries.slice(0, 150), live = SIM.mode === 'live';
+    const rows = E.map(e => { const a = SIM.asset(e.sym), px = e.st === 'open' && live && a ? (e.side === 'BUY' ? a.bid : a.ask) : null, cur = px ? JOURNAL.net(e, px) : null;
+      return `<tr><td>${hm(e.t)}</td><td><span style="color:${C.asset[e.sym] || 'inherit'}">${e.sym}</span> <span class="m">${UI.esc(STRAT.get(e.strat || 'grid').short)}</span></td>${sd(e.side)}<td>${e.slPips} / ${e.tpPips}</td><td>${fpx(e.sym, e.px)}</td><td>${fpx(e.sym, e.sl)}</td><td>${fpx(e.sym, e.tp)}</td>`
+        + `<td class="${e.st === 'open' ? 'o' : ''}">${e.st === 'open' ? (px ? fpx(e.sym, px) : '–') : fpx(e.sym, e.exitPx)}</td><td class="${e.st === 'open' ? 'o' : e.pips > 0 ? 'u' : 'd'}">${e.st === 'open' ? 'otwarta' + (cur != null ? ' ' + UI.pips(cur) : '') : e.st + ' ' + UI.pips(e.pips)}</td><td>${dur(e.t, e.exitT)}</td></tr>`; });
+    return { note: `próbne transakcje wszystkich strategii, wynik w pipsach netto (spread + prowizja) · ${live ? '<span class="u">prawdziwe ceny</span>' : '<span style="color:var(--warn)">symulacja nie trafia do dziennika</span>'}`,
+      html: rows.length ? `<table><thead><tr><th>czas</th><th>para · strategia</th><th>kier.</th><th>SL / TP pips</th><th>wejście</th><th>SL</th><th>TP</th><th>wyjście / teraz</th><th>wynik pips</th><th>trwało</th></tr></thead><tbody>${rows.join('')}</tbody></table>` : '',
+      tiles: tiles(E.filter(e => e.st !== 'open' && today(e.exitT)), E.filter(e => e.st === 'open').length, e => e.pips, 'pips'), empty: 'Dziennik jest pusty. Każdy niewyciszony sygnał na prawdziwych cenach trafi tu jako próbna transakcja.' };
+  }
+  function render() {
+    if (auto) src = window.fx && W && W.connected && ((W.closed || []).length || (W.positions || []).some(p => p.app)) ? 'acc' : 'jn';
+    el.seg.forEach(b => b.classList.toggle('on', b.dataset.s === src));
+    const r = src === 'acc' ? account() : journal();
+    el.note.innerHTML = r.note; el.ls.innerHTML = r.html || `<div class="e">${r.empty || ''}</div>`; el.tiles.innerHTML = r.tiles; el.tiles.hidden = !r.tiles;
+  }
+  Panels.register('tape', {
+    init(body) {
+      root = document.createElement('div'); root.className = 'tpe';
+      root.innerHTML = '<div class="hd"><span class="seg" role="group" aria-label="Źródło transakcji"><button data-s="acc" title="Prawdziwe zlecenia aplikacji na koncie cTrader">Konto</button><button data-s="jn" title="Próbne transakcje z dziennika (bez pieniędzy)">Dziennik</button></span><span class="nt"></span></div><div class="ls"></div><div class="tiles"></div>';
+      body.appendChild(root);
+      el = { seg: [...root.querySelectorAll('.seg button')], note: root.querySelector('.nt'), ls: root.querySelector('.ls'), tiles: root.querySelector('.tiles') };
+      root.querySelector('.seg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { src = b.dataset.s; auto = false; need = true; } });
+      SIM.on('wallet', w => { W = w; need = true; });
+      const prev = JOURNAL.onchange; JOURNAL.onchange = j => { need = true; prev && prev(j); };
+      W = SIM.W || null; render();
+    },
+    frame(now) { if (need || now - last > 2000) { need = false; last = now; const sc = el.ls.scrollTop; render(); el.ls.scrollTop = sc; } }
+  });
+}

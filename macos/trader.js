@@ -23,10 +23,11 @@ const GATE = { demoClosed: 10, confirmed: 5 };
 
 function createTrader({ dir, broker, confirm = async () => false, notify = () => {}, onChange = () => {}, now = () => Date.now(), log = () => {} }) {
   const file = path.join(dir, 'handel.json');
-  let st = { settings: { ...DEF }, counters: { demoClosed: 0, confirmed: {} }, day: null, history: [], expiry: {}, trail: {} };
+  let st = { settings: { ...DEF }, counters: { demoClosed: 0, confirmed: {} }, day: null, history: [], expiry: {}, trail: {}, closed: [] };
   try { const s = JSON.parse(fs.readFileSync(file, 'utf8')); st = { ...st, ...s, settings: { ...DEF, ...(s.settings || {}) }, counters: { demoClosed: 0, confirmed: {}, ...(s.counters || {}) } }; } catch {}
   if (!st.expiry || typeof st.expiry !== 'object') st.expiry = {};
   if (!st.trail || typeof st.trail !== 'object') st.trail = {};
+  if (!Array.isArray(st.closed)) st.closed = [];
   st.settings.enabled = false; // po uruchomieniu aplikacji handel zawsze startuje wyłączony
   let asking = false, busy = false;
   const save = () => { try { fs.writeFileSync(file, JSON.stringify(st, null, 1)); } catch {} };
@@ -135,6 +136,11 @@ function createTrader({ dir, broker, confirm = async () => false, notify = () =>
       rollDay(); st.day.realized += v;
       const a = acct(); if (a && !a.isLive && Number(pos.positionStatus) === 2) st.counters.demoClosed++;
       const sym = broker.bySymId[Number(pos.tradeData.symbolId)] || '?';
+      // zapis zamkniętej transakcji aplikacji (taśma transakcji i wynik od początku w Portfelu), osobno dla każdego konta
+      const S = broker.symbols && broker.symbols[sym], side = Number(pos.tradeData.tradeSide) === 2 ? 'SELL' : 'BUY', entry = Number(cpd.entryPrice || pos.price) || null, exit = Number(deal.executionPrice) || null;
+      st.closed.unshift({ t: now(), acc: a ? a.id : null, live: !!(a && a.isLive), sym, side, units: Number(cpd.closedVolume || pos.tradeData.volume || 0) / 100 || null, entry, exit,
+        pips: S && S.pip && entry && exit ? +((exit - entry) * (side === 'BUY' ? 1 : -1) / S.pip).toFixed(1) : null, pnl: +v.toFixed(2), openT: Number(pos.tradeData.openTimestamp) || null });
+      if (st.closed.length > 500) st.closed.length = 500;
       hist('zamknięta', `${sym}: ${v >= 0 ? '+' : ''}${v.toFixed(2)} ${broker.ccy || ''} (z prowizją i swapem)`, { sym, pnl: v });
       checkDailyLoss();
     }
@@ -226,7 +232,11 @@ function createTrader({ dir, broker, confirm = async () => false, notify = () =>
     const open = positions.reduce((s, p) => s + (p.pnl || 0), 0), margin = positions.reduce((s, p) => s + p.usedMargin, 0);
     const balance = broker.balance != null ? broker.balance : null, equity = balance == null ? null : balance + open;
     rollDay(); const d = dayPnl();
-    return { connected: true, account: { id: a.id, login: a.login, isLive: !!a.isLive, broker: a.broker || '' }, ccy, balance, equity, open, margin,
+    // wynik transakcji aplikacji na tym koncie: dziś (zamknięte + otwarte) i od początku zapisu (tylko zamknięte)
+    const mine = st.closed.filter(c => c.acc === a.id), today = localDate(now()), T = mine.filter(c => localDate(c.t) === today);
+    const sum = L => ({ n: L.length, wins: L.filter(c => c.pnl > 0).length, pnl: +L.reduce((x, c) => x + (c.pnl || 0), 0).toFixed(2) });
+    const stats = { today: { ...sum(T), open: appPositions().length, upnl: +d.upnl.toFixed(2), pnl: +d.pnl.toFixed(2) }, all: { ...sum(mine), since: mine.length ? mine[mine.length - 1].t : null } };
+    return { connected: true, stats, closed: mine.slice(0, 60), account: { id: a.id, login: a.login, isLive: !!a.isLive, broker: a.broker || '' }, ccy, balance, equity, open, margin,
       free: equity == null ? null : equity - margin, level: margin > 0 && equity != null ? equity / margin * 100 : null, leverage: broker.leverage || null,
       positions, missing, day: { pnl: d.pnl, limit: (st.day.startBalance || balance || 0) * st.settings.dailyLossPct / 100, halted: st.day.halted }, t: now() };
   }
