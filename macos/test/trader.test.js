@@ -46,7 +46,7 @@ test('demo: suwak „Handel automatyczny” włącza automat jednym krokiem; liv
 });
 
 test('wielkość pozycji z ryzyka % i odległości SL; dźwignia najwyżej 1:10', () => {
-  const B = stubBroker(), T = mk(B);
+  const B = stubBroker(), T = mk(B); T.setSettings({ maxLeverage: 10 });
   // 0,5% z 10 000 USD = 50 USD; SL 15 pips = 0,0015 → 33 333 jedn. → krok 1000 → 33 000
   const z = T.size(sig()); assert.strictEqual(z.units, 33000); assert.ok(Math.abs(z.riskAmt - 49.5) < 1e-6);
   // USD/JPY, konto USD: 1 jedn. ceny = 1 JPY = 1/150 USD; SL 30 pips = 0,30 JPY → 50 / (0,30/150) = 25 000
@@ -55,7 +55,8 @@ test('wielkość pozycji z ryzyka % i odległości SL; dźwignia najwyżej 1:10'
   T.setSettings({ riskPct: 2 });
   const big = T.size(sig({ sl: 1.09992 })); assert.ok(big.capped); assert.ok(big.notional <= 100000 + 1e-6, String(big.notional)); assert.ok(big.lev <= 10 + 1e-9);
   // ryzyko przycinane do 2%, dźwignia do 10
-  T.setSettings({ riskPct: 9, maxLeverage: 50, maxOpen: 9 }); const s = T.status().settings; assert.deepStrictEqual([s.riskPct, s.maxLeverage, s.maxOpen], [2, 10, 5]);
+  T.setSettings({ riskPct: 9, maxLeverage: 50, maxOpen: 9 }); const s = T.status().settings; assert.deepStrictEqual([s.riskPct, s.maxLeverage, s.maxOpen], [2, 50, 5]);
+  T.setSettings({ maxLeverage: 500 }); assert.strictEqual(T.status().settings.maxLeverage, 100);
 });
 
 test('zlecenie z potwierdzeniem: SL/TP u brokera, pominięcia z powodem', async () => {
@@ -131,6 +132,21 @@ test('portfel: saldo, kapitał z wynikiem otwartych pozycji (z prowizją i swape
   B.connected = () => false; assert.deepStrictEqual(T.wallet(), { connected: false });
 });
 
+test('portfel: wynik transakcji aplikacji dziś i od początku, osobno dla konta; taśma zamkniętych', async () => {
+  const B = stubBroker(), T = mk(B);
+  const close = (id, g, side = 1) => B.emit('execution', { position: { positionId: id, positionStatus: 2, price: 1.1, tradeData: { symbolId: 1, label: 'SGFX', tradeSide: side, volume: 1000000 } },
+    deal: { executionPrice: side === 1 ? 1.1012 : 1.0988, closePositionDetail: { grossProfit: g, swap: 0, commission: -60, moneyDigits: 2, entryPrice: 1.1, closedVolume: 1000000 } } });
+  close(1, 1260); close(2, -900, 2);
+  B.emit('execution', { position: { positionId: 3, positionStatus: 2, tradeData: { symbolId: 1, label: 'ręczna' } }, deal: { closePositionDetail: { grossProfit: 5000, moneyDigits: 2 } } });
+  const w = T.wallet();
+  assert.deepStrictEqual({ n: w.stats.all.n, wins: w.stats.all.wins, pnl: w.stats.all.pnl }, { n: 2, wins: 1, pnl: 2.4 });
+  assert.strictEqual(w.stats.today.n, 2); assert.strictEqual(w.closed.length, 2);
+  assert.deepStrictEqual({ sym: w.closed[1].sym, side: w.closed[1].side, pips: w.closed[1].pips, units: w.closed[1].units }, { sym: 'EUR/USD', side: 'BUY', pips: 12, units: 10000 });
+  assert.strictEqual(w.closed[0].side, 'SELL'); assert.strictEqual(w.closed[0].pips, 12);
+  B.account = { id: 999, login: 1, isLive: false };
+  assert.strictEqual(T.wallet().stats.all.n, 0, 'inne konto: osobne liczby');
+});
+
 // ===== limit 5, wejścia z sieci, zamiana najsłabszej pozycji =====
 const PAIRS5 = { 'EUR/USD': 1.1, 'USD/JPY': 150, 'GBP/USD': 1.25, 'AUD/USD': 0.66, 'NZD/USD': 0.6, 'USD/CAD': 1.36 };
 function broker6(o) { const B = stubBroker(o); B.riskPip = {};
@@ -195,4 +211,13 @@ test('zamiana: błąd zamknięcia — nowej pozycji nie otwieramy', async () => 
   B.closePosition = async () => { throw new Error('Rynek zamknięty dla symbolu'); };
   const r = await T.onSignal(sigFor(B, 'USD/CAD', { verdict: 90, strengths: {} }));
   assert.ok(r.error); assert.strictEqual(B.orders.length, 5);
+});
+
+test('dźwignia: demo domyślnie do 1:100, live zawsze najwyżej 1:10; stare ustawienia 1:10 → 1:100', () => {
+  const D = stubBroker(), T = mk(D); assert.strictEqual(T.status().settings.maxLeverage, 100);
+  const z = T.size(sig({ sl: 1.09992 })); assert.ok(z.notional > 100000 && z.lev <= 100 + 1e-9, String(z.lev)); // SL 1 pips przy 0,5%: ok. 500 000 jedn.
+  const L = stubBroker({ account: { id: 222, login: 7001, isLive: true } }), U = mk(L);
+  const y = U.size(sig({ sl: 1.09992 })); assert.ok(y.capped && y.lev <= 10 + 1e-9, String(y.lev));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sgfx-t-')); fs.writeFileSync(path.join(dir, 'handel.json'), JSON.stringify({ settings: { v: 2, maxOpen: 4, maxLeverage: 10 } }));
+  const s = createTrader({ dir, broker: stubBroker(), now: () => NOW }).status().settings; assert.deepStrictEqual([s.maxLeverage, s.maxOpen], [100, 4]);
 });

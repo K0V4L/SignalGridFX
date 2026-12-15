@@ -4,7 +4,8 @@
 //   - automat na koncie live dopiero po 5 zleceniach potwierdzonych ręcznie na tym koncie;
 //     na koncie demo automat można włączyć od razu (decyzja użytkownika, 15.12.2026).
 // Limity: ryzyko na transakcję w % salda (wielkość z odległości SL), dzienna strata w % (potem blokada do północy),
-// maks. 5 pozycji (od 15.12.2026, wcześniej 3), jedna na parę, dźwignia najwyżej 1:10 (łączna wartość pozycji ≤ 10 × saldo).
+// maks. 5 pozycji (od 15.12.2026, wcześniej 3), jedna na parę, łączna dźwignia (wartość pozycji / saldo) najwyżej 1:100 na demo
+// i 1:10 na live (decyzja użytkownika 15.12.2026: 1:100; live zostaje 1:10 — LIVE_LEV).
 // Źródło wejść (decyzja użytkownika 15.12.2026): domyślnie sieć decyzyjna — werdykt pary wchodzi w ALERT (≥ 70) → zlecenie rynkowe.
 //   Sygnały strategii (reguła progu na świecy) są wtedy tylko informacją; ustawienie source = 'strat' przywraca stary sposób.
 //   Aplikacja składa wyłącznie zlecenia rynkowe (żadnych oczekujących).
@@ -25,20 +26,23 @@ const MARKET = require('./shared/market.js');
 const TRAIL = require('./shared/trailing.js');
 
 const LABEL = 'SGFX';
-const DEF = { v: 2, source: 'net', enabled: false, exec: 'confirm', riskPct: 0.5, dailyLossPct: 2, maxOpen: 5, maxLeverage: 10, useH4: true, minConf: 0.6, confirmSec: 30, maxSlipPips: 3, accountId: null, trailOn: TRAIL.DEF.on, trailBeR: TRAIL.DEF.beR, trailAtr: TRAIL.DEF.atrK };
-const CAP = { riskPct: [0.05, 2], dailyLossPct: [0.5, 10], maxOpen: [1, 5], maxLeverage: [1, 10], minConf: [0, 0.99], confirmSec: [5, 120], maxSlipPips: [0.2, 20], trailBeR: TRAIL.CAP.beR, trailAtr: TRAIL.CAP.atrK };
+const LIVE_LEV = 10;
+const DEF = { v: 3, source: 'net', enabled: false, exec: 'confirm', riskPct: 0.5, dailyLossPct: 2, maxOpen: 5, maxLeverage: 100, useH4: true, minConf: 0.6, confirmSec: 30, maxSlipPips: 3, accountId: null, trailOn: TRAIL.DEF.on, trailBeR: TRAIL.DEF.beR, trailAtr: TRAIL.DEF.atrK };
+const CAP = { riskPct: [0.05, 2], dailyLossPct: [0.5, 10], maxOpen: [1, 5], maxLeverage: [1, 100], minConf: [0, 0.99], confirmSec: [5, 120], maxSlipPips: [0.2, 20], trailBeR: TRAIL.CAP.beR, trailAtr: TRAIL.CAP.atrK };
 const GATE = { demoClosed: 10, confirmed: 5 };
 const ROT = { minEdge: 10, tie: 3, minHoldMin: 5, gapSec: 60 };
 const SOURCES = { net: 'sieć decyzyjna (ALERT)', strat: 'sygnały strategii' };
 
 function createTrader({ dir, broker, confirm = async () => false, notify = () => {}, onChange = () => {}, now = () => Date.now(), log = () => {} }) {
   const file = path.join(dir, 'handel.json');
-  let st = { settings: { ...DEF }, counters: { demoClosed: 0, confirmed: {} }, day: null, history: [], expiry: {}, trail: {} };
-  try { const s = JSON.parse(fs.readFileSync(file, 'utf8')); if (s.settings && !(s.settings.v >= 2)) { s.settings.v = 2; s.settings.maxOpen = DEF.maxOpen; s.settings.source = DEF.source; } // migracja: limit 3 → 5, wejścia z sieci
+  let st = { settings: { ...DEF }, counters: { demoClosed: 0, confirmed: {} }, day: null, history: [], expiry: {}, trail: {}, closed: [] };
+  try { const s = JSON.parse(fs.readFileSync(file, 'utf8')); if (s.settings && !(s.settings.v >= 2)) { s.settings.maxOpen = DEF.maxOpen; s.settings.source = DEF.source; } // migracja: limit 3 → 5, wejścia z sieci
+    if (s.settings && !(s.settings.v >= 3)) { s.settings.v = 3; s.settings.maxLeverage = DEF.maxLeverage; } // migracja: dźwignia 1:10 → 1:100 (demo)
     st = { ...st, ...s, settings: { ...DEF, ...(s.settings || {}) }, counters: { demoClosed: 0, confirmed: {}, ...(s.counters || {}) } }; } catch {}
   if (!SOURCES[st.settings.source]) st.settings.source = DEF.source;
   if (!st.expiry || typeof st.expiry !== 'object') st.expiry = {};
   if (!st.trail || typeof st.trail !== 'object') st.trail = {};
+  if (!Array.isArray(st.closed)) st.closed = [];
   st.settings.enabled = false; // po uruchomieniu aplikacji handel zawsze startuje wyłączony
   let asking = false, busy = false, lastRot = 0;
   const save = () => { try { fs.writeFileSync(file, JSON.stringify(st, null, 1)); } catch {} };
@@ -67,6 +71,7 @@ function createTrader({ dir, broker, confirm = async () => false, notify = () =>
     const demo = !!a && !a.isLive;
     return { demoClosed: st.counters.demoClosed, liveUnlocked: st.counters.demoClosed >= GATE.demoClosed, confirmedHere: conf, autoUnlocked: demo || conf >= GATE.confirmed, autoFree: demo, need: GATE }; }
 
+  const lev = () => acct() && acct().isLive ? Math.min(LIVE_LEV, st.settings.maxLeverage) : st.settings.maxLeverage;
   // Wielkość pozycji (jednostki) z ryzyka i odległości SL, z limitem dźwigni i krokami wolumenu symbolu.
   function size(sig, exceptId = null) {
     const S = broker.symbols[sig.sym], bal = broker.balance, qc = quoteCcy(sig.sym);
@@ -75,11 +80,11 @@ function createTrader({ dir, broker, confirm = async () => false, notify = () =>
     const slDist = Math.abs(sig.price - sig.sl), riskAmt = bal * st.settings.riskPct / 100;
     let units = riskAmt / (slDist * perUnit);
     const notionalPerUnit = toAcc(sig.price, qc), used = appPositions().filter(p => p.id !== exceptId).reduce((s, p) => s + (toAcc(p.price, quoteCcy(p.sym)) || 0) * p.units, 0);
-    const levMax = (st.settings.maxLeverage * bal - used) / notionalPerUnit, capped = units > levMax;
+    const levMax = (lev() * bal - used) / notionalPerUnit, capped = units > levMax;
     units = Math.min(units, levMax, (S.maxVolume || Infinity) / 100);
     const step = (S.stepVolume || S.minVolume || 100000) / 100, min = (S.minVolume || 100000) / 100;
     units = Math.floor(units / step + 1e-9) * step;
-    if (!(units >= min)) return { error: capped ? 'limit dźwigni 1:' + st.settings.maxLeverage + ' nie pozwala na minimalną pozycję' : `przy ryzyku ${st.settings.riskPct}% pozycja byłaby mniejsza niż minimum brokera (${min} jedn.)` };
+    if (!(units >= min)) return { error: capped ? 'limit dźwigni 1:' + lev() + ' nie pozwala na minimalną pozycję' : `przy ryzyku ${st.settings.riskPct}% pozycja byłaby mniejsza niż minimum brokera (${min} jedn.)` };
     return { units, riskAmt: units * slDist * perUnit, notional: units * notionalPerUnit, lev: (used + units * notionalPerUnit) / bal, capped };
   }
 
@@ -178,6 +183,11 @@ function createTrader({ dir, broker, confirm = async () => false, notify = () =>
       rollDay(); st.day.realized += v;
       const a = acct(); if (a && !a.isLive && Number(pos.positionStatus) === 2) st.counters.demoClosed++;
       const sym = broker.bySymId[Number(pos.tradeData.symbolId)] || '?';
+      // zapis zamkniętej transakcji aplikacji (taśma transakcji i wynik od początku w Portfelu), osobno dla każdego konta
+      const S = broker.symbols && broker.symbols[sym], side = Number(pos.tradeData.tradeSide) === 2 ? 'SELL' : 'BUY', entry = Number(cpd.entryPrice || pos.price) || null, exit = Number(deal.executionPrice) || null;
+      st.closed.unshift({ t: now(), acc: a ? a.id : null, live: !!(a && a.isLive), sym, side, units: Number(cpd.closedVolume || pos.tradeData.volume || 0) / 100 || null, entry, exit,
+        pips: S && S.pip && entry && exit ? +((exit - entry) * (side === 'BUY' ? 1 : -1) / S.pip).toFixed(1) : null, pnl: +v.toFixed(2), openT: Number(pos.tradeData.openTimestamp) || null });
+      if (st.closed.length > 500) st.closed.length = 500;
       hist('zamknięta', `${sym}: ${v >= 0 ? '+' : ''}${v.toFixed(2)} ${broker.ccy || ''} (z prowizją i swapem)`, { sym, pnl: v });
       checkDailyLoss();
     }
@@ -270,11 +280,15 @@ function createTrader({ dir, broker, confirm = async () => false, notify = () =>
     const open = positions.reduce((s, p) => s + (p.pnl || 0), 0), margin = positions.reduce((s, p) => s + p.usedMargin, 0);
     const balance = broker.balance != null ? broker.balance : null, equity = balance == null ? null : balance + open;
     rollDay(); const d = dayPnl();
-    return { connected: true, account: { id: a.id, login: a.login, isLive: !!a.isLive, broker: a.broker || '' }, ccy, balance, equity, open, margin,
+    // wynik transakcji aplikacji na tym koncie: dziś (zamknięte + otwarte) i od początku zapisu (tylko zamknięte)
+    const mine = st.closed.filter(c => c.acc === a.id), today = localDate(now()), T = mine.filter(c => localDate(c.t) === today);
+    const sum = L => ({ n: L.length, wins: L.filter(c => c.pnl > 0).length, pnl: +L.reduce((x, c) => x + (c.pnl || 0), 0).toFixed(2) });
+    const stats = { today: { ...sum(T), open: appPositions().length, upnl: +d.upnl.toFixed(2), pnl: +d.pnl.toFixed(2) }, all: { ...sum(mine), since: mine.length ? mine[mine.length - 1].t : null } };
+    return { connected: true, stats, closed: mine.slice(0, 60), account: { id: a.id, login: a.login, isLive: !!a.isLive, broker: a.broker || '' }, ccy, balance, equity, open, margin,
       free: equity == null ? null : equity - margin, level: margin > 0 && equity != null ? equity / margin * 100 : null, leverage: broker.leverage || null,
       positions, missing, day: { pnl: d.pnl, limit: (st.day.startBalance || balance || 0) * st.settings.dailyLossPct / 100, halted: st.day.halted }, t: now() };
   }
   return { onSignal, setSettings, kill, poll, expire, status, wallet, size, trailCfg, trailTick, _st: () => st, LABEL, GATE };
 }
 
-module.exports = { createTrader, DEF, CAP, GATE, LABEL, ROT, SOURCES };
+module.exports = { createTrader, DEF, CAP, GATE, LABEL, ROT, SOURCES, LIVE_LEV };

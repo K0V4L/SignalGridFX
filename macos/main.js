@@ -93,13 +93,13 @@ async function setTrade(patch) {
   if (patch.enabled === true && !cur.settings.enabled && a) {
     const r = await dialog.showMessageBox(tradeWin || win, { type: 'warning', buttons: [a.isLive ? 'Włącz handel na koncie LIVE' : autoNow ? 'Włącz handel automatyczny na demo' : 'Włącz handel na demo', 'Anuluj'], defaultId: 1, cancelId: 1,
       message: a.isLive ? 'Włączyć handel prawdziwymi pieniędzmi?' : autoNow ? 'Włączyć handel automatyczny na koncie demo?' : 'Włączyć handel na koncie demo?',
-      detail: `Konto ${a.isLive ? 'LIVE' : 'demo'} ${a.login}. ${autoNow && !a.isLive ? 'Zlecenia rynkowe będą składane bez pytania przy każdym wejściu spełniającym warunki (źródło: ' + (cur.settings.source === 'net' ? 'sieć decyzyjna, werdykt ALERT' : 'sygnały strategii') + '). Przy pełnym limicie pozycji słabsza pozycja może zostać zamknięta na rzecz silniejszego sygnału.' : 'Start w trybie z potwierdzeniem każdego zlecenia.'} Ryzyko ${cur.settings.riskPct}% salda na transakcję, dzienny limit straty ${cur.settings.dailyLossPct}%, maks. pozycji: ${cur.settings.maxOpen}, dźwignia do 1:${cur.settings.maxLeverage}. Trailing stop: ${cur.settings.trailOn ? `włączony (break-even po ${cur.settings.trailBeR} × SL, potem ${cur.settings.trailAtr} × ATR za ceną)` : 'wyłączony'}. Wyłącznik awaryjny: ⌥⌘K.\n\nReguły sygnałów nie mają potwierdzonej przewagi. To nie jest porada inwestycyjna.` });
+      detail: `Konto ${a.isLive ? 'LIVE' : 'demo'} ${a.login}. ${autoNow && !a.isLive ? 'Zlecenia rynkowe będą składane bez pytania przy każdym wejściu spełniającym warunki (źródło: ' + (cur.settings.source === 'net' ? 'sieć decyzyjna, werdykt ALERT' : 'sygnały strategii') + '). Przy pełnym limicie pozycji słabsza pozycja może zostać zamknięta na rzecz silniejszego sygnału.' : 'Start w trybie z potwierdzeniem każdego zlecenia.'} Ryzyko ${cur.settings.riskPct}% salda na transakcję, dzienny limit straty ${cur.settings.dailyLossPct}%, maks. pozycji: ${cur.settings.maxOpen}, dźwignia do 1:${a && a.isLive ? Math.min(10, cur.settings.maxLeverage) : cur.settings.maxLeverage}. Trailing stop: ${cur.settings.trailOn ? `włączony (break-even po ${cur.settings.trailBeR} × SL, potem ${cur.settings.trailAtr} × ATR za ceną)` : 'wyłączony'}. Wyłącznik awaryjny: ⌥⌘K.\n\nReguły sygnałów nie mają potwierdzonej przewagi. To nie jest porada inwestycyjna.` });
     if (r.response !== 0) return { error: 'Anulowano.' };
     if (autoNow && !a.isLive) { const res = trader.setSettings(patch); pushTrade(); return res; } // jedno okienko zamiast dwóch
   }
   if (autoNow) {
     const r = await dialog.showMessageBox(tradeWin || win, { type: 'warning', buttons: ['Włącz automat', 'Anuluj'], defaultId: 1, cancelId: 1,
-      message: `Włączyć automat${a && a.isLive ? ' na koncie LIVE' : ''}?`, detail: `Zlecenia będą składane bez pytania przy każdym sygnale spełniającym warunki. Limity zostają: ryzyko ${cur.settings.riskPct}%, dzienna strata ${cur.settings.dailyLossPct}%, maks. pozycji: ${cur.settings.maxOpen}, dźwignia do 1:${cur.settings.maxLeverage}. Wyłącznik awaryjny: ⌥⌘K.` });
+      message: `Włączyć automat${a && a.isLive ? ' na koncie LIVE' : ''}?`, detail: `Zlecenia będą składane bez pytania przy każdym sygnale spełniającym warunki. Limity zostają: ryzyko ${cur.settings.riskPct}%, dzienna strata ${cur.settings.dailyLossPct}%, maks. pozycji: ${cur.settings.maxOpen}, dźwignia do 1:${a && a.isLive ? Math.min(10, cur.settings.maxLeverage) : cur.settings.maxLeverage}. Wyłącznik awaryjny: ⌥⌘K.` });
     if (r.response !== 0) return { error: 'Anulowano.' };
   }
   const res = trader.setSettings(patch); pushTrade(); return res;
@@ -271,7 +271,9 @@ async function switchAccount(id) {
 ipcMain.on('fx:signal', (e, sig) => {
   if (!fromMain(e) || !sig || typeof sig.sym !== 'string') return;
   notifySignal(sig);
-  if (trader) trader.onSignal(sig).catch(err => log('trade', err.message));
+  // wynik handlu dla sygnału (ślad decyzji na stronie): zlecenie, pominięcie z powodem albo błąd
+  if (trader) trader.onSignal(sig).then(r => toPage({ type: 'sigres', id: sig.id, sym: sig.sym, t: Date.now(), ok: !!(r && r.ok), skip: r && r.skip || null, error: r && r.error || null,
+    pos: r && r.pos ? { price: r.pos.price, units: r.pos.units, sl: r.pos.sl, tp: r.pos.tp } : null })).catch(err => log('trade', err.message));
 });
 ipcMain.handle('fx:history', async (e, sym, tf, from, to) => {
   if (!fromMain(e) || !broker.connected() || !['M1', 'M5', 'M15', 'H1', 'H4'].includes(tf)) return null;
@@ -323,7 +325,7 @@ function create() {
 function smoke() {
   setTimeout(async () => {
     if (process.env.SG_SMOKE_BT) { await backtest(false); console.log('BACKTEST', JSON.stringify({ state: lastBacktest.state, dir: lastBacktest.dir, rows: (lastBacktest.rows || []).length })); }
-    if (process.env.SG_SMOKE_LAYOUT) { await page("Layout.close('orb')"); await page('Layout.tidy()'); console.log('LAYOUT', await page('JSON.stringify(Layout.state.hidden)')); }
+    if (process.env.SG_SMOKE_LAYOUT) { await page("Layout.close('sessions')"); await page('Layout.tidy()'); console.log('LAYOUT', await page('JSON.stringify(Layout.state.hidden)')); }
     if (process.env.SG_SMOKE_TRADEWIN) { openTradeWindow(); await new Promise(r => setTimeout(r, 2000)); fs.writeFileSync(process.env.SG_SMOKE_TRADEWIN, (await tradeWin.webContents.capturePage()).toPNG()); }
     const img = await win.webContents.capturePage(); fs.writeFileSync(process.env.SG_SMOKE, img.toPNG());
     const r = await page('JSON.stringify({errs:window.__errs||[],mode:SIM.mode,sig:SIM.stats.signals,hash:location.hash,fx:!!window.fx,bt:document.querySelector(".bt")&&document.querySelector(".bt").innerText.slice(0,120)})');

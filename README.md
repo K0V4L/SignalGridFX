@@ -2,7 +2,7 @@
 
 Aplikacja na macOS (Electron), która na żywo generuje sygnały **KUP / SPRZEDAJ** dla 8 par forex: EUR/USD, GBP/USD, USD/JPY, USD/CHF, AUD/USD, USD/CAD, EUR/JPY i XAU/USD. Dane pochodzą z **IC Markets przez cTrader Open API** (konto demo albo live). Bez logowania działa symulacja bez sieci.
 
-Wygląd i obsługa są wzorowane na Signal Grid Crypto: dashboard z panelami, które można przeciągać, zamykać i porządkować (⌥⌘U), legenda, orb z werdyktami 0–100, dziennik sygnałów i automatyczne aktualizacje z GitHub Releases.
+Wygląd i obsługa są wzorowane na Signal Grid Crypto: dashboard z panelami, które można przeciągać, zamykać i porządkować (⌥⌘U), legenda, werdykty 0–100, sieć decyzyjna, ślad decyzji, taśma transakcji, dziennik sygnałów i automatyczne aktualizacje z GitHub Releases.
 
 > Sygnały to proste reguły na wskaźnikach technicznych, a nie sprawdzona strategia. Nie wiadomo, czy zarabiają. To nie jest porada inwestycyjna.
 
@@ -20,7 +20,7 @@ Wygląd i obsługa są wzorowane na Signal Grid Crypto: dashboard z panelami, kt
 | **Dziennik** | Każdy niewyciszony sygnał na prawdziwych cenach staje się próbną transakcją (bez pieniędzy). Zbiera wszystkie strategie naraz, każdą osobno (wybrana strategia decyduje tylko o liście sygnałów, powiadomieniach i zleceniach). Warianty bez filtra i z filtrem H4, próg opłacalności, ocena przewagi dopiero po **30** rozliczonych, eksport CSV. |
 | **Backtest** | 2 lata świec M5, M15, H1 i H4 z cTradera, wszystkie strategie, te same reguły i koszty, porównanie z „kup i trzymaj”. Wynik: `wyniki.csv`, `transakcje.csv` i `README.md` prostym językiem (folder Dokumenty/Signal Grid FX). |
 | **Trailing stop** | Po zysku **1 × SL** stop idzie na wejście (break-even), potem **1,5 × ATR** za najlepszą ceną, nigdy wstecz; TP bez zmian. Włączanie i parametry w oknie Konto i handel. Na koncie nowy SL idzie do cTradera przez `ProtoOAAmendPositionSLTPReq` (najwyżej co 5 s, tylko pozycje aplikacji). Dziennik liczy każdą próbną transakcję z trailingiem i bez, backtest ma warianty „+ trailing” na tych samych sygnałach. Kod: `shared/trailing.js`. |
-| **Handel** | Domyślnie **wyłączony**. Kolejność: konto demo → tryb z potwierdzeniem → automat. Limity: ryzyko na transakcję w % konta, dzienna strata, maks. 5 pozycji (przy pełnym limicie silniejszy sygnał zamyka najsłabszą pozycję), wejścia rynkowe z sieci decyzyjnej (werdykt ALERT), dźwignia najwyżej 1:10, SL/TP wysyłane do brokera razem ze zleceniem, STOP ⌥⌘K. |
+| **Handel** | Domyślnie **wyłączony**. Kolejność: konto demo → tryb z potwierdzeniem → automat. Limity: ryzyko na transakcję w % konta, dzienna strata, maks. 5 pozycji (przy pełnym limicie silniejszy sygnał zamyka najsłabszą pozycję), wejścia rynkowe z sieci decyzyjnej (werdykt ALERT), dźwignia najwyżej 1:100 na demo i 1:10 na live, SL/TP wysyłane do brokera razem ze zleceniem, STOP ⌥⌘K. |
 
 Szczegóły dla użytkownika są w legendzie aplikacji (przycisk „? Legenda”, ⇧⌘/). Przy zmianie progów lub limitów zaktualizuj też legendę w `web/index.html`.
 
@@ -40,7 +40,7 @@ Szczegóły dla użytkownika są w legendzie aplikacji (przycisk „? Legenda”
 | `shared/market.js` | godziny rynku, sesje, kalendarz makro i wyciszanie |
 | `shared/trailing.js` | trailing stop (break-even, potem ATR za ceną) — wspólny dla handlu, dziennika i backtestu |
 | `shared/backtest.js` | backtest, CSV i README z wynikami |
-| `web/` | dashboard: `core.js` (rynek, świece, sygnały), `verdict.js` (agenci i werdykty), `journal.js` (dziennik), `layout.js` (okna paneli), `panels/*.js` (10 paneli), `app.js` (start) |
+| `web/` | dashboard: `core.js` (rynek, świece, sygnały), `verdict.js` (agenci i werdykty), `journal.js` (dziennik), `layout.js` (okna paneli), `panels/*.js` (14 paneli), `app.js` (start) |
 | `macos/` | aplikacja Electron: `ctrader.js` (klient Open API, JSON przez WebSocket), `oauth.js`, `broker.js`, `calendar.js`, `trader.js` (limity i zlecenia), `backtest-run.js`, `updater.js`, okno `trade.html` |
 
 ## Uruchomienie ze źródeł
