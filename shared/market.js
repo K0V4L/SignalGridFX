@@ -3,7 +3,7 @@
    Złoto (XAU/USD) ma dodatkowo codzienną przerwę 17:00–18:00 czasu nowojorskiego.
    Sesje liczone w lokalnym czasie danego miasta, więc same uwzględniają zmiany czasu letniego/zimowego.
    Kalendarz: wydarzenia o dużym wpływie (NFP, CPI, decyzje banków centralnych). Sygnały pary są wyciszane
-   od 30 min przed do 30 min po wydarzeniu dla waluty, która jest w parze (XAU/USD: USD).
+   od 15 min przed do 15 min po wydarzeniu dla waluty, która jest w parze (XAU/USD: USD).
 */
 (function (root) {
   const fmtCache = {};
@@ -85,7 +85,7 @@
   }
   const ccysOf = sym => { const [a, b] = sym.split('/'); return [a, b].filter(c => c !== 'XAU'); };
   // Czy sygnał pary jest wyciszony w chwili t. Zwraca wydarzenie albo null.
-  function mutedBy(sym, t, events, before = 30, after = 30) {
+  function mutedBy(sym, t, events, before = 15, after = 15) {
     const cs = ccysOf(sym);
     for (const e of events || []) if (cs.includes(e.ccy) && t >= e.t - before * 60e3 && t <= e.t + after * 60e3) return e;
     return null;

@@ -79,15 +79,15 @@ test('sesje Azja / Londyn / Nowy Jork', () => {
   assert.strictEqual(ids(Date.UTC(2026, 6, 15, 9, 30)), 'londyn');       // lato: Londyn 7–16 UTC, Tokio już zamknięte
 });
 
-test('kalendarz: tylko duży wpływ, wyciszenie 30 min przed i po dla walut pary', () => {
+test('kalendarz: tylko duży wpływ, wyciszenie 15 min przed i po dla walut pary', () => {
   const ev = MARKET.normalizeFeed([
     { title: 'Non-Farm Employment Change', country: 'USD', date: '2026-12-04T08:30:00-05:00', impact: 'High' },
     { title: 'German Buba President Speaks', country: 'EUR', date: '2026-12-04T10:00:00-05:00', impact: 'Medium' },
     { title: 'BOJ Policy Rate', country: 'JPY', date: '2026-12-18T03:00:00+00:00', impact: 'High' }]);
   assert.strictEqual(ev.length, 2); assert.ok(ev[0].key && ev[1].key);
   const t = Date.parse('2026-12-04T13:30:00Z');
-  assert.ok(MARKET.mutedBy('EUR/USD', t - 29 * 60e3, ev)); assert.ok(MARKET.mutedBy('XAU/USD', t + 30 * 60e3, ev));
-  assert.strictEqual(MARKET.mutedBy('EUR/USD', t - 31 * 60e3, ev), null); assert.strictEqual(MARKET.mutedBy('EUR/JPY', t, ev), null);
+  assert.ok(MARKET.mutedBy('EUR/USD', t - 14 * 60e3, ev)); assert.ok(MARKET.mutedBy('XAU/USD', t + 15 * 60e3, ev));
+  assert.strictEqual(MARKET.mutedBy('EUR/USD', t - 16 * 60e3, ev), null); assert.strictEqual(MARKET.mutedBy('XAU/USD', t + 16 * 60e3, ev), null); assert.strictEqual(MARKET.mutedBy('EUR/JPY', t, ev), null);
   assert.ok(MARKET.mutedBy('EUR/JPY', Date.parse('2026-12-18T03:10:00Z'), ev));
   const nfp = MARKET.nfpRule(Date.UTC(2026, 0, 1), Date.UTC(2026, 3, 1)).map(e => new Date(e.t).toISOString());
   assert.deepStrictEqual(nfp, ['2026-01-09T13:30:00.000Z', '2026-02-06T13:30:00.000Z', '2026-03-06T13:30:00.000Z']);

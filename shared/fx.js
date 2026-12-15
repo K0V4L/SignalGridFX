@@ -29,7 +29,7 @@
     confK: 1.4,          // pewność = |ocena| × 1,4 (maks. 99%)
     slAtr: 1.5,          // SL = 1,5 × ATR(14)
     rr: 3,               // TP = 3 × SL (R:R 1:3)
-    muteBeforeMin: 30, muteAfterMin: 30, // wyciszenie wokół ważnych danych makro
+    muteBeforeMin: 15, muteAfterMin: 15, // wyciszenie wokół ważnych danych makro
     weights: { RSI: 0.14, MACD: 0.18, Momentum: 0.20, 'Z-score': 0.20, 'Zmienność ATR': 0.10, Trend: 0.18 },
     gain: 1.9
   };
