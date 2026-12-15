@@ -33,6 +33,7 @@ function initServices() {
   broker.on('tick', t => toPage({ type: 'tick', ...t }));
   broker.on('bars', b => toPage({ type: 'bars', ...b }));
   broker.on('symbols', list => toPage({ type: 'symbols', list }));
+  broker.on('orders', list => toPage({ type: 'orders', list }));
   broker.on('account', () => { toPage({ type: 'status', ...broker.status() }); pushTrade(); });
   calendar = createCalendar({ dir: app.getPath('userData'), log, onChange: c => toPage({ type: 'calendar', ...c }) });
   calendar.start();
@@ -113,6 +114,22 @@ async function emergencyStop() {
     if (r.response === 1) await trader.kill({ close: true });
   } else if (Notification.isSupported()) new Notification({ title: 'Handel wyłączony', body: 'Wyłącznik awaryjny zadziałał. Brak otwartych pozycji aplikacji.' }).show();
   pushTrade();
+}
+
+// Kasowanie zlecenia oczekującego z wykresu: zawsze z potwierdzeniem w okienku systemowym (domyślnie „Zostaw”)
+async function cancelOrder(id) {
+  const o = broker && broker.orders.find(x => x.id === Number(id));
+  if (!o) return { error: 'Tego zlecenia już nie ma (wykonało się, wygasło albo zostało skasowane).' };
+  const a = broker.account, S = broker.symbols[o.sym], d = S && S.digits != null ? S.digits : 5;
+  const kind = `${o.side === 'BUY' ? 'KUP' : 'SPRZEDAJ'} ${o.type === 'STOP_LIMIT' ? 'STOP LIMIT' : o.type}`;
+  const size = o.lots != null ? `${+o.lots.toFixed(2)} lot (${Math.round(o.units).toLocaleString('pl-PL')} jedn.)` : `${Math.round(o.units).toLocaleString('pl-PL')} jedn.`;
+  const r = await dialog.showMessageBox(win, { type: 'warning', buttons: ['Skasuj zlecenie', 'Zostaw'], defaultId: 1, cancelId: 1,
+    message: `${a && a.isLive ? '⚠︎ KONTO LIVE · ' : '[DEMO] '}Skasować zlecenie oczekujące ${o.sym}?`,
+    detail: `${kind} · ${size} @ ${o.price != null ? o.price.toFixed(d) : '–'}` + (o.sl ? ` · SL ${o.sl.toFixed(d)}` : '') + (o.tp ? ` · TP ${o.tp.toFixed(d)}` : '') +
+      `\nNr zlecenia ${o.id}${o.label ? ' · ' + o.label : ''}.\n\nZlecenie zostanie usunięte u brokera. Otwarte pozycje się nie zmienią.` });
+  if (r.response !== 0) return { error: 'Anulowano.' };
+  try { await broker.cancelOrder(o.id); toPage({ type: 'update', k: 'ok', text: `Skasowano zlecenie oczekujące ${o.sym} (nr ${o.id})`, ms: 6000 }); return { ok: true }; }
+  catch (e) { const text = `Nie udało się skasować zlecenia ${o.sym}: ${e.message}`; toPage({ type: 'update', k: 'err', text, ms: 12000 }); return { error: text }; }
 }
 
 // ===== backtest =====
@@ -235,6 +252,7 @@ ipcMain.handle('fx:cmd', async (e, name, args) => {
   if (name === 'kill') return emergencyStop();
   if (name === 'backtest') return backtest(!!(args && args.real));
   if (name === 'strategy') { const id = args && args.id; if (STRAT.BY[id] && cfg.strategy !== id) { cfg.strategy = id; save(); buildMenuSoon(); } return; }
+  if (name === 'cancel-order') return cancelOrder(args && args.id);
   if (name === 'backtest-open') { const d = lastBacktest && lastBacktest.dir; if (d) shell.openPath(d); return; }
   return null;
 });

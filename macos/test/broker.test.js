@@ -77,6 +77,35 @@ test('broker: zlecenie rynkowe z SL/TP jako odległością od ceny', async () =>
   b.stop();
 });
 
+test('broker: zlecenia oczekujące z konta i kasowanie (CancelOrderReq)', async () => {
+  const dir = tmp(), pend = (orderId, orderType, extra = {}) => ({ orderId, orderType, orderStatus: 1, tradeData: { symbolId: 1, volume: 1000000, tradeSide: orderType === 2 ? 1 : 2, label: '' }, ...extra });
+  const { S, FakeWS } = makeFake({ pending: [pend(71, 2, { limitPrice: 1.075, stopLoss: 1.07, takeProfit: 1.09 }), pend(72, 3, { stopPrice: 1.07 }),
+    { orderId: 73, orderType: 4, orderStatus: 1, closingOrder: true, tradeData: { symbolId: 1, volume: 1000000, tradeSide: 2 }, stopPrice: 1.06 }] });
+  const b = createBroker({ dir, crypt, WebSocketImpl: FakeWS }), seen = [];
+  b.on('orders', l => seen.push(l.map(o => o.id)));
+  b.setApp('id', 's'); fs.writeFileSync(path.join(dir, 'ctrader-token.bin'), crypt.encrypt(JSON.stringify({ accessToken: 'T', refreshToken: 'R', expiresAt: Date.now() + 20 * 86400e3 })));
+  await b.start();
+  assert.deepStrictEqual(b.orders.map(o => o.id), [71, 72], 'tylko limit/stop, bez zleceń SL/TP pozycji');
+  const o = b.orders[0];
+  assert.deepStrictEqual([o.sym, o.side, o.type, o.price, o.units, o.lots, o.sl, o.tp], ['EUR/USD', 'BUY', 'LIMIT', 1.075, 10000, 0.1, 1.07, 1.09]);
+  assert.deepStrictEqual([b.orders[1].type, b.orders[1].side, b.orders[1].price], ['STOP', 'SELL', 1.07]);
+  // kasowanie: zapytanie do brokera i zniknięcie z listy
+  assert.deepStrictEqual(await b.cancelOrder(71), { ok: true });
+  const req = S.sent.find(m => m.payloadType === PT.CANCEL_ORDER_REQ); assert.deepStrictEqual(req.payload, { ctidTraderAccountId: 111, orderId: 71 });
+  await wait(() => b.orders.length === 1); assert.strictEqual(b.orders[0].id, 72);
+  // zlecenie, którego już nie ma u brokera: błąd i odświeżona lista
+  S.pending.length = 0;
+  await assert.rejects(b.cancelOrder(72), /Nie ma takiego zlecenia/);
+  assert.deepStrictEqual(b.orders, []);
+  // nowe zlecenie złożone w cTraderze pojawia się z wydarzenia wykonania, wykonane znika
+  S.push(PT.EXECUTION_EVENT, { executionType: 2, order: pend(80, 2, { limitPrice: 1.071 }) });
+  await wait(() => b.orders.some(x => x.id === 80));
+  S.push(PT.EXECUTION_EVENT, { executionType: 3, order: { ...pend(80, 2, { limitPrice: 1.071 }), orderStatus: 2 }, position: { positionId: 9, tradeData: { symbolId: 1, volume: 1000000, tradeSide: 1 } } });
+  await wait(() => !b.orders.length);
+  assert.ok(seen.length >= 4);
+  b.stop();
+});
+
 test('OAuth: odpowiedź tokenu i błąd', () => {
   const t = oauth.tokenFrom({ accessToken: 'a', refreshToken: 'r', expiresIn: 100 }, 1000); assert.deepStrictEqual(t, { accessToken: 'a', refreshToken: 'r', expiresAt: 101000 });
   assert.throws(() => oauth.tokenFrom({ errorCode: 'ACCESS_DENIED', description: 'Odmowa' }), /Odmowa/);

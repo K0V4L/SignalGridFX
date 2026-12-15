@@ -4,7 +4,7 @@ const { PT } = require('../ctrader');
 
 function makeFake(opts = {}) {
   const S = {
-    sockets: [], sent: [], orders: [], positions: [], nextPos: 500, failSLTP: !!opts.failSLTP, rejectOrder: !!opts.rejectOrder,
+    sockets: [], sent: [], orders: [], positions: [], pending: opts.pending || [], nextPos: 500, failSLTP: !!opts.failSLTP, rejectOrder: !!opts.rejectOrder,
     accounts: opts.accounts || [{ ctidTraderAccountId: 111, isLive: false, traderLogin: 9001, brokerTitleShort: 'IC Markets' }, { ctidTraderAccountId: 222, isLive: true, traderLogin: 7001, brokerTitleShort: 'IC Markets' }],
     symbols: [['EURUSD', 1, 5, 4], ['GBPUSD', 2, 5, 4], ['USDJPY', 3, 3, 2], ['USDCHF', 4, 5, 4], ['AUDUSD', 5, 5, 4], ['USDCAD', 6, 5, 4], ['EURJPY', 7, 3, 2], ['XAUUSD', 41, 2, 1]],
     balance: opts.balance || 1000000, // w centach (moneyDigits 2) = 10 000,00
@@ -33,7 +33,7 @@ function makeFake(opts = {}) {
         case PT.SYMBOL_BY_ID_REQ: return reply(PT.SYMBOL_BY_ID_RES, { symbol: S.symbols.filter(x => p.symbolId.includes(x[1])).map(([n, id, d, pp]) => ({ symbolId: id, digits: d, pipPosition: pp, lotSize: 10000000, minVolume: 100000, maxVolume: 1000000000, stepVolume: 100000, commissionType: 1, preciseTradingCommissionRate: 3000000000 })) });
         case PT.SUBSCRIBE_SPOTS_REQ: return reply(PT.SUBSCRIBE_SPOTS_RES, {});
         case PT.GET_TRENDBARS_REQ: return reply(PT.GET_TRENDBARS_RES, { trendbar: S.barsFor(p.symbolId, p.period, p.fromTimestamp, p.toTimestamp) });
-        case PT.RECONCILE_REQ: return reply(PT.RECONCILE_RES, { position: S.positions });
+        case PT.RECONCILE_REQ: return reply(PT.RECONCILE_RES, { position: S.positions, order: S.pending });
         case PT.NEW_ORDER_REQ: {
           S.orders.push(p);
           if (S.rejectOrder) return reply(PT.ORDER_ERROR_EVENT, { errorCode: 'NOT_ENOUGH_MONEY', description: 'Brak środków' });
@@ -47,6 +47,9 @@ function makeFake(opts = {}) {
         case PT.AMEND_POSITION_SLTP_REQ: { if (opts.failAmend) return reply(PT.OA_ERROR_RES, { errorCode: 'TRADING_BAD_STOPS', description: 'Złe poziomy' }); const pos = S.positions.find(x => x.positionId === p.positionId); if (pos) { pos.stopLoss = p.stopLoss; pos.takeProfit = p.takeProfit; } return reply(PT.EXECUTION_EVENT, { executionType: 4, position: pos }); }
         case PT.CLOSE_POSITION_REQ: { const i = S.positions.findIndex(x => x.positionId === p.positionId); const pos = S.positions[i]; if (i >= 0) S.positions.splice(i, 1);
           return reply(PT.EXECUTION_EVENT, { executionType: 3, position: { ...pos, positionStatus: 2 }, deal: { closePositionDetail: { grossProfit: -1500, swap: 0, commission: -300, moneyDigits: 2 } } }); }
+        case PT.CANCEL_ORDER_REQ: { const i = S.pending.findIndex(x => x.orderId === p.orderId);
+          if (i < 0) return reply(PT.ORDER_ERROR_EVENT, { errorCode: 'OA_ORDER_NOT_FOUND', description: 'Nie ma takiego zlecenia', orderId: p.orderId });
+          const o = S.pending.splice(i, 1)[0]; return reply(PT.EXECUTION_EVENT, { executionType: 5, order: { ...o, orderStatus: 5 } }); }
         default: return reply(PT.OA_ERROR_RES, { errorCode: 'UNKNOWN', description: 'nieobsługiwane ' + m.payloadType });
       }
     }
