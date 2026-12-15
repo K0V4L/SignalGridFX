@@ -2,7 +2,9 @@
    strategia i świeca → wskaźniki → ocena → filtr H4 → koszt → dane makro → rynek → werdykt → dziennik → handel → wynik.
    Zbiera sygnały wszystkich strategii (także tych w tle, które idą tylko do dziennika). Wynik handlu przychodzi z aplikacji
    (zdarzenie 'sigres' z procesu głównego: zlecenie, pominięcie z powodem albo błąd). Nad śladem: stan „teraz” dla wybranej pary
-   (ocena Swing H4 względem progu, filtr H4, makro, koszt) — to, co wcześniej pokazywał panel Ocena. */
+   według strategii wybranej w nagłówku (ręcznie albo z harmonogramu): Swing H4 = ocena vs próg i H4; Scalping M5 = trend EMA,
+   RSI, sesja; Scalping M5 v2 = VWAP, Keltner, RSI, Stochastic, CPR; London breakout = zakres nocy i okno 07–10. Lista śladów
+   domyślnie tylko dla tej strategii (pole „tylko …” pokazuje też strategie w tle). */
 {
   UI.css('tr-css', `.trc{position:absolute;inset:0;display:flex;flex-direction:column;font:11px/1.45 var(--mono);overflow:hidden}
 .trc .now{flex:none;padding:7px 10px 6px;border-bottom:1px solid #141b29;display:grid;gap:4px}
@@ -21,7 +23,7 @@
 .trc .fin.ok{border-color:#37e2a655;background:#37e2a612}.trc .fin.no{border-color:#ff5d7355;background:#ff5d7312}.trc .fin.w{border-color:#ffcc4d55;background:#ffcc4d10}
 .trc .e{color:var(--dim);padding:10px}`);
   const SIG = [], RES = {}, MAX = 40;
-  let root, el = {}, pick = null, onlyFocus = true, need = true, last = 0;
+  let root, el = {}, pick = null, onlyFocus = true, onlyStrat = true, need = true, last = 0;
   const pct = x => Math.round(x * 100) + '%', dec = (x, d = 2) => (x >= 0 ? '+' : '−') + Math.abs(x).toFixed(d).replace('.', ',');
   const side = s => s === 'BUY' ? '<b class="ok">KUP</b>' : '<b class="no">SPRZEDAJ</b>';
   function keep(s) {
@@ -63,23 +65,70 @@
     const fin = r && r.ok ? ['ok', 'WESZŁO DO HANDLU'] : fail ? ['no', 'ODPADŁO: ' + UI.esc(fail.replace(/^[^:]+: /, ''))] : s.live ? ['w', 'PRZESZŁO FILTRY · próbna transakcja w dzienniku'] : ['w', 'PRZESZŁO FILTRY · symulacja'];
     return { L, fin };
   }
+  // stan „teraz” dla wybranej pary — według strategii aktualnie wybranej w nagłówku (ręcznie albo z harmonogramu)
+  const sessOk = id => { const K = STRAT.CFG[id]; return MARKET.SESSIONS.filter(x => K.sessions.includes(x.id)).some(x => MARKET.sessionOpen(x, Date.now())); };
+  const costOf = a => a.spread + FX.commissionPips(a.sym, a.mid, a.cost);
+  const costSpan = (a, sl, max) => { const c = costOf(a), sh = sl > 0 ? c / sl : null;
+    return `<span>koszt <b class="${max != null && sh != null ? (sh <= max ? 'ok' : 'no') : ''}">${c.toFixed(1)}</b> pips = ${sh != null ? pct(sh) : '–'} SL${max != null ? ` <em>(limit ${pct(max)})</em>` : ''}</span>`; };
+  const gauge = (pos, marks, title) => `<div class="g" title="${title}">${marks.map(m => `<u style="left:${m}%"></u>`).join('')}<i style="left:${clamp(pos, 0, 100).toFixed(1)}%"></i></div>`;
+  const yn = (ok, t) => `<b class="${ok ? 'ok' : 'no'}">${t}</b>`;
+  function nowGrid(a) {
+    const sc = a.score, thr = FX.CFG.threshold, x = v => ((clamp(v, -1, 1) + 1) / 2 * 100), pip = a.cost.pip || a.pip, tr = a.trend;
+    const sl = a.atr / pip * FX.CFG.slAtr;
+    return `<div class="l"><span>ocena <b class="${sc >= 0 ? 'ok' : 'no'}">${dec(sc)}</b></span>`
+      + `<span>${Math.abs(sc) > thr ? `<b class="${sc > 0 ? 'ok' : 'no'}">ponad progiem</b> — sygnał przy zamknięciu świecy M15` : `do progu ±${String(thr).replace('.', ',')}: <b>${(thr - Math.abs(sc)).toFixed(2).replace('.', ',')}</b>`}</span>`
+      + `<span>H4 <b class="${tr ? (tr.up ? 'ok' : 'no') : ''}">${tr ? (tr.up ? '▲' : '▼') : '?'}</b></span>${costSpan(a, sl, null)}</div>`
+      + gauge(x(sc), [x(-thr), x(thr)], `ocena −1…+1 · żółte kreski: próg ±${thr}`);
+  }
+  function nowScalp(a) {
+    const K = STRAT.CFG.scalp, B = a.m5 || [], pip = a.cost.pip || a.pip; if (B.length < 61) return `<div class="l"><span>czekam na historię M5 (${B.length}/61 świec)</span></div>`;
+    const c = B.map(b => b.c), i = B.length - 1, ef = FX.ema(c, K.emaFast)[i], es = FX.ema(c, K.emaSlow)[i], A = FX.atr(B, 14)[i], r = FX.rsi(c, K.rsiN)[i];
+    const gap = A > 0 ? (ef - es) / A : 0, up = gap > 0, trendOk = Math.abs(gap) >= K.minGapAtr, band = up ? K.rsiBuy : K.rsiSell, rOk = r >= band[0] && r <= band[1];
+    return `<div class="l"><span>trend EMA${K.emaFast}/${K.emaSlow} M5 ${trendOk ? yn(true, up ? '▲' : '▼') : '<b class="w">płaski</b>'} <em>(${dec(gap)}×ATR, min ${String(K.minGapAtr).replace('.', ',')})</em></span>`
+      + `<span>RSI(${K.rsiN}) <b class="${rOk ? 'ok' : 'w'}">${Math.round(r)}</b> <em>(dla ${up ? 'KUP' : 'SPRZEDAJ'} ${band[0]}–${band[1]})</em></span>`
+      + `<span>sesja LON/NY ${yn(sessOk('scalp'), sessOk('scalp') ? 'otwarta' : 'zamknięta')}</span>`
+      + `<span>cena vs EMA${K.emaFast} <b>${dec((a.mid - ef) / pip, 1)}</b> pips</span>${costSpan(a, A / pip * K.slAtr, K.maxCostShare)}</div>`
+      + gauge(r, [band[0], band[1]], `RSI(${K.rsiN}) 0…100 · żółte kreski: dozwolony zakres dla kierunku trendu`);
+  }
+  function nowScalp2(a) {
+    const K = STRAT.CFG.scalp2, B = a.m5 || [], pip = a.cost.pip || a.pip, z = STRAT.scalpState(B.length > K.lookback ? B.slice(-K.lookback) : B);
+    if (!z) return `<div class="l"><span>czekam na historię M5 (${B.length}/60 świec)</span></div>`;
+    const px = a.mid, fmt = v => v == null ? '–' : (+v).toFixed(a.digits), kcPos = z.kcUp > z.kcDn ? (px - z.kcDn) / (z.kcUp - z.kcDn) * 100 : 50;
+    const vw = z.vwap == null ? '<b>–</b> <em>(za mało świec dnia)</em>' : `${yn(px > z.vwap, px > z.vwap ? 'nad' : 'pod')} ${fmt(z.vwap)}`;
+    const cp = z.cpr ? `P ${fmt(z.cpr.p)} · R1 ${fmt(z.cpr.r1)} · S1 ${fmt(z.cpr.s1)} · cena ${px > z.cpr.p ? 'nad P' : 'pod P'}` : '–';
+    return `<div class="l"><span>VWAP ${vw}</span><span>RSI(${K.rsiN}) <b class="${z.rsi >= K.rsiHi || z.rsi <= K.rsiLo ? 'w' : ''}">${Math.round(z.rsi)}</b> <em>(${K.rsiLo}/${K.rsiHi})</em></span>`
+      + `<span>Stoch <b>${Math.round(z.stK)}/${Math.round(z.stD)}</b></span><span>CPR <b>${cp}</b></span>`
+      + `<span>sesja LON/NY ${yn(sessOk('scalp2'), sessOk('scalp2') ? 'otwarta' : 'zamknięta')}</span>${costSpan(a, z.atr / pip * K.slAtr, K.maxCostShare)}</div>`
+      + gauge(kcPos, [0, 100], `pozycja ceny we wstędze Keltnera(${K.kcN}) ±${String(K.kcMult).replace('.', ',')}×ATR · żółte kreski: dolna i górna wstęga`);
+  }
+  function nowLondon(a) {
+    const K = STRAT.CFG.london, B = a.bars || [], pip = a.cost.pip || a.pip, R = STRAT.londonRange(B, Date.now(), SIM.tf);
+    if (SIM.tf !== 'M15') return `<div class="l"><span>zakres nocy liczony na świecach M15 — teraz aplikacja ma ${SIM.tf}</span></div>`;
+    if (!R) return `<div class="l"><span>zakres nocy 00:00–07:00 Londyn: <b>jeszcze brak świec dzisiaj</b></span><span>okno wybicia 07:00–10:00 Londyn</span></div>`;
+    const px = a.mid, fmt = v => (+v).toFixed(a.digits), w = R.atr > 0 ? R.w / R.atr : 0, out = px > R.h ? 1 : px < R.l ? -1 : 0;
+    const sl = Math.max(Math.abs(px - R.mid), K.minSlAtr * R.atr) / pip, pos = R.w > 0 ? 25 + (px - R.l) / R.w * 50 : 50;
+    return `<div class="l"><span>zakres nocy <b>${fmt(R.l)}–${fmt(R.h)}</b> <em>(${(R.w / pip).toFixed(1)} pips)</em></span>`
+      + `<span>szerokość ${yn(R.ok, w.toFixed(1).replace('.', ',') + '×ATR')} <em>(${K.minRangeAtr}–${K.maxRangeAtr}, świec ${R.n})</em></span>`
+      + `<span>okno 07–10 Londyn ${yn(R.window, R.window ? 'otwarte' : 'zamknięte')}</span>`
+      + `<span>cena ${out ? yn(out > 0, out > 0 ? 'nad zakresem' : 'pod zakresem') : '<b>w zakresie</b>'}</span>${costSpan(a, sl, K.maxCostShare)}</div>`
+      + gauge(pos, [25, 75], 'cena względem zakresu nocy · żółte kreski: dół i góra zakresu');
+  }
   function nowBlock() {
     const a = SIM.asset(UI.focus); if (!a) return '';
-    const sc = a.score, thr = FX.CFG.threshold, x = v => ((clamp(v, -1, 1) + 1) / 2 * 100).toFixed(1) + '%', pip = a.cost.pip || a.pip, tr = a.trend;
-    const sl = a.atr / pip * FX.CFG.slAtr, cost = a.spread + FX.commissionPips(a.sym, a.mid, a.cost);
-    return `<div class="l"><span><b style="color:${a.color}">${a.sym}</b> teraz (Swing H4): ocena <b class="${sc >= 0 ? 'ok' : 'no'}">${dec(sc)}</b></span>`
-      + `<span>${Math.abs(sc) > thr ? `<b class="${sc > 0 ? 'ok' : 'no'}">ponad progiem</b> — sygnał przy zamknięciu świecy` : `do progu ±${String(thr).replace('.', ',')}: <b>${(thr - Math.abs(sc)).toFixed(2).replace('.', ',')}</b>`}</span>`
-      + `<span>H4 <b class="${tr ? (tr.up ? 'ok' : 'no') : ''}">${tr ? (tr.up ? '▲' : '▼') : '?'}</b></span><span>makro ${a.muted ? `<b class="w">wyciszone ${UI.hhmm(a.muted.t)}</b>` : '<b>ok</b>'}</span>`
-      + `<span>koszt <b>${cost.toFixed(1)}</b> pips = ${sl > 0 ? pct(cost / sl) : '–'} SL</span></div>`
-      + `<div class="g" title="ocena −1…+1 · żółte kreski: próg ±${thr}"><u style="left:${x(-thr)}"></u><u style="left:${x(thr)}"></u><i style="left:${x(sc)}"></i></div>`;
+    const id = SIM.strategy, st = STRAT.get(id), sch = SIM.strategyBy === 'harmonogram' ? ' · z harmonogramu' : SIM.strategyBy ? ' · ' + SIM.strategyBy : '';
+    const head = `<div class="l"><span><b style="color:${a.color}">${a.sym}</b> teraz · strategia <b>${UI.esc(st.short)}</b> <em>(${st.tf}${sch})</em></span>`
+      + `<span>makro ${a.muted ? `<b class="w">wyciszone ${UI.hhmm(a.muted.t)}</b>` : '<b>ok</b>'}</span>`
+      + (STRAT.usesH4(id) ? '' : '<span><em>bez filtra H4</em></span>') + '</div>';
+    const body = id === 'scalp' ? nowScalp(a) : id === 'scalp2' ? nowScalp2(a) : id === 'london' ? nowLondon(a) : nowGrid(a);
+    return head + body;
   }
   function render() {
     el.now.innerHTML = nowBlock();
-    const list = onlyFocus ? SIG.filter(x => x.s.sym === UI.focus) : SIG;
+    const list = SIG.filter(x => (!onlyFocus || x.s.sym === UI.focus) && (!onlyStrat || x.s.strat === SIM.strategy));
     const cur = pick && list.includes(pick) ? pick : list[0];
-    el.chips.innerHTML = `<label><input type="checkbox" ${onlyFocus ? 'checked' : ''} data-f> tylko ${UI.focus}</label>` + list.slice(0, 12).map((x, i) =>
+    el.chips.innerHTML = `<label><input type="checkbox" ${onlyFocus ? 'checked' : ''} data-f> tylko ${UI.focus}</label><label title="odznacz, aby zobaczyć też sygnały strategii w tle (idą tylko do dziennika)"><input type="checkbox" ${onlyStrat ? 'checked' : ''} data-s> tylko ${UI.esc(STRAT.get(SIM.strategy).short)}</label>` + list.slice(0, 12).map((x, i) =>
       `<button data-i="${SIG.indexOf(x)}" class="${x === cur ? 'on' : ''}" title="${UI.esc(STRAT.get(x.s.strat).short)}">${UI.hhmm(x.s.ts)} ${onlyFocus ? '' : x.s.sym + ' '}${x.s.side === 'BUY' ? '▲' : '▼'} ${UI.esc(STRAT.get(x.s.strat).short.replace('Scalping ', 'Sc ').replace('London breakout', 'London'))}</button>`).join('');
-    if (!cur) { el.st.innerHTML = `<div class="e">Jeszcze nie było sygnału${onlyFocus ? ' dla ' + UI.focus : ''} od uruchomienia. Ślad pojawi się przy pierwszym sygnale dowolnej strategii (na zamknięciu świecy). Wybierz parę na wykresie albo odznacz „tylko ${UI.focus}”.</div>`; return; }
+    if (!cur) { el.st.innerHTML = `<div class="e">Jeszcze nie było sygnału${onlyStrat ? ' strategii „' + UI.esc(STRAT.get(SIM.strategy).short) + '”' : ''}${onlyFocus ? ' dla ' + UI.focus : ''} od uruchomienia. Ślad pojawi się przy pierwszym sygnale (na zamknięciu świecy). Odznacz „tylko ${UI.focus}” albo „tylko ${UI.esc(STRAT.get(SIM.strategy).short)}”, żeby zobaczyć więcej.</div>`; return; }
     const { L, fin } = steps(cur), ic = { ok: '✓', no: '✗', w: '!', m: '·' };
     el.st.innerHTML = L.map(([k, t], i) => `<div class="s"><span>[${String(i + 1).padStart(2, '0')}]</span><span class="${k}">${ic[k]}</span><span>${t}</span></div>`).join('') + `<div class="fin ${fin[0]}">${fin[1]}</div>`;
   }
@@ -89,10 +138,11 @@
       root.innerHTML = '<div class="now"></div><div class="chips"></div><div class="st"></div>'; body.appendChild(root);
       el = { now: root.querySelector('.now'), chips: root.querySelector('.chips'), st: root.querySelector('.st') };
       el.chips.addEventListener('click', e => { const b = e.target.closest('button'); if (b) { pick = SIG[+b.dataset.i] || null; need = true; } });
-      el.chips.addEventListener('change', e => { if (e.target.dataset.f != null) { onlyFocus = e.target.checked; pick = null; need = true; } });
+      el.chips.addEventListener('change', e => { if (e.target.dataset.f != null) { onlyFocus = e.target.checked; pick = null; need = true; } if (e.target.dataset.s != null) { onlyStrat = e.target.checked; pick = null; need = true; } });
       SIM.on('signal', keep); SIM.on('signal-bg', keep);
       SIM.on('sigres', m => { RES[m.id] = m; need = true; });
       UI.onFocus(() => { pick = null; need = true; });
+      SIM.on('strategy', () => { pick = null; need = true; });
       render();
     },
     frame(now) { if (need || now - last > 1000) { need = false; last = now; render(); } }
