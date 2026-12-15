@@ -4,8 +4,8 @@
 //   - automat na koncie live dopiero po 5 zleceniach potwierdzonych ręcznie na tym koncie;
 //     na koncie demo automat można włączyć od razu (decyzja użytkownika, 15.12.2026).
 // Limity: ryzyko na transakcję w % salda (wielkość z odległości SL), dzienna strata w % (potem blokada do północy),
-// maks. 5 pozycji (od 15.12.2026, wcześniej 3), jedna na parę, łączna dźwignia (wartość pozycji / saldo) najwyżej 1:100 na demo
-// i 1:10 na live (decyzja użytkownika 15.12.2026: 1:100; live zostaje 1:10 — LIVE_LEV).
+// maks. 5 pozycji (od 15.12.2026, wcześniej 3), jedna na parę, łączna dźwignia (wartość pozycji / saldo) najwyżej 1:100 na demo i na live
+// (decyzje użytkownika 15.12.2026: najpierw demo, potem także live — LIVE_LEV).
 // Źródło wejść (decyzja użytkownika 15.12.2026): domyślnie sieć decyzyjna — werdykt pary wchodzi w ALERT (≥ 70) → zlecenie rynkowe.
 //   Sygnały strategii (reguła progu na świecy) są wtedy tylko informacją; ustawienie source = 'strat' przywraca stary sposób.
 //   Aplikacja składa wyłącznie zlecenia rynkowe (żadnych oczekujących).
@@ -26,7 +26,7 @@ const MARKET = require('./shared/market.js');
 const TRAIL = require('./shared/trailing.js');
 
 const LABEL = 'SGFX';
-const LIVE_LEV = 10;
+const LIVE_LEV = 100;
 const DEF = { v: 3, source: 'net', enabled: false, exec: 'confirm', riskPct: 0.5, dailyLossPct: 2, maxOpen: 5, maxLeverage: 100, useH4: true, minConf: 0.6, confirmSec: 30, maxSlipPips: 3, accountId: null, trailOn: TRAIL.DEF.on, trailBeR: TRAIL.DEF.beR, trailAtr: TRAIL.DEF.atrK };
 const CAP = { riskPct: [0.05, 2], dailyLossPct: [0.5, 10], maxOpen: [1, 5], maxLeverage: [1, 100], minConf: [0, 0.99], confirmSec: [5, 120], maxSlipPips: [0.2, 20], trailBeR: TRAIL.CAP.beR, trailAtr: TRAIL.CAP.atrK };
 const GATE = { demoClosed: 10, confirmed: 5 };

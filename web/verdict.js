@@ -8,7 +8,7 @@
    Werdykt: ALERT ≥ 70 · OBSERWUJ 45–69 · POMIŃ < 45 · BLOKADA, gdy Tarcza < 30.
    WEJŚCIE Z SIECI (decyzja użytkownika 15.12.2026): gdy para wchodzi w ALERT (albo w ALERCIE zmienia kierunek), powstaje
    sygnał wejścia 'net-signal' → handel składa zlecenie RYNKOWE. Parametry jak Scalping M5 v2 (założenia): SL 1,2 × ATR(14) z M5,
-   TP 1,5 × SL, wyjście po czasie 60 min, koszt ≤ 20% SL; ta sama para najwcześniej 5 min po poprzednim wejściu w tym samym kierunku.
+   TP 3 × SL (R:R 1:3 wg użytkownika), wyjście po czasie 60 min, koszt ≤ 20% SL; ta sama para najwcześniej 5 min po poprzednim wejściu w tym samym kierunku.
    Siła sygnału = werdykt. V.strengths() podaje werdykt i kierunek każdej pary — handel porównuje nim otwarte pozycje.
    Sygnały strategii (reguła progu na zamkniętej świecy) liczą się dalej, ale domyślnie nie otwierają pozycji. */
 const VERD = (() => {
@@ -21,7 +21,7 @@ const VERD = (() => {
     { id: 'przewaga', name: 'Przewaga', role: 'szansa TP (3R) przed SL (1R) z Monte Carlo' },
     { id: 'router', name: 'Router', role: 'składa oceny w werdykt' }
   ];
-  const NET = { slAtr: 1.2, rr: 1.5, holdMin: 60, maxCostShare: 0.2, cooldownMin: 5 };
+  const NET = { slAtr: 1.2, rr: 3, holdMin: 60, maxCostShare: 0.2, cooldownMin: 5 };
   let nid = 900000;
   const PATHS = 300, STEPS = 48, TPR = 3, SLR = 1;
   const V = { agents: AG, by: {}, log: [], lastT: -1, k: 0.5 };
