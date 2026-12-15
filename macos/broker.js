@@ -12,6 +12,8 @@ const TF_MS = { M1: 60e3, M5: 5 * 60e3, M15: 15 * 60e3, M30: 30 * 60e3, H1: 3600
 // bezpieczne okna jednego zapytania o świece (cTrader ogranicza zakres czasu zależnie od interwału)
 const CHUNK = { M1: 3 * 86400e3, M5: 10 * 86400e3, M15: 28 * 86400e3, M30: 56 * 86400e3, H1: 100 * 86400e3, H4: 300 * 86400e3, H12: 900 * 86400e3, D1: 1000 * 86400e3, W1: 5000 * 86400e3, MN1: 10000 * 86400e3 };
 const COMMISSION_TYPE = { USD_PER_MILLION_USD: 1, USD_PER_LOT: 2, PERCENTAGE_OF_VALUE: 3, QUOTE_CCY_PER_LOT: 4 };
+const ORDER_TYPE = { MARKET: 1, LIMIT: 2, STOP: 3, STOP_LOSS_TAKE_PROFIT: 4, MARKET_RANGE: 5, STOP_LIMIT: 6 };
+const ORDER_STATUS = { ACCEPTED: 1, FILLED: 2, REJECTED: 3, EXPIRED: 4, CANCELLED: 5 };
 const EXEC = { ACCEPTED: 2, FILLED: 3, REPLACED: 4, CANCELLED: 5, EXPIRED: 6, REJECTED: 7, PARTIAL: 11 };
 const num = x => x == null ? x : Number(x);
 
@@ -36,7 +38,7 @@ function createBroker({ dir, crypt, openExternal = () => {}, WebSocketImpl, fetc
 
   const listeners = {};
   const B = {
-    state: 'off', text: '', accounts: [], account: null, symbols: {}, bySymId: {}, quotes: {}, bars: {}, positions: [], ccy: null, moneyDigits: 2,
+    state: 'off', text: '', accounts: [], account: null, symbols: {}, bySymId: {}, quotes: {}, bars: {}, positions: [], orders: [], ccy: null, moneyDigits: 2,
     on(e, f) { (listeners[e] = listeners[e] || []).push(f); },
     emit(e, d) { for (const f of listeners[e] || []) { try { f(d); } catch (err) { log('emit', e, err); } } }
   };
@@ -70,7 +72,7 @@ function createBroker({ dir, crypt, openExternal = () => {}, WebSocketImpl, fetc
 
   B.stop = () => { stopped = true; clearTimeout(retryT); clearInterval(barT); if (client) { try { client.close(); } catch {} } client = null; };
   B.start = async () => {
-    B.stop(); stopped = false;
+    B.stop(); stopped = false; if (B.orders.length) setOrders([]);
     if (!B.app()) return setState('need-app', 'Podaj Client ID i Client Secret aplikacji z openapi.ctrader.com.');
     const t = await tokens(); if (!t) return setState('need-login', 'Zaloguj się do cTradera.');
     setState('connecting', 'Łączenie z cTraderem…');
@@ -107,7 +109,7 @@ function createBroker({ dir, crypt, openExternal = () => {}, WebSocketImpl, fetc
     c.on(PT.ACCOUNT_DISCONNECT_EVENT, () => { if (client === c) { setState('error', 'Konto rozłączone przez serwer.'); schedule(); } });
     c.on(PT.CLIENT_DISCONNECT_EVENT, p => { if (client === c) { setState('error', 'Serwer rozłączył aplikację: ' + (p.reason || '')); } });
     c.on(PT.SPOT_EVENT, onSpot);
-    c.on(PT.EXECUTION_EVENT, p => B.emit('execution', p));
+    c.on(PT.EXECUTION_EVENT, p => { onOrderEvent(p); B.emit('execution', p); });
     c.on(PT.TRADER_UPDATE_EVENT, p => { if (p.trader) setTrader(p.trader); });
     // 2) konto: saldo i waluta
     const tr = (await c.send(PT.TRADER_REQ, { ctidTraderAccountId: pick.id })).payload.trader || {};
@@ -186,13 +188,40 @@ function createBroker({ dir, crypt, openExternal = () => {}, WebSocketImpl, fetc
     if (Object.keys(B.symbols).length) B.emit('symbols', Object.values(B.symbols).map(S => ({ sym: S.sym, pip: S.pip, digits: S.digits, rate: S.cost && S.cost.rate != null ? S.cost.rate : undefined, commissionPipsRT: S.cost && S.cost.commissionPipsRT != null ? S.cost.commissionPipsRT : undefined, src: S.cost ? 'ctrader' : undefined })));
     for (const key in B.bars) { const sym = Object.keys(B.symbols).find(s => key.startsWith(s)); if (sym) B.emit('bars', { sym, tf: key.slice(sym.length), bars: B.bars[key] }); }
     for (const sym in B.quotes) { const q = B.quotes[sym]; if (q.bid > 0 && q.ask > 0) B.emit('tick', { sym, bid: q.bid, ask: q.ask, t: q.t }); }
+    B.emit('orders', B.orders);
   };
 
   // ===== handel =====
   const accId = () => B.account.id;
   B.reconcile = async () => {
     const r = (await client.send(PT.RECONCILE_REQ, { ctidTraderAccountId: accId() })).payload;
-    B.positions = (r.position || []).map(p => B.mapPosition(p)).filter(Boolean); return B.positions;
+    B.positions = (r.position || []).map(p => B.mapPosition(p)).filter(Boolean);
+    setOrders((r.order || []).filter(isPending).map(B.mapOrder)); return B.positions;
+  };
+  // ===== zlecenia oczekujące (limit, stop, stop-limit) — złożone w aplikacji cTrader albo tutaj =====
+  // ProtoOAOrder: orderType 2 LIMIT, 3 STOP, 6 STOP_LIMIT; orderStatus 1 = ACCEPTED (czeka). Zlecenia SL/TP pozycji (4, closingOrder) pomijamy.
+  const isPending = o => !!o && [ORDER_TYPE.LIMIT, ORDER_TYPE.STOP, ORDER_TYPE.STOP_LIMIT].includes(num(o.orderType)) && !o.closingOrder && (o.orderStatus == null || num(o.orderStatus) === ORDER_STATUS.ACCEPTED);
+  B.mapOrder = o => { const td = o.tradeData || {}, sym = B.bySymId[num(td.symbolId)], S = sym && B.symbols[sym], type = num(o.orderType);
+    return { id: num(o.orderId), sym, symbolId: num(td.symbolId), side: num(td.tradeSide) === SIDE.BUY ? 'BUY' : 'SELL', type: type === ORDER_TYPE.LIMIT ? 'LIMIT' : type === ORDER_TYPE.STOP ? 'STOP' : 'STOP_LIMIT',
+      price: num(type === ORDER_TYPE.LIMIT ? o.limitPrice : o.stopPrice) || num(o.limitPrice) || num(o.stopPrice) || null, limitPrice: num(o.limitPrice) || null,
+      units: num(td.volume) / 100, lots: S && S.lotSize ? num(td.volume) / S.lotSize : null, sl: num(o.stopLoss) || null, tp: num(o.takeProfit) || null,
+      expires: num(o.expirationTimestamp) || null, label: td.label || '', comment: td.comment || '', openT: num(td.openTimestamp) || null }; };
+  function setOrders(list) { B.orders = list.sort((a, b) => a.id - b.id); B.emit('orders', B.orders); }
+  // zdarzenie wykonania: zlecenie oczekujące przyjęte / zmienione (zostaje) albo wykonane / skasowane / wygasłe (znika)
+  function onOrderEvent(p) {
+    const o = p && p.order; if (!o || o.orderId == null) return;
+    const id = num(o.orderId), rest = B.orders.filter(x => x.id !== id);
+    if (isPending(o) && num(o.orderStatus) === ORDER_STATUS.ACCEPTED) setOrders([...rest, B.mapOrder(o)]);
+    else if (rest.length !== B.orders.length) setOrders(rest);
+  }
+  // kasowanie zlecenia oczekującego (ProtoOACancelOrderReq); odpowiedź: zdarzenie wykonania ORDER_CANCELLED albo błąd
+  B.cancelOrder = async orderId => {
+    if (!client || !B.account) throw new Error('Brak połączenia z cTraderem');
+    const id = num(orderId);
+    try { await client.send(PT.CANCEL_ORDER_REQ, { ctidTraderAccountId: accId(), orderId: id }); }
+    catch (e) { await B.reconcile().catch(() => {}); throw e; } // np. zlecenie właśnie się wykonało — odśwież listę
+    if (B.orders.some(x => x.id === id)) setOrders(B.orders.filter(x => x.id !== id));
+    return { ok: true };
   };
   B.mapPosition = p => { const td = p.tradeData || {}, sym = B.bySymId[num(td.symbolId)];
     return { id: num(p.positionId), sym, symbolId: num(td.symbolId), side: num(td.tradeSide) === SIDE.BUY ? 'BUY' : 'SELL', units: num(td.volume) / 100, price: num(p.price), sl: num(p.stopLoss) || null, tp: num(p.takeProfit) || null,
@@ -226,4 +255,4 @@ function createBroker({ dir, crypt, openExternal = () => {}, WebSocketImpl, fetc
   return B;
 }
 
-module.exports = { createBroker, costFromSymbol, TF_MS, CHUNK, EXEC };
+module.exports = { createBroker, costFromSymbol, TF_MS, CHUNK, EXEC, ORDER_TYPE };

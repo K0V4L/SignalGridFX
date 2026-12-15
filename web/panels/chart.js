@@ -1,10 +1,13 @@
 /* Panel: Wykres — świece wybranej pary (ceny bid), EMA20 i EMA50, znaczniki sygnałów,
-   linie SL/TP ostatniego sygnału i bieżące bid/ask. Zakładki u góry przełączają parę, drugi rząd — interwał wykresu
+   linie SL/TP ostatniego sygnału, zlecenia oczekujące z konta (linia z przyciskiem ✕ = skasuj, z potwierdzeniem) i bieżące bid/ask. Zakładki u góry przełączają parę, drugi rząd — interwał wykresu
    (1m…1M, shared/charttf.js). Interwał wykresu służy tylko do oglądania: sygnały liczą się dalej na interwałach strategii.
    15m to te same świece, na których działa Swing H4; inne interwały aplikacja pobiera z cTradera osobno
    (3h i 3D sklejone z H1 i D1), a w symulacji są wygenerowane. */
 {
   let O, ctx, tabs, cwEl, last = 0, tf = CHART_TF.DEFAULT;
+  // zlecenia oczekujące z konta cTrader (proces główny → SG_ORDERS); hits = miejsca przycisków ✕ z ostatniego rysowania
+  let orders = [], hits = [], hover = null; const busy = new Set();
+  window.SG_ORDERS = list => { orders = Array.isArray(list) ? list : []; for (const id of busy) if (!orders.some(o => o.id === id)) busy.delete(id); draw(); };
   const N_MIN = 20, N_MAX = 350, cache = {}; let N = 90; // N: ile świec widać (kółko myszy nad wykresem zmienia)
   try { const v = +localStorage.getItem('sgfx-wykres-n'); if (v >= N_MIN && v <= N_MAX) N = v; } catch (e) {}
   const cache0 = cache; // cache[sym|tf] = { bars, at, busy, err, sim }
@@ -54,6 +57,7 @@
   SIM.on('bar', () => { if (SIM.mode !== 'sim') return; for (const k in cache) { const e = cache[k]; if (!e || !e.sim) continue; const lb = e.bars[e.bars.length - 1];
     e.bars.push({ t: CHART_TF.nextStart(k.split('|')[1], lb.t), o: lb.c, h: lb.c, l: lb.c, c: lb.c }); if (e.bars.length > 450) e.bars.shift(); } });
   function draw() {
+    hits = []; if (!ctx) return;
     const a = SIM.asset(UI.focus); if (!a) return;
     const w = O.w, h = O.h, X = CHART_TF.BY[tf], nat = native(tf), src = barsFor(a);
     ctx.clearRect(0, 0, w, h);
@@ -67,6 +71,9 @@
     let lo = Math.min(...bars.map(b => b.l)), hi = Math.max(...bars.map(b => b.h));
     if (sig && sigAt(sig) >= t0) { lo = Math.min(lo, sig.sl, sig.tp); hi = Math.max(hi, sig.sl, sig.tp); }
     lo = Math.min(lo, a.bid); hi = Math.max(hi, a.ask);
+    // zlecenia oczekujące tej pary: bliskie mieszczą się w skali, dalekie rysujemy przy krawędzi ze strzałką
+    const mine = SIM.mode === 'live' ? orders.filter(o => o.sym === a.sym && o.price > 0) : [], span0 = hi - lo;
+    for (const o of mine) if (o.price >= lo - span0 && o.price <= hi + span0) { lo = Math.min(lo, o.price); hi = Math.max(hi, o.price); }
     const pad = (hi - lo) * 0.06 || a.pip, R = 64, L = 8, T = 8, B = 18, cw = (w - L - R) / N;
     const y = p => T + (hi + pad - p) / (hi - lo + 2 * pad) * (h - T - B), x = i => L + (i + 0.5) * cw + (N - bars.length) * cw;
     // siatka
@@ -89,11 +96,34 @@
     if (sig && sigAt(sig) >= t0) { for (const [p, col, lab] of [[sig.tp, C.buy, 'TP'], [sig.sl, C.sell, 'SL'], [sig.price, C.ink, 'wejście']]) {
       ctx.strokeStyle = col; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(L, y(p)); ctx.lineTo(w - R, y(p)); ctx.stroke(); ctx.setLineDash([]);
       ctx.fillStyle = col; ctx.textAlign = 'left'; ctx.fillText(lab, L + 4, y(p) - 7); } }
+    // zlecenia oczekujące (tylko na prawdziwych danych): przerywana linia, opis i przycisk ✕ (kasowanie z potwierdzeniem)
+    const yTop = T + 8, yBot = h - B - 8, bw = 18;
+    // opisy blisko siebie rozsuwamy (min. 17 px), linia zostaje na swojej cenie
+    const ly = new Map(); let prev = -1e9;
+    const ord = [...mine].sort((p, q) => y(p.price) - y(q.price));
+    for (const o of ord) { const v = Math.max(UI.clamp(y(o.price), yTop, yBot), prev + 17); ly.set(o.id, v); prev = v; }
+    prev = 1e9; for (const o of ord.reverse()) { const v = Math.min(ly.get(o.id), prev - 17, yBot); ly.set(o.id, v); prev = v; } // nie wychodź poza dół
+    for (const o of mine) {
+      const raw = y(o.price), yl = UI.clamp(raw, yTop, yBot), yy = ly.get(o.id), off = raw < yTop ? '↑ ' : raw > yBot ? '↓ ' : '', col = o.side === 'BUY' ? C.buy : C.sell, gone = busy.has(o.id);
+      ctx.globalAlpha = gone ? 0.45 : 1;
+      if (!off) { ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.setLineDash([2, 3]); ctx.beginPath(); ctx.moveTo(L, yl); ctx.lineTo(w - R, yl); ctx.stroke(); ctx.setLineDash([]); }
+      const size = o.lots != null ? (+o.lots.toFixed(2)).toLocaleString('pl-PL') + ' lot' : Math.round(o.units).toLocaleString('pl-PL') + ' j.';
+      const txt = `${off}${o.side === 'BUY' ? 'KUP' : 'SPRZEDAJ'} ${o.type === 'STOP_LIMIT' ? 'STOP LIMIT' : o.type} ${size} @ ${UI.px(a, o.price)}${gone ? ' · kasuję…' : ''}`;
+      ctx.font = '600 10px "JetBrains Mono",monospace'; const tw = ctx.measureText(txt).width + 10, bx = w - R - 4 - bw, lx = bx - 2 - tw;
+      ctx.fillStyle = '#0b101a'; ctx.fillRect(lx, yy - 8, tw, 16); ctx.strokeStyle = col; ctx.strokeRect(lx + 0.5, yy - 7.5, tw - 1, 15);
+      ctx.fillStyle = col; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(txt, lx + 5, yy + 0.5);
+      const on = hover === o.id && !gone;
+      ctx.fillStyle = on ? col : '#0b101a'; ctx.fillRect(bx, yy - 8, bw, 16); ctx.strokeStyle = col; ctx.strokeRect(bx + 0.5, yy - 7.5, bw - 1, 15);
+      ctx.fillStyle = on ? '#07090f' : col; ctx.textAlign = 'center'; ctx.fillText('✕', bx + bw / 2, yy + 0.5);
+      ctx.globalAlpha = 1;
+      if (!gone) hits.push({ x0: bx, x1: bx + bw, y0: yy - 8, y1: yy + 8, id: o.id });
+    }
+    ctx.font = '10px "JetBrains Mono",monospace'; ctx.textBaseline = 'middle';
     // bid / ask
     for (const [p, col] of [[a.bid, C.sell], [a.ask, C.buy]]) { ctx.fillStyle = col; ctx.fillRect(w - R, y(p) - 7, R - 2, 14); ctx.fillStyle = '#07090f'; ctx.textAlign = 'left'; ctx.fillText(p.toFixed(a.digits), w - R + 3, y(p)); }
     ctx.fillStyle = C.dim; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
     const note = SIM.mode === 'live' ? (nat ? '' : ' · sygnały liczone na M15/M5') : nat ? ' (symulacja: świeca = 3 s)' : ' (symulacja: świece losowe)';
-    ctx.fillText(`${a.sym} · ${X.name}${note} · ${bars.length} świec · EMA20 ━ EMA50 ━ · ▲ KUP ▼ SPRZEDAJ (szare: wyciszone)`, L, h - 2);
+    ctx.fillText(`${a.sym} · ${X.name}${note} · ${bars.length} świec · EMA20 ━ EMA50 ━ · ▲ KUP ▼ SPRZEDAJ (szare: wyciszone)${mine.length ? ' · ┅ zlecenia oczekujące (✕ = skasuj)' : ''}`, L, h - 2);
   }
   Panels.register('chart', {
     init(body) {
@@ -116,8 +146,18 @@
         if (n === N) return; N = n; draw();
         clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem('sgfx-wykres-n', N); } catch (err) {} }, 400);
       }, { passive: false });
-      cwEl.addEventListener('dblclick', () => { N = 90; draw(); try { localStorage.setItem('sgfx-wykres-n', N); } catch (err) {} });
-      cwEl.title = 'Kółko myszy: przybliż / oddal świece · dwuklik: widok domyślny';
+      // przycisk ✕ przy zleceniu oczekującym: potwierdzenie i kasowanie robi proces główny (okienko systemowe)
+      const hitAt = e => { const r = cwEl.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top; return hits.find(k => px >= k.x0 - 2 && px <= k.x1 + 2 && py >= k.y0 - 2 && py <= k.y1 + 2); };
+      cwEl.addEventListener('mousemove', e => { const k = hitAt(e), id = k ? k.id : null; cwEl.style.cursor = k ? 'pointer' : ''; if (id !== hover) { hover = id; draw(); } });
+      cwEl.addEventListener('mouseleave', () => { if (hover != null) { hover = null; cwEl.style.cursor = ''; draw(); } });
+      cwEl.addEventListener('click', async e => {
+        const k = hitAt(e); if (!k || busy.has(k.id) || !window.fx) return;
+        e.stopPropagation(); busy.add(k.id); draw();
+        let r = null; try { r = await window.fx.cmd('cancel-order', { id: k.id }); } catch (err) { r = { error: err && err.message }; }
+        if (!r || !r.ok) { busy.delete(k.id); draw(); } // anulowane albo błąd (komunikat pokazuje pasek u góry); po sukcesie linia znika z listą zleceń
+      });
+      cwEl.addEventListener('dblclick', e => { if (hitAt(e)) return; N = 90; draw(); try { localStorage.setItem('sgfx-wykres-n', N); } catch (err) {} });
+      cwEl.title = 'Kółko myszy: przybliż / oddal świece · dwuklik: widok domyślny · ✕ przy zleceniu oczekującym: skasuj';
       mark(); UI.onFocus(() => { mark(); draw(); });
     },
     frame(now) { if (now - last > 250) { last = now; draw(); } }
