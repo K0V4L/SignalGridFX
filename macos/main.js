@@ -249,6 +249,12 @@ ipcMain.handle('fx:history', async (e, sym, tf, from, to) => {
   return bars.filter(b => b.t + (tf === 'M1' ? 60e3 : 0) <= Date.now());
 });
 
+ipcMain.handle('fx:chart', async (e, sym, id, count) => {
+  if (!fromMain(e) || !broker.connected()) return null;
+  try { return await broker.chartBars(String(sym), String(id), Math.max(20, Math.min(400, Number(count) || 200))); }
+  catch (err) { log('chart', err.message); return null; }
+});
+
 function openTokenWindow() {
   if (tokenWin) return tokenWin.focus();
   tokenWin = new BrowserWindow({ width: 520, height: 330, resizable: false, minimizable: false, parent: win, title: 'Token GitHub', backgroundColor: '#0c1019',

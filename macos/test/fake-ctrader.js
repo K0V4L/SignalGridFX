@@ -9,7 +9,7 @@ function makeFake(opts = {}) {
     symbols: [['EURUSD', 1, 5, 4], ['GBPUSD', 2, 5, 4], ['USDJPY', 3, 3, 2], ['USDCHF', 4, 5, 4], ['AUDUSD', 5, 5, 4], ['USDCAD', 6, 5, 4], ['EURJPY', 7, 3, 2], ['XAUUSD', 41, 2, 1]],
     balance: opts.balance || 1000000, // w centach (moneyDigits 2) = 10 000,00
     barsFor: opts.barsFor || ((symbolId, period, from, to) => {
-      const dur = { 1: 60e3, 7: 15 * 60e3, 9: 3600e3, 10: 4 * 3600e3, 12: 86400e3 }[period], out = [];
+      const dur = { 1: 60e3, 5: 5 * 60e3, 7: 15 * 60e3, 8: 30 * 60e3, 9: 3600e3, 10: 4 * 3600e3, 11: 12 * 3600e3, 12: 86400e3, 13: 7 * 86400e3, 14: 30 * 86400e3 }[period], out = [];
       for (let t = Math.ceil(from / dur) * dur; t < to && out.length < 2000; t += dur) { const base = 108000 + Math.round(Math.sin(t / dur / 7) * 300); out.push({ low: base, deltaOpen: 40, deltaClose: 60, deltaHigh: 100, volume: 10, utcTimestampInMinutes: t / 60000 }); }
       return out;
     }),

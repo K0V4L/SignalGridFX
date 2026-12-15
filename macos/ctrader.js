@@ -18,7 +18,7 @@ const PT = {
   REFRESH_TOKEN_REQ: 2173, REFRESH_TOKEN_RES: 2174
 };
 // odpowiedź na zapytanie: typ odpowiedzi = typ zapytania + 1 (dla wymienionych wyżej par), błędy: 50 i 2142
-const PERIOD = { M1: 1, M5: 5, M15: 7, M30: 8, H1: 9, H4: 10, D1: 12 };
+const PERIOD = { M1: 1, M5: 5, M15: 7, M30: 8, H1: 9, H4: 10, H12: 11, D1: 12, W1: 13, MN1: 14 };
 const SIDE = { BUY: 1, SELL: 2 };
 const HOSTS = { demo: 'wss://demo.ctraderapi.com:5036', live: 'wss://live.ctraderapi.com:5036' };
 const HISTORICAL = new Set([PT.GET_TRENDBARS_REQ]);
