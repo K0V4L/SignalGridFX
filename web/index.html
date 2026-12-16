@@ -137,7 +137,7 @@ html.fit,html.fit body{overflow-y:hidden}
 <main>
   <section class="panel" style="--a:quotes" data-panel="quotes"><header>Kwotowania · bid / ask / spread<em>instrumenty</em></header><div class="body"></div></section>
   <section class="panel" style="--a:chart" data-panel="chart"><header>Wykres · świece, EMA20/50 i sygnały<em>ceny bid</em></header><div class="body"></div></section>
-  <section class="panel" style="--a:wallet" data-panel="wallet"><header>Portfel · konto cTrader<em>wynik, saldo, pozycje</em></header><div class="body"></div></section>
+  <section class="panel" style="--a:wallet" data-panel="wallet"><header>Portfel · konto cTrader<em>wynik, saldo, depozyt</em></header><div class="body"></div></section>
   <section class="panel" style="--a:trace" data-panel="trace"><header>Ślad decyzji · dlaczego sygnał przeszedł albo odpadł<em>wybrana para</em></header><div class="body"></div></section>
   <section class="panel" style="--a:feed" data-panel="feed"><header>Sygnały na żywo<em>SL/TP w pipsach</em></header><div class="body"></div></section>
   <section class="panel" style="--a:sessions" data-panel="sessions"><header>Sesje · Azja / Londyn / Nowy Jork<em>Twój czas</em></header><div class="body"></div></section>
@@ -216,11 +216,11 @@ html.fit,html.fit body{overflow-y:hidden}
 <li><b>Dziennik</b> liczy każdą próbną transakcję dwa razy: bez trailingu i z trailingiem (przełącznik u góry panelu, kolumna „z trailingiem” i wiersz porównania). <b>Backtest</b> ma osobne wiersze „+ trailing” na tych samych sygnałach. Wynik „TS” to wyjście na przesuniętym stopie.</li>
 <li>Trailing chroni część zysku, ale często ucina ruchy, które doszłyby do TP. Czy pomaga, pokaże dopiero porównanie na prawdziwych danych.</li></ul>
 <h3>8a. Portfel</h3>
-<ul><li>Panel <b>Portfel</b> pokazuje stan Twojego konta cTrader: <b>saldo</b> (pieniądze bez otwartych pozycji), <b>kapitał</b> (saldo plus wynik otwartych pozycji), <b>zajęty depozyt</b>, <b>wolne środki</b> i listę otwartych pozycji, także tych otwartych ręcznie.</li>
+<ul><li>Panel <b>Portfel</b> pokazuje stan Twojego konta cTrader: <b>saldo</b> (pieniądze bez otwartych pozycji), <b>kapitał</b> (saldo plus wynik otwartych pozycji), <b>zajęty depozyt</b>, <b>wolne środki</b> i liczbę otwartych pozycji. Samą listę pozycji (aplikacji i ręcznych) pokazuje <b>Taśma transakcji</b> w zakładce Konto.</li>
 <li>To dane z prawdziwego konta (demo albo live, oznaczone na górze). Bez zalogowania panel pokazuje, czego brakuje, i przycisk do okna „Konto i handel” (⌥⌘L). Symulacja nie ma portfela.</li></ul>
 <h3>8c. Panele wyników i diagnostyki</h3>
 <ul><li><b>Ślad decyzji</b>: dla ostatnich sygnałów (wszystkich strategii, także tych tylko do dziennika) krok po kroku: strategia i świeca, wskaźniki, ocena, filtr H4, koszt względem SL, dane makro, rynek, werdykt w chwili sygnału, zapis w dzienniku i odpowiedź handlu (zlecenie albo powód pominięcia). Na dole jednym zdaniem: weszło, przeszło tylko do dziennika albo na czym odpadło. U góry stan „teraz” wybranej pary: ocena Swing H4 względem progu ±0,38, trend H4, makro i koszt.</li>
-<li><b>Taśma transakcji</b>: przełącznik <b>Konto</b> (prawdziwe zlecenia aplikacji na koncie cTrader, wynik z prowizją i swapem) albo <b>Dziennik</b> (próbne transakcje bez pieniędzy). Kafelki na dole liczą tylko dzisiejszy dzień.</li>
+<li><b>Taśma transakcji</b>: przełącznik <b>Konto</b> (otwarte pozycje na koncie cTrader, aplikacji i ręczne, z przyciskiem ✕ zamknij, wynik z prowizją i swapem) albo <b>Dziennik</b> (próbne transakcje bez pieniędzy). Kafelki na dole liczą tylko dzisiejszy dzień.</li>
 <li><b>Portfel</b> ma u góry dużą liczbę: wynik transakcji aplikacji dziś (zamknięte + otwarte), a obok wynik od początku zapisu, liczbę transakcji i skuteczność, osobno dla każdego konta (demo i live się nie mieszają). Pozycje otwarte ręcznie nie wchodzą do tych liczb.</li>
 <li><b>Stożek zmienności</b>: dla wybranej otwartej pozycji (z konta albo próbnej) świece od wejścia, linie wejścia, SL i TP oraz stożek ± 1 i 2 × ATR × √(liczba świec M15 do wyjścia). „TP przed SL bez kierunku” to prosty wzór dla ruchu losowego bez trendu i bez limitu czasu, a nie prognoza.</li>
 <li><b>Opóźnienie danych</b>: ile milisekund mija od czasu serwera cTrader do odbioru w aplikacji (zawiera różnicę zegarów Maca i serwera) i od aplikacji do ekranu, plus wiek ostatniej ceny każdej pary.</li>
