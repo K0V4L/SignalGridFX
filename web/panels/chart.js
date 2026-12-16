@@ -19,7 +19,7 @@
   const N_MIN = 20, N_MAX = 350, cache = {}; let N = 90; // N: ile świec widać (kółko myszy nad wykresem zmienia)
   try { const v = +localStorage.getItem('sgfx-wykres-n'); if (v >= N_MIN && v <= N_MAX) N = v; } catch (e) {}
   // cache[sym|tf] = { bars, at, busy, err, sim, count, full }; off: o ile świec wykres jest przewinięty w przeszłość (0 = teraz)
-  const H_MAX = 3000, WARM = 60, anchor = { key: '', t: 0 }; let off = 0;
+  const H_MAX = 3000, WARM = 60, anchor = { key: '', t: 0 }; let off = 0, vs = 0; // vs: przesunięcie w pionie (ułamek wysokości skali; 0 = cena na środku jak zwykle)
   try { const v = localStorage.getItem('sgfx-wykres-tf'); if (v && CHART_TF.BY[v]) tf = v; } catch (e) {}
   UI.css('ch-css', `.ch-t{position:absolute;left:0;right:0;top:0;display:flex;gap:4px;padding:6px 8px;flex-wrap:wrap;z-index:2;align-items:center}
 .ch-t button{font:600 10.5px var(--mono);color:var(--dim);background:#111827;border:1px solid var(--line);border-radius:6px;padding:3px 7px;cursor:pointer}
@@ -111,12 +111,14 @@
     for (const o of mine) if (o.price >= lo - span0 && o.price <= hi + span0) { lo = Math.min(lo, o.price); hi = Math.max(hi, o.price); }
     for (const p of poss) for (const v of [p.price, lvl(p, 'sl'), lvl(p, 'tp')]) if (v > 0 && v >= lo - span0 && v <= hi + span0) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
     if (drag2 && lock && lock.key === key) { lo = lock.lo; hi = lock.hi; } else lock = { key, lo, hi }; // skala stoi w miejscu w trakcie przeciągania
+    if (vs) { const sh = vs * (hi - lo) * 1.12; lo += sh; hi += sh; } // przesunięcie w pionie (przeciągnięcie myszą w górę / w dół)
     const pad = (hi - lo) * 0.06 || a.pip, R = 64, L = 8, T = 8, B = 18, cw = (w - L - R) / N, HB = h - B;
     const y = p => T + (hi + pad - p) / (hi - lo + 2 * pad) * (HB - T);
     geom = { T, HB, L, R, w, top: hi + pad, span: hi - lo + 2 * pad, digits: a.digits, sym: a.sym }; const x = i => L + (i + 0.5) * cw + (live0 ? N - bars.length : 0) * cw;
     // siatka
     ctx.font = '10px "JetBrains Mono",monospace'; ctx.fillStyle = C.dim; ctx.strokeStyle = C.grid; ctx.lineWidth = 1; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
     for (let k = 0; k <= 4; k++) { const p = lo - pad + (hi - lo + 2 * pad) * k / 4, yy = y(p); ctx.beginPath(); ctx.moveTo(L, yy); ctx.lineTo(w - R, yy); ctx.stroke(); ctx.fillText(p.toFixed(a.digits), w - R + 4, yy); }
+    ctx.save(); ctx.beginPath(); ctx.rect(0, 0, w - R, HB); ctx.clip(); // świece i linie tylko w polu wykresu (po przesunięciu w pionie nie wchodzą na opisy)
     // świece
     bars.forEach((b, i) => { const up = b.c >= b.o, col = up ? C.buy : C.sell, xx = x(i);
       ctx.strokeStyle = col; ctx.beginPath(); ctx.moveTo(xx, y(b.h)); ctx.lineTo(xx, y(b.l)); ctx.stroke();
@@ -136,8 +138,9 @@
     if (sigLines) { for (const [p, col, lab] of [[sig.tp, C.buy, `TP ${sgn}`], [sig.sl, C.sell, `SL ${sgn}`], [sig.price, C.ink, `wejście ${sgn} (podgląd, nie zlecenie)`]]) {
       ctx.strokeStyle = col; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(L, y(p)); ctx.lineTo(w - R, y(p)); ctx.stroke(); ctx.setLineDash([]);
       ctx.fillStyle = col; ctx.textAlign = 'left'; ctx.fillText(lab, L + 4, y(p) - 7); } }
-    // etykiety przy prawej krawędzi: zlecenia oczekujące (✕ = skasuj), pozycje (✕ = zamknij) oraz ich SL i TP (przeciągnij linię albo etykietę)
-    const yTop = T + 8, yBot = HB - 8, bw = 18, items = [], fmtU = u => Math.round(u).toLocaleString('pl-PL') + ' j.';
+    ctx.restore();
+    // etykiety przy LEWEJ krawędzi (z prawej zasłaniały ostatnie świece): zlecenia oczekujące (✕ = skasuj), pozycje (✕ = zamknij) oraz ich SL i TP (przeciągnij linię albo etykietę)
+    const yTop = T + (live0 && !vs ? 8 : 26), yBot = HB - 8, bw = 18, items = [], fmtU = u => Math.round(u).toLocaleString('pl-PL') + ' j.';
     for (const o of mine) {
       const gone = busy.has(o.id), size = o.lots != null ? (+o.lots.toFixed(2)).toLocaleString('pl-PL') + ' lot' : fmtU(o.units);
       items.push({ raw: y(o.price), col: o.side === 'BUY' ? C.buy : C.sell, dash: [2, 3], dim: gone, btn: gone ? null : { type: 'order', id: o.id }, hov: 'o' + o.id,
@@ -165,7 +168,7 @@
       ctx.globalAlpha = it.dim ? 0.45 : 1;
       if (!out) { ctx.strokeStyle = col; ctx.lineWidth = it.width || 1; ctx.setLineDash(it.dash); ctx.beginPath(); ctx.moveTo(L, yl); ctx.lineTo(w - R, yl); ctx.stroke(); ctx.setLineDash([]); ctx.lineWidth = 1; }
       const txt = out + it.txt;
-      ctx.font = '600 10px "JetBrains Mono",monospace'; const tw = ctx.measureText(txt).width + 10, bx = w - R - 4 - bw, lx = (it.btn ? bx - 2 : w - R - 4) - tw;
+      ctx.font = '600 10px "JetBrains Mono",monospace'; const tw = ctx.measureText(txt).width + 10, bx = L + 4, lx = it.btn ? bx + bw + 2 : L + 4;
       const hot = it.grip && hover === 'g' + it.grip.id + it.grip.kind;
       ctx.fillStyle = hot ? '#141c2b' : '#0b101a'; ctx.fillRect(lx, yy - 8, tw, 16); ctx.strokeStyle = col; ctx.strokeRect(lx + 0.5, yy - 7.5, tw - 1, 15);
       ctx.fillStyle = col; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(txt, lx + 5, yy + 0.5);
@@ -183,9 +186,9 @@
     for (const [p, col] of [[a.bid, C.sell], [a.ask, C.buy]]) { if (y(p) < T || y(p) > HB) continue; ctx.fillStyle = col; ctx.fillRect(w - R, y(p) - 7, R - 2, 14); ctx.fillStyle = '#07090f'; ctx.textAlign = 'left'; ctx.fillText(p.toFixed(a.digits), w - R + 3, y(p)); }
     ctx.fillStyle = C.dim; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
     const note = SIM.mode === 'live' ? (nat ? '' : ' · sygnały liczone na M15/M5') : nat ? ' (symulacja: świeca = 3 s)' : ' (symulacja: świece losowe)';
-    if (!live0) { // przewinięte w przeszłość: zakres dat i podpowiedź powrotu
+    if (!live0 || vs) { // przewinięte w przeszłość albo w pionie: opis i podpowiedź powrotu
       const f = t => new Date(t).toLocaleString('pl-PL', X.ms >= 86400e3 ? { day: '2-digit', month: '2-digit', year: 'numeric' } : { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-      const txt = `◀ ${f(t0)} – ${f(tEnd)} · o ${off} świec wstecz · dwuklik: teraz ▶`;
+      const txt = `${live0 ? '' : `◀ ${f(t0)} – ${f(tEnd)} · o ${off} świec wstecz · `}${vs ? '↕ przesunięty w pionie · ' : ''}dwuklik: teraz ▶`;
       ctx.font = '600 10px "JetBrains Mono",monospace'; const tw = ctx.measureText(txt).width + 12; ctx.fillStyle = '#0b101acc'; ctx.fillRect(L, T, tw, 17);
       ctx.fillStyle = C.warn; ctx.textBaseline = 'middle'; ctx.fillText(txt, L + 6, T + 9); ctx.font = '10px "JetBrains Mono",monospace'; ctx.textBaseline = 'bottom';
     }
@@ -199,7 +202,7 @@
       const mark = () => tabs.querySelectorAll('button').forEach(b => { const on = b.dataset.s ? b.dataset.s === UI.focus : b.dataset.tf === tf; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
       tabs.addEventListener('click', e => { const d = e.target.dataset || {};
         if (d.s) UI.setFocus(d.s);
-        else if (d.tf && CHART_TF.BY[d.tf]) { tf = d.tf; off = 0; try { localStorage.setItem('sgfx-wykres-tf', tf); } catch (err) {} mark(); draw(); } });
+        else if (d.tf && CHART_TF.BY[d.tf]) { tf = d.tf; off = 0; vs = 0; try { localStorage.setItem('sgfx-wykres-tf', tf); } catch (err) {} mark(); draw(); } });
       cwEl = document.createElement('div'); cwEl.className = 'ch-c'; body.append(tabs, cwEl); O = UI.canvas(cwEl); ctx = O.ctx;
       new ResizeObserver(() => { cwEl.style.top = tabs.offsetHeight + 'px'; }).observe(tabs);
       // kółko myszy / gest na gładziku nad wykresem: w górę = przybliż (mniej, większe świece), w dół = oddal (więcej, mniejsze)
@@ -226,17 +229,18 @@
       const gripAt = e => { if (!geom) return null; const r = cwEl.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top;
         return grips.find(g => px >= g.x0 && px <= g.x1 && py >= g.y0 && py <= g.y1) || grips.filter(g => px >= geom.L && px <= geom.w - geom.R && Math.abs(py - g.ly) <= 5).sort((p, q) => Math.abs(py - p.ly) - Math.abs(py - q.ly))[0] || null; };
       const priceAt = py => { const G = geom; return +(G.top - (UI.clamp(py, G.T, G.HB) - G.T) / (G.HB - G.T) * G.span).toFixed(G.digits); };
-      // przeciąganie myszą: w prawo = starsze świece, w lewo = nowsze
+      // przeciąganie myszą: w prawo = starsze świece, w lewo = nowsze; w górę / w dół = przesunięcie skali cen
       let drag = null, moved = false;
       cwEl.addEventListener('pointerdown', e => { if (e.button !== 0 || hitAt(e)) return; moved = false;
         const g = gripAt(e); if (g && window.fx) { drag2 = { ...g, y0: e.clientY, sym: geom.sym, price: g.price, from: g.price, bad: null, moved: false }; cwEl.setPointerCapture(e.pointerId); draw(); return; }
-        drag = { x: e.clientX, off }; cwEl.setPointerCapture(e.pointerId); });
+        drag = { x: e.clientX, y: e.clientY, off, vs }; cwEl.setPointerCapture(e.pointerId); });
       cwEl.addEventListener('pointermove', e => {
         if (drag2) { if (Math.abs(e.clientY - drag2.y0) > 3) drag2.moved = moved = true; if (!drag2.moved) return;
           const r = cwEl.getBoundingClientRect(), a = SIM.asset(drag2.sym); drag2.price = priceAt(e.clientY - r.top);
           drag2.bad = a ? SLTP.check({ side: drag2.side, kind: drag2.kind, price: drag2.price, bid: a.bid, ask: a.ask, pip: a.pip }) : 'brak ceny'; draw(); return; }
-        if (!drag) return; const dx = e.clientX - drag.x; if (Math.abs(dx) > 3) moved = true; if (!moved) return;
-        cwEl.style.cursor = 'grabbing'; const n = Math.max(0, drag.off + Math.round(dx / barPx())); if (n !== off) { off = n; draw(); } });
+        if (!drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (Math.abs(dx) > 3 || Math.abs(dy) > 3) moved = true; if (!moved) return;
+        cwEl.style.cursor = 'grabbing'; const n = Math.max(0, drag.off + Math.round(dx / barPx())), v = geom ? UI.clamp(drag.vs + dy / (geom.HB - geom.T), -20, 20) : vs;
+        if (n !== off || v !== vs) { off = n; vs = Math.abs(v) < 1e-3 ? 0 : v; draw(); } });
       const endDrag = () => { if (drag) { drag = null; cwEl.style.cursor = ''; } };
       // puszczenie linii SL/TP: niedozwolony albo niezmieniony poziom wraca na miejsce; inaczej potwierdzenie i zmiana robi proces główny
       const endGrip = async (e, cancel) => { const g = drag2; drag2 = null; if (!g) return;
@@ -258,9 +262,9 @@
         let r = null; try { r = await window.fx.cmd(k.type === 'close' ? 'close-position' : 'cancel-order', { id: k.id }); } catch (err) { r = { error: err && err.message }; }
         if (!r || !r.ok) { set.delete(k.id); draw(); } // anulowane albo błąd (komunikat pokazuje pasek u góry); po sukcesie linia znika z listą zleceń / pozycji
       });
-      cwEl.addEventListener('dblclick', e => { if (hitAt(e) || gripAt(e)) return; if (off) off = 0; else N = 90; draw(); try { localStorage.setItem('sgfx-wykres-n', N); } catch (err) {} });
-      cwEl.title = 'Kółko myszy: przybliż / oddal · przeciągnij albo Shift + kółko (gest w poziomie): przewiń w czasie · dwuklik: wróć do teraz, drugi dwuklik: domyślna wielkość · ✕ przy zleceniu oczekującym: skasuj · pozycja: przeciągnij linię SL albo TP, ✕ = zamknij (zawsze z potwierdzeniem)';
-      mark(); UI.onFocus(() => { off = 0; mark(); draw(); });
+      cwEl.addEventListener('dblclick', e => { if (hitAt(e) || gripAt(e)) return; if (off || vs) { off = 0; vs = 0; } else N = 90; draw(); try { localStorage.setItem('sgfx-wykres-n', N); } catch (err) {} });
+      cwEl.title = 'Kółko myszy: przybliż / oddal · przeciągnij w bok albo Shift + kółko (gest w poziomie): przewiń w czasie · przeciągnij w górę / w dół: przesuń ceny · dwuklik: wróć do teraz, drugi dwuklik: domyślna wielkość · ✕ przy zleceniu oczekującym: skasuj · pozycja: przeciągnij linię SL albo TP, ✕ = zamknij (zawsze z potwierdzeniem)';
+      mark(); UI.onFocus(() => { off = 0; vs = 0; mark(); draw(); });
     },
     frame(now) { if (now - last > 250) { last = now; draw(); } }
   });
