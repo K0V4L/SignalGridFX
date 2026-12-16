@@ -65,7 +65,7 @@ function pushTrade() {
   if (tradeWin) tradeWin.webContents.send('sg:trade:status', { ...s, ct: broker.status() });
   toPage({ type: 'wallet', data: trader.wallet() });
   toPage({ type: 'trail', data: trader.trailCfg() });
-  toPage({ type: 'trade', data: { enabled: s.settings.enabled, exec: s.settings.exec, isLive: !!(s.account && s.account.isLive), open: s.positions.length, maxOpen: s.settings.maxOpen, pnl: s.day.pnl, ccy: s.account && s.account.ccy, halted: s.day.halted, asking: s.asking, riskPct: s.settings.riskPct, connected: broker.connected() } });
+  toPage({ type: 'trade', data: { enabled: s.settings.enabled, exec: s.settings.exec, isLive: !!(s.account && s.account.isLive), open: s.positions.length, maxOpen: s.settings.maxOpen, pnl: s.day.pnl, ccy: s.account && s.account.ccy, halted: s.day.halted, asking: s.asking, riskPct: s.settings.riskPct, connected: broker.connected(), hasAccount: !!broker.account } });
   const key = [s.settings.enabled, s.settings.exec, s.day.halted, broker.state, broker.account && broker.account.id, broker.accounts.length].join('|');
   if (key !== lastMenuKey) { lastMenuKey = key; buildMenuSoon(); }
 }
@@ -303,6 +303,13 @@ ipcMain.handle('fx:cmd', async (e, name, args) => {
   if (name === 'hello') { setTimeout(() => { broker.replay(); const c = calendar.get(); toPage({ type: 'calendar', ...c }); if (lastBacktest) toPage({ type: 'backtest', data: lastBacktest }); pushTrade(); }, 50); return broker.status(); }
   if (name === 'account' || name === 'trade-open') return openTradeWindow();
   if (name === 'kill') return emergencyStop();
+  if (name === 'auto') { // przycisk „Automat” na belce (prośba użytkownika 16.12.2026): to samo co menu Handel → Handel automatyczny
+    if (!trader) return { error: 'Handel niedostępny.' };
+    if (!broker.connected() || !broker.account) return { error: 'Najpierw zaloguj się do cTradera i wybierz konto (⌥⌘L).' };
+    const st = trader.status().settings, on = st.enabled && st.exec === 'auto';
+    const r = await setTrade(on ? { enabled: false } : { enabled: true, exec: 'auto' }) || {}; buildMenu();
+    return r.error ? { error: r.error } : { ok: true, on: !on };
+  }
   if (name === 'set-account') return switchAccount(args && args.id);
   if (name === 'backtest') return backtest(!!(args && args.real));
   if (name === 'strategy') { const id = args && args.id; if (STRAT.BY[id] && cfg.strategy !== id) { cfg.strategy = id; save(); buildMenuSoon(); } return; }
