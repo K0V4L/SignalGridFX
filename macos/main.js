@@ -11,6 +11,7 @@ const { createCalendar } = require('./calendar');
 const { runBacktest } = require('./backtest-run');
 const STRAT = require('./shared/strategies.js');
 const SCHED = require('./shared/schedule.js');
+const SLTP = require('./shared/sltp.js');
 
 const cfgFile = () => path.join(app.getPath('userData'), 'ustawienia.json');
 let cfg = { bounds: { width: 1600, height: 1000 }, source: 'ctrader', notify: true, minConf: 0.6, autoUpdate: true };
@@ -131,6 +132,43 @@ async function cancelOrder(id) {
   if (r.response !== 0) return { error: 'Anulowano.' };
   try { await broker.cancelOrder(o.id); toPage({ type: 'update', k: 'ok', text: `Skasowano zlecenie oczekujące ${o.sym} (nr ${o.id})`, ms: 6000 }); return { ok: true }; }
   catch (e) { const text = `Nie udało się skasować zlecenia ${o.sym}: ${e.message}`; toPage({ type: 'update', k: 'err', text, ms: 12000 }); return { error: text }; }
+}
+
+// Pozycje z wykresu: przesunięcie SL/TP (przeciągnięta linia) i zamknięcie (✕). Dotyczy każdej pozycji na koncie, także otwartej ręcznie.
+const posFind = id => broker && (broker.positions || []).find(x => x.id === Number(id));
+const posDesc = (p, d) => `${p.side === 'BUY' ? 'KUP' : 'SPRZEDAJ'} ${Math.round(p.units).toLocaleString('pl-PL')} jedn. @ ${p.price != null ? p.price.toFixed(d) : '–'}${p.label === trader.LABEL ? ' · pozycja aplikacji' : ' · pozycja otwarta ręcznie'} · nr ${p.id}`;
+const pipTxt = v => v == null ? '' : ` (${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(1).replace('.', ',')} pips od wejścia)`;
+async function amendPosition(id, kind, price) {
+  const p = posFind(id); if (!p) return { error: 'Tej pozycji już nie ma (zamknęła się albo została zamknięta).' };
+  if (kind !== 'sl' && kind !== 'tp') return { error: 'Nieznany poziom.' };
+  const S = broker.symbols[p.sym], q = broker.quotes[p.sym]; if (!S || !q) return { error: 'Brak ceny dla ' + (p.sym || 'tej pary') + '.' };
+  const d = S.digits != null ? S.digits : 5, v = SLTP.round(Number(price), d);
+  const bad = SLTP.check({ side: p.side, kind, price: v, bid: q.bid, ask: q.ask, pip: S.pip });
+  if (bad) { const text = `${p.sym}: ${bad} — nie zmieniono.`; toPage({ type: 'update', k: 'err', text, ms: 8000 }); return { error: text }; }
+  const old = kind === 'sl' ? p.sl : p.tp, K = kind.toUpperCase();
+  if (old != null && Math.abs(old - v) < 10 ** -d / 2) return { ok: true };
+  const a = broker.account, trail = kind === 'sl' && trader.trailActive(p.id);
+  const r = await dialog.showMessageBox(win, { type: 'question', buttons: [`Przesuń ${K}`, 'Zostaw'], defaultId: 0, cancelId: 1,
+    message: `${a && a.isLive ? '⚠︎ KONTO LIVE · ' : '[DEMO] '}Przesunąć ${K} ${p.sym}?`,
+    detail: `${posDesc(p, d)}\n\n${K}: ${old != null ? old.toFixed(d) + pipTxt(SLTP.pips(p.side, p.price, old, S.pip)) : 'brak'}\n  → ${v.toFixed(d)}${pipTxt(SLTP.pips(p.side, p.price, v, S.pip))}\n` +
+      `${kind === 'sl' ? 'TP' : 'SL'} bez zmian: ${(kind === 'sl' ? p.tp : p.sl) != null ? (kind === 'sl' ? p.tp : p.sl).toFixed(d) : 'brak'}.` +
+      (trail ? '\n\nTrailing stop prowadzi tę pozycję. Po ręcznej zmianie SL trailing dla niej się wyłączy, a SL zostanie tam, gdzie go ustawisz.' : '') });
+  if (r.response !== 0) return { error: 'Anulowano.' };
+  try { await trader.amendManual(p.id, kind === 'sl' ? v : p.sl, kind === 'tp' ? v : p.tp); pushTrade();
+    toPage({ type: 'update', k: 'ok', text: `${p.sym}: ${K} przesunięty na ${v.toFixed(d)}`, ms: 6000 }); return { ok: true }; }
+  catch (e) { broker.reconcile().then(pushTrade).catch(() => {}); const text = `Nie udało się przesunąć ${K} ${p.sym}: ${e.message}`; toPage({ type: 'update', k: 'err', text, ms: 12000 }); return { error: text }; }
+}
+async function closePositionFromChart(id) {
+  const p = posFind(id); if (!p) return { error: 'Tej pozycji już nie ma (zamknęła się albo została zamknięta).' };
+  const S = broker.symbols[p.sym], d = S && S.digits != null ? S.digits : 5, a = broker.account;
+  const w = (trader.wallet().positions || []).find(x => x.id === p.id), ccy = broker.ccy || '';
+  const pnl = w && w.pnl != null ? `\nWynik teraz: ${w.pnl >= 0 ? '+' : '−'}${Math.abs(w.pnl).toFixed(2)} ${ccy} (z prowizją i swapem; ostateczny zależy od ceny wykonania).` : '';
+  const r = await dialog.showMessageBox(win, { type: 'warning', buttons: ['Zamknij pozycję', 'Zostaw'], defaultId: 1, cancelId: 1,
+    message: `${a && a.isLive ? '⚠︎ KONTO LIVE · ' : '[DEMO] '}Zamknąć pozycję ${p.sym} po cenie rynkowej?`,
+    detail: `${posDesc(p, d)}${p.sl ? ' · SL ' + p.sl.toFixed(d) : ''}${p.tp ? ' · TP ' + p.tp.toFixed(d) : ''}${pnl}\n\nCała pozycja zostanie zamknięta u brokera. Tego nie da się cofnąć.` });
+  if (r.response !== 0) return { error: 'Anulowano.' };
+  try { await broker.closePosition(p.id, p.units); toPage({ type: 'update', k: 'ok', text: `Zamknięto pozycję ${p.sym} (nr ${p.id})`, ms: 6000 }); return { ok: true }; }
+  catch (e) { broker.reconcile().then(pushTrade).catch(() => {}); const text = `Nie udało się zamknąć pozycji ${p.sym}: ${e.message}`; toPage({ type: 'update', k: 'err', text, ms: 12000 }); return { error: text }; }
 }
 
 // ===== backtest =====
@@ -257,6 +295,8 @@ ipcMain.handle('fx:cmd', async (e, name, args) => {
   if (name === 'strategy') { const id = args && args.id; if (STRAT.BY[id] && cfg.strategy !== id) { cfg.strategy = id; save(); buildMenuSoon(); } return; }
   if (name === 'schedule') { const on = !!(args && args.on); if (cfg.schedule !== on) { cfg.schedule = on; cfg.schedApplied = null; save(); buildMenuSoon(); schedTick(); } return; }
   if (name === 'cancel-order') return cancelOrder(args && args.id);
+  if (name === 'amend-position') return amendPosition(args && args.id, args && args.kind, args && args.price);
+  if (name === 'close-position') return closePositionFromChart(args && args.id);
   if (name === 'backtest-open') { const d = lastBacktest && lastBacktest.dir; if (d) shell.openPath(d); return; }
   return null;
 });
