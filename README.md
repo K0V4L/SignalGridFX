@@ -45,7 +45,7 @@ Daytrading wymaga zgodności H1 i H4 z kierunkiem każdego setupu (również pow
 | `shared/market.js` | godziny rynku, sesje, kalendarz makro i wyciszanie |
 | `shared/trailing.js` | trailing stop (break-even, potem ATR za ceną) — wspólny dla handlu, dziennika i backtestu |
 | `shared/backtest.js` | backtest, CSV i README z wynikami |
-| `web/` | dashboard: `core.js` (rynek, świece, sygnały), `verdict.js` (agenci i werdykty), `journal.js` (dziennik), `layout.js` (okna paneli), `panels/*.js` (14 paneli), `app.js` (start) |
+| `web/` | dashboard: `core.js` (rynek, świece, sygnały), `verdict.js` (agenci i werdykty), `journal.js` (dziennik), `layout.js` (okna paneli), `panels/*.js` (14 paneli; wykres z interwałem 4h), `app.js` (start) |
 | `macos/` | aplikacja Electron: `ctrader.js` (klient Open API, JSON przez WebSocket), `oauth.js`, `broker.js`, `calendar.js`, `trader.js` (limity i zlecenia), `backtest-run.js`, `updater.js`, okno `trade.html` |
 
 ## Uruchomienie ze źródeł

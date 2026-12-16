@@ -9,10 +9,20 @@ const { makeFake } = require('./fake-ctrader');
 const crypt = { available: () => true, encrypt: s => Buffer.from('X' + s), decrypt: b => b.toString().slice(1) };
 const H = 3600e3, D = 86400e3;
 
-test('lista interwałów wykresu: 11 pozycji w kolejności z prośby, każdy ma okres cTradera', () => {
-  assert.deepStrictEqual(CT.LIST.map(x => x.id), ['1m', '5m', '15m', '30m', '1h', '3h', '12h', '1D', '3D', '1W', '1M']);
+test('lista interwałów wykresu: 12 pozycji w kolejności z prośby, każdy ma okres cTradera', () => {
+  assert.deepStrictEqual(CT.LIST.map(x => x.id), ['1m', '5m', '15m', '30m', '1h', '3h', '4h', '12h', '1D', '3D', '1W', '1M']);
   for (const x of CT.LIST) assert.ok(PERIOD[x.base], x.id + ' → ' + x.base);
   assert.strictEqual(CT.BY['3h'].base, 'H1'); assert.strictEqual(CT.BY['3D'].base, 'D1');
+});
+
+test('4h korzysta z natywnych świec H4 i aktualizuje bieżącą świecę kwotowaniem', () => {
+  const x = CT.BY['4h'], t0 = Date.UTC(2026, 11, 15, 8), bars = [{ t: t0, o: 1, h: 1.1, l: 0.9, c: 1 }];
+  assert.deepStrictEqual([x.base, x.n, x.ms, x.ema], ['H4', 1, 4 * H, [20, 50]]);
+  CT.applyTick('4h', bars, 1.2, t0 + 3 * H);
+  assert.deepStrictEqual(bars[0], { t: t0, o: 1, h: 1.2, l: 0.9, c: 1.2 });
+  CT.applyTick('4h', bars, 1.3, t0 + 4 * H + 5e3);
+  assert.strictEqual(bars.length, 2); assert.strictEqual(bars[1].t, t0 + 4 * H);
+  assert.strictEqual(CT.range('4h', 100, t0 + 8 * H).base, 'H4');
 });
 
 test('3h z H1: kubełki 00–03, 03–06 UTC; otwarcie z pierwszej, zamknięcie z ostatniej świecy', () => {
@@ -66,7 +76,7 @@ test('broker: świece wykresu dla każdego interwału, z formującą się świec
 });
 
 test('EMA wykresu dobrane do interwału (tabela użytkownika)', () => {
-  const want = { '1m': [9, 21], '5m': [9, 21], '15m': [9, 21], '30m': [12, 26], '1h': [20, 50], '3h': [20, 50], '12h': [20, 50], '1D': [20, 50], '3D': [20, 50], '1W': [20, 50], '1M': [12, 24] };
+  const want = { '1m': [9, 21], '5m': [9, 21], '15m': [9, 21], '30m': [12, 26], '1h': [20, 50], '3h': [20, 50], '4h': [20, 50], '12h': [20, 50], '1D': [20, 50], '3D': [20, 50], '1W': [20, 50], '1M': [12, 24] };
   for (const x of CT.LIST) assert.deepStrictEqual(CT.emaFor(x.id), want[x.id], x.id);
   assert.deepStrictEqual(CT.emaFor('nieznany'), want[CT.DEFAULT]);
 });
