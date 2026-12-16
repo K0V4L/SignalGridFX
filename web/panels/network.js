@@ -41,7 +41,7 @@
   const sector = g => AGS.indexOf(g);
   const agCol = (g, v) => g === 'tarcza' ? (v < 30 ? C.sell : v < 70 ? C.warn : C.buy) : vc(v);
   // siła sektora: zwykle odchylenie od 50; w Price Action ocena agenta to % punktów kategorii (0 = brak, 100 = pełne)
-  const agStr = (g, v) => g === 'tarcza' ? (100 - v) / 100 : VERD.profile().id === 'pa' ? v / 100 : Math.abs(v - 50) / 50;
+  const agStr = (g, v) => g === 'tarcza' ? (100 - v) / 100 : VERD.profile().matrix ? v / 100 : Math.abs(v - 50) / 50;
   const agName = g => (VERD.agents.find(x => x.id === g) || {}).name || g;
 
   // rzut 3D → 2D (obrót wokół osi pionowej yaw, pochylenie pitch)
@@ -74,7 +74,7 @@
     if (!o) { why.textContent = 'sieć rusza po pierwszej ocenie par…'; return; }
     const thr = FX.CFG.threshold, sc = (o.inputs || {}).score || 0;
     why.innerHTML = `<b style="color:${vc(o.verdict)}">${o.decision} ${o.verdict} · ${o.dir > 0 ? 'KUP' : 'SPRZEDAJ'}</b> · profil ${UI.esc(VERD.profile().name)} — ${UI.esc(o.reason)}
-      <span class="nw-n">${VERD.profile().id === 'pa' ? 'Macierz Price Action: struktura 30 · strefa 25 · formacja 20 · konfluencja 15 · R:R 10. Wejście od 70 pkt (B: połowa ryzyka), od 85 pkt setup A+ (pełne ryzyko).' : `Werdykt opisuje sytuację. Sygnał daje próg ±${String(thr).replace('.', ',')} na zamkniętej świecy (ocena teraz ${num(sc)}).`}</span>`;
+      <span class="nw-n">${VERD.profile().id === 'pa' ? 'Macierz Price Action: struktura 30 · strefa 25 · formacja 20 · konfluencja 15 · R:R 10. Wejście od 70 pkt (B: połowa ryzyka), od 85 pkt setup A+ (pełne ryzyko).' : VERD.profile().id === 'dt' ? 'Macierz Daytrading (M15): kierunek dnia 25 · setup 35 · wolumen 15 · momentum 15 · sesja 10. Wejście od 70 pkt (B: połowa ryzyka), od 85 pkt A+ (pełne ryzyko). Okna: Londyn 07–11, Nowy Jork 09:30–12:30; zamknięcie najpóźniej 16:55 NY.' : `Werdykt opisuje sytuację. Sygnał daje próg ±${String(thr).replace('.', ',')} na zamkniętej świecy (ocena teraz ${num(sc)}).`}</span>`;
     O.cv.setAttribute('aria-label', `Sieć decyzyjna ${UI.focus}: werdykt ${o.verdict}, ${o.decision}, kierunek ${o.dir > 0 ? 'KUP' : 'SPRZEDAJ'}. ${o.reason}`);
   }
 
@@ -123,7 +123,7 @@
           if (drag.moved) { yaw = drag.yaw + (x - drag.x) * 0.008; pitch = Math.max(0.12, Math.min(1.3, drag.pitch + (y - drag.y) * 0.006)); return; } }
         hover = pick(x, y); O.cv.style.cursor = hover && hover.startsWith('card:') ? 'pointer' : hover ? 'help' : 'grab';
         const g = hover && hover.startsWith('ag:') && VERD.agents.find(x => x.id === hover.slice(3));
-        O.cv.title = g ? `${g.name}: ${g.role}` : hover === 'router' ? (VERD.profile().id === 'pa' ? 'Router: suma punktów macierzy Price Action 0–100 (A+ ≥ 85 pełne ryzyko · B 70–84 połowa ryzyka · poniżej 70, weto albo lokalizacja < 40 — bez transakcji · BLOKADA, gdy Tarcza < 30)' : 'Router: składa oceny agentów w werdykt 0–100 (ALERT ≥ 70 · OBSERWUJ 45–69 · POMIŃ < 45 · BLOKADA, gdy Tarcza < 30)')
+        O.cv.title = g ? `${g.name}: ${g.role}` : hover === 'router' ? (VERD.profile().id === 'dt' ? 'Router: bramki × suma punktów macierzy Daytrading 0–100 (A+ ≥ 85 pełne ryzyko · B 70–84 połowa ryzyka · poniżej 70, weto albo zamknięta bramka — bez transakcji)' : VERD.profile().id === 'pa' ? 'Router: suma punktów macierzy Price Action 0–100 (A+ ≥ 85 pełne ryzyko · B 70–84 połowa ryzyka · poniżej 70, weto albo lokalizacja < 40 — bez transakcji · BLOKADA, gdy Tarcza < 30)' : 'Router: składa oceny agentów w werdykt 0–100 (ALERT ≥ 70 · OBSERWUJ 45–69 · POMIŃ < 45 · BLOKADA, gdy Tarcza < 30)')
           : hover && hover.startsWith('card:') ? 'Pokaż sieć dla ' + hover.slice(5) : hover ? 'Wejście: ' + IN.find(n => 'in:' + n.id === hover).name : 'przeciągnij: obrót'; });
       O.cv.addEventListener('pointerup', e => { const [x, y] = pos(e); if (drag && !drag.moved) { const k = pick(x, y); if (k && k.startsWith('card:')) UI.setFocus(k.slice(5)); } drag = null; });
       O.cv.addEventListener('pointerleave', () => { hover = null; drag = null; });
@@ -235,7 +235,7 @@
       // stopka
       ctx.textAlign = 'left'; ctx.textBaseline = 'bottom'; ctx.font = `500 9px ${FONT}`; ctx.fillStyle = C.dim;
       const P2 = o.probs || { tp: 0, sl: 0 };
-      if (w > 480) ctx.fillText(`kolor kierunku = za werdyktem · szary = przeciw · żółty = ryzyko · ${VERD.profile().id === 'pa' ? 'punkty kategorii macierzy PA' : `szansa TP ${Math.round(P2.tp * 100)}% / SL ${Math.round(P2.sl * 100)}% (model MC)`}${S.mode === 'sim' ? ' · dane: SYMULACJA' : ''} · przeciągnij: obrót`, 8, h - 2);
+      if (w > 480) ctx.fillText(`kolor kierunku = za werdyktem · szary = przeciw · żółty = ryzyko · ${VERD.profile().id === 'pa' ? 'punkty kategorii macierzy PA' : VERD.profile().id === 'dt' ? 'punkty kategorii macierzy Daytrading' : `szansa TP ${Math.round(P2.tp * 100)}% / SL ${Math.round(P2.sl * 100)}% (model MC)`}${S.mode === 'sim' ? ' · dane: SYMULACJA' : ''} · przeciągnij: obrót`, 8, h - 2);
     }
   });
 }

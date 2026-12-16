@@ -318,6 +318,7 @@ ipcMain.handle('fx:cmd', async (e, name, args) => {
   if (name === 'set-extras') return setExtras(args && args.list);
   if (name === 'pa-manage') { if (trader) trader.paManage(args); return; }
   if (name === 'sx-manage') { if (trader) trader.sxManage(args).catch(() => {}); return; }
+  if (name === 'dt-manage') { if (trader) trader.dtManage(args).catch(() => {}); return; }
   if (name === 'backtest-open') { const d = lastBacktest && lastBacktest.dir; if (d) shell.openPath(d); return; }
   return null;
 });

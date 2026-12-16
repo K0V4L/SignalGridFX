@@ -29,6 +29,10 @@
 // Scalping M1 (sig.sx, specyfikacja użytkownika 16.12.2026): wielkość jak wyżej (A+ ≥ 85 pełne ryzyko, 70–84 połowa).
 //   Na każdej zamkniętej świecy M1 strona przysyła dane wyjścia (sxManage); macierz STRAT.sxExit liczy presję na zamknięcie:
 //   ≥ 75 → zamknięcie całości po cenie rynkowej; 50–74 → zamknięcie 50% i stop na wejście (raz na pozycję). Trailing ATR nie dotyczy tych pozycji.
+// Daytrading (sig.dt, prośba użytkownika 16.12.2026): wielkość jak wyżej (A+ ≥ 85 pełne ryzyko, 70–84 połowa). Bez pozycji na noc:
+//   zamknięcie najpóźniej 16:55 czasu NY (jak scalping) i po 6 h. TP1 = 1,5R (gdy TP ≥ 2,5R): zamknięcie 50% i stop na wejście.
+//   Na każdej zamkniętej świecy M15 strona przysyła dane wyjścia (dtManage); macierz STRAT.dtExit: ≥ 75 całość, 50–74 połowa + stop na wejście (raz).
+//   Trailing ATR nie dotyczy tych pozycji.
 'use strict';
 const fs = require('fs'), path = require('path');
 const FX = require('./shared/fx.js');
@@ -58,6 +62,7 @@ function createTrader({ dir, broker, confirm = async () => false, notify = () =>
   if (!st.nyCut || typeof st.nyCut !== 'object') st.nyCut = {}; // pozycje scalpingu zamykane 5 min przed zamknięciem NY
   if (!Array.isArray(st.closed)) st.closed = [];
   if (!st.sx || typeof st.sx !== 'object') st.sx = {}; // pozycje Scalping M1: śledzenie świec i macierz wyjścia
+  if (!st.dt || typeof st.dt !== 'object') st.dt = {}; // pozycje Daytradingu: TP1, śledzenie świec M15 i macierz wyjścia
   if (!st.pa || typeof st.pa !== 'object') st.pa = {}; // pozycje Price Action z sieci: TP1, częściowe zamknięcie, trailing po strukturze
   st.settings.enabled = false; // po uruchomieniu aplikacji handel zawsze startuje wyłączony
   let asking = false, busy = false, lastRot = 0;
@@ -133,8 +138,8 @@ function createTrader({ dir, broker, confirm = async () => false, notify = () =>
     if (sig.closed || !MARKET.isOpen(sig.sym, now())) return skip('rynek zamknięty');
     if (sig.muted) return skip('wyciszony: ' + sig.muted);
     if (sig.costly) return skip(`spread + prowizja to ${Math.round((sig.costShare || 0) * 100)}% SL — za drogo dla tej strategii`);
-    if (SCHED.isScalp(sig) && SCHED.inScalpCutoff(now())) return skip('scalping: 5 min przed zamknięciem sesji NY nie otwieram nowych pozycji');
-    if (SCHED.isScalp(sig)) { const cut = SCHED.scalpCutoff(now()); if (!sig.exp || cut < sig.exp) sig = { ...sig, exp: cut, nyCut: true }; }
+    if (SCHED.isIntraday(sig) && SCHED.inScalpCutoff(now())) return skip(`${SCHED.isDay(sig) ? 'daytrading' : 'scalping'}: 5 min przed zamknięciem sesji NY nie otwieram nowych pozycji`);
+    if (SCHED.isIntraday(sig)) { const cut = SCHED.scalpCutoff(now()); if (!sig.exp || cut < sig.exp) sig = { ...sig, exp: cut, nyCut: true }; }
     if (sig.exp && sig.exp <= now() + 60e3) return skip('za mało czasu do wyjścia po czasie');
     if (!manual && s.useH4 && !sig.passH4) return skip(sig.trendH4 == null ? 'brak danych trendu H4' : 'kierunek przeciw trendowi H4');
     if (!manual && sig.conf < s.minConf) return skip(`pewność ${Math.round(sig.conf * 100)}% < ${Math.round(s.minConf * 100)}%`);
@@ -158,7 +163,7 @@ function createTrader({ dir, broker, confirm = async () => false, notify = () =>
       if (drift() > s.maxSlipPips) return skip(`cena uciekła o ${drift().toFixed(1)} pips od sygnału`);
       const z = size(sig, rot ? rot.pick.p.id : null); if (z.error) return skip(z.error);
       const rotTxt = rot ? `${rot.pick.p.sym} ${rot.pick.p.side === 'BUY' ? 'KUP' : 'SPRZEDAJ'} (siła ${rot.pick.s}, wynik ${rot.pick.u >= 0 ? '+' : ''}${rot.pick.u.toFixed(2)} ${broker.ccy}${rot.tie ? ', najbardziej stratna z równie słabych' : ''}) → nowy sygnał siła ${rot.nv}` : '';
-      const text = `${sig.side === 'BUY' ? 'Kupić' : 'Sprzedać'} ${sig.sym}: ${z.units.toLocaleString('pl-PL')} jedn. (ryzyko ok. ${z.riskAmt.toFixed(2)} ${broker.ccy}${sig.pa ? `, Price Action ${sig.pa.grade} ${sig.pa.score} pkt${sig.riskMult < 1 ? ' — połowa ryzyka' : ''}` : ''}${sig.sx ? `, scalping ${sig.grade || ''}${sig.verdict != null ? ` ${sig.verdict} pkt` : ''}${sig.riskMult < 1 ? ' — połowa ryzyka' : ''}` : ''}, dźwignia ${z.lev.toFixed(1)}:1)?${rot ? ` Najpierw zamknę ${rotTxt}.` : ''}`;
+      const text = `${sig.side === 'BUY' ? 'Kupić' : 'Sprzedać'} ${sig.sym}: ${z.units.toLocaleString('pl-PL')} jedn. (ryzyko ok. ${z.riskAmt.toFixed(2)} ${broker.ccy}${sig.pa ? `, Price Action ${sig.pa.grade} ${sig.pa.score} pkt${sig.riskMult < 1 ? ' — połowa ryzyka' : ''}` : ''}${sig.sx ? `, scalping ${sig.grade || ''}${sig.verdict != null ? ` ${sig.verdict} pkt` : ''}${sig.riskMult < 1 ? ' — połowa ryzyka' : ''}` : ''}${sig.dt ? `, Daytrading ${sig.dt.grade || ''}${sig.dt.score != null ? ` ${sig.dt.score} pkt` : ''}${sig.riskMult < 1 ? ' — połowa ryzyka' : ''}` : ''}, dźwignia ${z.lev.toFixed(1)}:1)?${rot ? ` Najpierw zamknę ${rotTxt}.` : ''}`;
       if (s.exec !== 'auto' || manual) {
         asking = true; changed();
         let ok = false; try { ok = await confirm(sig, text, { ...s, isLive: a.isLive, units: z.units, ccy: broker.ccy, riskAmt: z.riskAmt }); } finally { asking = false; changed(); }
@@ -190,6 +195,9 @@ function createTrader({ dir, broker, confirm = async () => false, notify = () =>
       if (sig.pa && pos.sl) { // Price Action: BE po 1 × SL, TP1 z częściowym zamknięciem, potem trailing po strukturze (bez trailingu ATR)
         st.trail[pos.id] = { sym: sig.sym, ...TRAIL.init({ side: sig.side, entry: pos.price, sl: pos.sl, atr: 0 }), sent: pos.sl, tp: pos.tp || null, pa: true };
         st.pa[pos.id] = { sym: sig.sym, side: sig.side, entry: pos.price, tp1: sig.pa.tp1, partial: sig.pa.partial || 0.5, done: false, openT: now(), units0: pos.units, name: sig.pa.name, grade: sig.pa.grade };
+      } else if (sig.dt) { const d = sig.side === 'BUY' ? 1 : -1, slD = pos.sl ? Math.abs(pos.price - pos.sl) : Math.abs(sig.price - sig.sl);
+        st.dt[pos.id] = { sym: sig.sym, side: sig.side, entry: pos.price, openT: now(), bars: 0, stale: 0, best: null, half: false, lastT: null, units0: pos.units, mr: !!sig.dt.mr,
+          tp1: sig.dt.tp1R ? +(pos.price + d * sig.dt.tp1R * slD).toFixed((broker.symbols[sig.sym] || {}).digits || 5) : null, name: sig.dt.name || '' };
       } else if (sig.sx) st.sx[pos.id] = { sym: sig.sym, side: sig.side, entry: pos.price, openT: now(), bars: 0, stale: 0, best: null, half: false, lastT: null, units0: pos.units };
       else if (sig.atr > 0 && pos.sl) st.trail[pos.id] = { sym: sig.sym, ...TRAIL.init({ side: sig.side, entry: pos.price, sl: pos.sl, atr: sig.atr }), sent: pos.sl, tp: pos.tp || null };
       hist('zlecenie', `${sig.stratName ? sig.stratName + ': ' : ''}${sig.side === 'BUY' ? 'KUP' : 'SPRZEDAJ'} ${sig.sym} ${pos.units} jedn. @ ${pos.price} · SL ${pos.sl} · TP ${pos.tp}${sig.exp ? ' · wyjście najpóźniej ' + new Date(sig.exp).toTimeString().slice(0, 5) : ''} (${a.isLive ? 'LIVE' : 'demo'}, ${manual ? (sig.via === 'ticket' ? 'ręcznie z panelu Handel' : 'ręcznie z Kwotowań') : s.exec === 'auto' ? 'automat' : 'potwierdzone'})`, { sym: sig.sym });
@@ -318,6 +326,38 @@ function createTrader({ dir, broker, confirm = async () => false, notify = () =>
     }
   }
 
+  // ===== Daytrading: TP1 na tickach, macierz wyjścia na zamkniętej świecy M15 =====
+  async function halfAndBe(p, R, why, what) { // zamknięcie 50% (gdy się da) i stop na wejście
+    const S = broker.symbols[p.sym] || {}, step = (S.stepVolume || S.minVolume || 100000) / 100, min = (S.minVolume || 100000) / 100;
+    const part = Math.floor(p.units * 0.5 / step + 1e-9) * step, rest = p.units - part;
+    if (part >= min && rest >= min) await closePart(p, part, `${p.sym}: ${what} — ${why}, zamykam 50% (${part} jedn.) i stop na wejście.`);
+    else hist('wyjście', `${p.sym}: ${what} — ${why}; pozycji nie da się podzielić (minimum brokera), tylko stop na wejście.`, { sym: p.sym });
+    const d = p.side === 'BUY' ? 1 : -1, be = +R.entry.toFixed((S.digits) || 5);
+    if (!(p.sl != null && d * (p.sl - be) >= 0)) { try { await broker.amendSLTP(p.id, be, p.tp == null ? undefined : p.tp); p.sl = be; } catch (err) { hist('błąd', `${p.sym}: nie udało się przesunąć stopu na wejście (${err.message}).`, { sym: p.sym }); } }
+  }
+  function dtTick({ sym, bid, ask }) {
+    if (!(bid > 0 && ask > 0) || !broker.connected()) return;
+    for (const p of appPositions()) {
+      if (p.sym !== sym) continue; const R = st.dt[p.id]; if (!R || R.half || R.tp1 == null) continue;
+      const d = p.side === 'BUY' ? 1 : -1, px = d > 0 ? bid : ask; if (d * (px - R.tp1) < 0) continue;
+      R.half = true; changed(); halfAndBe(p, R, `cena doszła do TP1 (${R.tp1}, 1,5R)`, 'daytrading').catch(() => {});
+    }
+  }
+  broker.on('tick', dtTick);
+  // m = { sym, e } — e = STRAT.dtModel(...).exitBar(ostatnia zamknięta świeca M15)
+  async function dtManage(m) {
+    if (!m || typeof m.sym !== 'string' || !m.e || !broker.connected()) return;
+    const e = m.e, dur = e.dur || 15 * 60e3;
+    for (const p of appPositions()) {
+      if (p.sym !== m.sym) continue; const R = st.dt[p.id]; if (!R) continue;
+      if (!(e.t + dur > R.openT) || (R.lastT != null && e.t <= R.lastT)) continue; // tylko świece zamknięte po wejściu, każda raz
+      R.lastT = e.t; if (R.best == null) R.best = R.entry; STRAT.sxTrack(R, p.side, e);
+      const X = STRAT.dtExit(e, p.side, R); changed();
+      if (X.act === 'close') { await closePart(p, p.units, `${p.sym}: daytrading — presja wyjścia ${X.score}% (${X.why.join(', ')}), zamykam całą pozycję.`); continue; }
+      if (X.act === 'half' && !R.half) { R.half = true; changed(); await halfAndBe(p, R, `presja wyjścia ${X.score}% (${X.why.join(', ')})`, 'daytrading'); }
+    }
+  }
+
   // ręczna zmiana SL/TP z wykresu (dowolna pozycja na koncie, także otwarta ręcznie). Przesunięcie SL pozycji aplikacji
   // wyłącza dla niej trailing stop (T.manual), żeby nie cofnął ustawienia użytkownika przy następnym ticku. TP nie rusza trailingu.
   async function amendManual(id, sl, tp) {
@@ -367,10 +407,11 @@ function createTrader({ dir, broker, confirm = async () => false, notify = () =>
     for (const id of Object.keys(st.nyCut)) if (!ids.has(String(id))) delete st.nyCut[id];
     if (broker.connected()) for (const id of Object.keys(st.pa)) if (!ids.has(String(id))) delete st.pa[id];
     if (broker.connected()) for (const id of Object.keys(st.sx)) if (!ids.has(String(id))) delete st.sx[id];
+    if (broker.connected()) for (const id of Object.keys(st.dt)) if (!ids.has(String(id))) delete st.dt[id];
     if (broker.connected()) for (const id of Object.keys(st.trail)) if (!ids.has(String(id))) { delete st.trail[id]; rt.delete(Number(id)); }
     for (const p of open) { const exp = st.expiry[p.id]; if (!exp || exp > now()) continue;
       try { await broker.closePosition(p.id, p.units); delete st.expiry[p.id];
-        if (st.nyCut[p.id]) { delete st.nyCut[p.id]; hist('czas', `${p.sym}: scalping — 5 min przed zamknięciem sesji NY, pozycja zamknięta po cenie rynkowej.`, { sym: p.sym }); }
+        if (st.nyCut[p.id]) { delete st.nyCut[p.id]; hist('czas', `${p.sym}: ${st.dt[p.id] ? 'daytrading (bez pozycji na noc)' : 'scalping'} — 5 min przed zamknięciem sesji NY, pozycja zamknięta po cenie rynkowej.`, { sym: p.sym }); }
         else hist('czas', `${p.sym}: minął limit czasu strategii, pozycja zamknięta po cenie rynkowej.`, { sym: p.sym }); }
       catch (e) { hist('błąd', `${p.sym}: nie udało się zamknąć po czasie: ${e.message}`); } }
   }
@@ -403,7 +444,7 @@ function createTrader({ dir, broker, confirm = async () => false, notify = () =>
       free: equity == null ? null : equity - margin, level: margin > 0 && equity != null ? equity / margin * 100 : null, leverage: broker.leverage || null,
       positions, missing, day: { pnl: d.pnl, limit: (st.day.startBalance || balance || 0) * st.settings.dailyLossPct / 100, halted: st.day.halted }, t: now() };
   }
-  return { onSignal, setSettings, kill, poll, expire, status, wallet, size, trailCfg, trailTick, paTick, paManage, sxManage, amendManual, trailActive, _st: () => st, LABEL, GATE };
+  return { onSignal, setSettings, kill, poll, expire, status, wallet, size, trailCfg, trailTick, paTick, paManage, sxManage, dtManage, dtTick, amendManual, trailActive, _st: () => st, LABEL, GATE };
 }
 
 module.exports = { createTrader, DEF, CAP, GATE, LABEL, ROT, SOURCES, LIVE_LEV };

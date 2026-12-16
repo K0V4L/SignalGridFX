@@ -89,6 +89,19 @@
       + `<span>SL <b>${(s.slDist / pip).toFixed(1)}</b> · TP <b>${(s.tpDist / pip).toFixed(1)}</b> pips <em>(${UI.esc(s.tpTxt)})</em></span>${costSpan(a, s.slDist / pip, K.maxCostShare)}</div>`
       + gauge(tot, [K.entry, K.aplus], 'wynik macierzy 0–100 · żółte kreski: 70 (wejście, połowa ryzyka) i 85 (A+, pełne ryzyko)');
   }
+  function nowDt(a) {
+    const K = STRAT.DT, B = a.bars || [], pip = a.cost.pip || a.pip;
+    if (SIM.tf !== 'M15') return `<div class="l"><span>Daytrading liczony na świecach M15 — teraz aplikacja ma ${SIM.tf}</span></div>`;
+    const z = STRAT.dtState(B, { sym: a.sym, h4: a.h4 }); if (!z) return `<div class="l"><span>czekam na historię M15 (${B.length}/120 świec)</span></div>`;
+    const s = z.s, G = s.gates, tot = G.length || !s.setup ? 0 : s.total, fmt = v => (+v).toFixed(a.digits);
+    return `<div class="l"><span>okno sesji ${yn(!!z.ses, z.ses ? `${z.ses.name}, ${z.ses.min} min od otwarcia` : 'zamknięte (Londyn 07–11, Nowy Jork 09:30–12:30)')}</span>`
+      + (z.or ? `<span>zakres otwarcia <b>${fmt(z.or.l)}–${fmt(z.or.h)}</b></span>` : '')
+      + `<span>${s.side === 'BUY' ? 'KUP' : 'SPRZEDAJ'}: kierunek <b>${s.pts.dir}</b> · setup <b>${s.pts.setup}</b> · wolumen <b>${s.pts.vol}</b> · momentum <b>${s.pts.mom}</b> · sesja <b>${s.pts.ses}</b> = <b class="${tot >= K.entry && !s.veto.length ? 'ok' : ''}">${tot}</b></span>`
+      + `<span>setup: <b>${UI.esc(s.txt.setup)}</b></span>`
+      + (s.veto.length ? `<span>weto: <b class="no">${UI.esc(s.veto.join('; '))}</b></span>` : '')
+      + `<span>SL <b>${(s.slDist / pip).toFixed(1)}</b> · TP <b>${(s.tpDist / pip).toFixed(1)}</b> pips <em>(${UI.esc(s.tpTxt)})</em></span>${costSpan(a, s.slDist / pip, K.maxCostShare)}</div>`
+      + gauge(tot, [K.entry, K.aplus], 'wynik macierzy 0–100 · żółte kreski: 70 (wejście, połowa ryzyka) i 85 (A+, pełne ryzyko)');
+  }
   function nowLondon(a) {
     const K = STRAT.CFG.london, B = a.bars || [], pip = a.cost.pip || a.pip, R = STRAT.londonRange(B, Date.now(), SIM.tf);
     if (SIM.tf !== 'M15') return `<div class="l"><span>zakres nocy liczony na świecach M15 — teraz aplikacja ma ${SIM.tf}</span></div>`;
@@ -107,7 +120,7 @@
     const head = `<div class="l"><span><b style="color:${a.color}">${a.sym}</b> teraz · strategia <b>${UI.esc(st.short)}</b> <em>(${st.tf}${sch})</em></span>`
       + `<span>makro ${a.muted ? `<b class="w">wyciszone ${UI.hhmm(a.muted.t)}</b>` : '<b>ok</b>'}</span>`
       + (STRAT.usesH4(id) ? '' : '<span><em>bez filtra H4</em></span>') + '</div>';
-    const body = id === 'sx' ? nowSx(a) : id === 'london' ? nowLondon(a) : nowGrid(a);
+    const body = id === 'sx' ? nowSx(a) : id === 'dt' ? nowDt(a) : id === 'london' ? nowLondon(a) : nowGrid(a);
     return head + body;
   }
   function render() {

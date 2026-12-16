@@ -73,6 +73,8 @@ const SIM = (() => {
     for (const st of STRAT.forTf(tf)) if (STRAT.allows(st.id, a.sym)) check(a, st.id, tClose, tf === 'M5' ? a.m5 : tf === 'M1' ? a.m1 : a.bars, tf);
     // Scalping M1: dane wyjścia z zamkniętej świecy M1 (macierz wyjścia w dzienniku i w handlu)
     if (tf === 'M1' && STRAT.SX.syms.includes(a.sym)) { const z = STRAT.sxState(a.m1, { sym: a.sym }); a.sx = z; if (z) S.emit('sx-manage', { sym: a.sym, t: z.t, e: z.exit }); }
+    // Daytrading: dane wyjścia z zamkniętej świecy M15 (macierz wyjścia w dzienniku i w handlu)
+    if (tf === 'M15' && !a.extra) { const z = STRAT.dtState(a.bars, { sym: a.sym, h4: a.h4 }); if (z) S.emit('dt-manage', { sym: a.sym, t: z.t, e: z.exit }); }
   }
   function check(a, id, tClose, bars, tf) {
     if (id === 'grid' && tf === S.tf) refreshClosed(a);
@@ -86,7 +88,7 @@ const SIM = (() => {
     const costly = !STRAT.costOk(id, slPips, a.spread + comm) || (st.maxSpread != null && a.spread > st.maxSpread), active = id === S.strategy;
     const sig = { id: ++sid, strat: id, stratName: st.short, active, sym: a.sym, side, score: e.score, conf: FX.confidence(e.score), price: entry, bid: a.bid, ask: a.ask, spread: a.spread,
       atr: e.atr, sl: L.sl, tp: L.tp, slPips, tpPips: e.tpDist / pip, comm, exp: e.exp || null, costShare: STRAT.costShare(slPips, a.spread + comm), costly,
-      reasons: e.reasons, setup: e.setup || null, pa: e.pa || null, ...(e.sx ? { sx: true, grade: e.grade, riskMult: e.riskMult } : {}), trendH4: tr ? tr.up : null, passH4: pass, muted: muted ? muted.title + ' (' + muted.ccy + ')' : null, closed,
+      reasons: e.reasons, setup: e.setup || null, pa: e.pa || null, ...(e.sx ? { sx: true, grade: e.grade, riskMult: e.riskMult } : {}), ...(e.dt ? { dt: e.dt, grade: e.grade, riskMult: e.riskMult } : {}), trendH4: tr ? tr.up : null, passH4: pass, muted: muted ? muted.title + ' (' + muted.ccy + ')' : null, closed,
       live: S.mode === 'live', tf, barT: tClose, ts: now, t: S.t, time: new Date(now), sessions: MARKET.activeSessions(now).map(s => s.name) };
     a.lastSig[id] = sig;
     if (!active) { S.emit('signal-bg', sig); return sig; }
