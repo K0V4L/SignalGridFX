@@ -106,7 +106,7 @@ test('sygnał strategii Daytradingu w rendererze wycisza dane 25 minut przed pub
 
 test('most aplikacji przekazuje metadane zarządzania i ryzyka sygnału strategii Daytradingu', () => {
   const listeners = {}, sent = [], elements = {};
-  const elem = id => elements[id] ||= { style: {}, classList: { add() {}, remove() {} }, addEventListener() {} };
+  const elem = id => elements[id] ||= { style: {}, classList: { add() {}, remove() {}, toggle() {} }, addEventListener() {}, setAttribute() {} };
   const SIM = { strategy: 'dt', mode: 'live', sched: { on: false }, signals: [], conn: {}, assets: [],
     on(e, f) { (listeners[e] ||= []).push(f); }, schedTick() {} };
   const fx = { onEvent() {}, cmd: () => Promise.resolve(null), signal: s => sent.push(s) };
