@@ -102,3 +102,39 @@ test('Price Action w backteście (H4 składane z M15) i sygnały po obu stronach
   assert.ok(r.trades.A.every(t => t.strat === 'pa'));
   assert.strictEqual(STRAT.usesH4('pa'), false);
 });
+
+// ===== sieć decyzyjna Price Action: macierz scoringowa =====
+const mir = b => b.map(x => ({ t: x.t, o: 2.2 - x.o, c: 2.2 - x.c, h: 2.2 - x.l, l: 2.2 - x.h })); // lustro cen: wzrost ↔ spadek
+const PIN = () => m15From([...calm(), [1.1062, 1.1070, 1.1045, 1.1068]]);
+
+test('macierz PA: Pin Bar na wsparciu H4 z trendem = setup A+ (30/25/20/15 + R:R)', () => {
+  const s = STRAT.paState(PIN(), 'M15', { h4: UP }), B = s.best, S = B.score;
+  assert.strictEqual(s.trend, 'up'); assert.strictEqual(B.type, 'pin'); assert.strictEqual(B.d, 1);
+  assert.deepStrictEqual({ ...S.pts, rr: undefined }, { struct: 30, level: 25, trig: 20, konf: 15, rr: undefined });
+  assert.strictEqual(S.total, S.pts.struct + S.pts.level + S.pts.trig + S.pts.konf + S.pts.rr);
+  assert.ok(S.total >= 85); assert.strictEqual(S.grade, 'A+'); assert.deepStrictEqual(S.veto, []);
+  assert.match(S.txt.konf, /poziom okrągły 1,10500/);
+  // SL z buforem 0,5 × ATR(H1) (wersja hybrydowa), TP1 = najbliższy opór H4, TP2 = kolejny poziom
+  assert.ok(Math.abs(B.sl - (1.1045 - 0.5 * B.a1)) < 1e-9); assert.ok(Math.abs(S.tp1 - 1.1150) < 1e-9); assert.ok(Math.abs(S.tp2 - 1.1200) < 1e-9);
+  // lustro: Pin Bar spadkowy na oporze w trendzie spadkowym — ta sama ocena
+  const m = STRAT.paState(mir(PIN()), 'M15', { h4: mir(UP) }).best;
+  assert.strictEqual(m.d, -1); assert.strictEqual(m.score.total, S.total);
+});
+
+test('macierz PA: weto pod prąd trendu H4; objęcie tylko na świeżo zamkniętej świecy; formacja przeciwna do wyjścia', () => {
+  const v = STRAT.paState(mir(PIN()), 'M15', { h4: UP }).best;
+  assert.strictEqual(v.d, -1); assert.strictEqual(v.score.grade, null); assert.match(v.score.veto.join(), /pod prąd/);
+  const eng = m15From([...calm(), [1.1066, 1.1067, 1.1050, 1.1056], [1.1055, 1.1072, 1.1048, 1.1070]]);
+  const s = STRAT.paState(eng, 'M15', { h4: UP });
+  assert.strictEqual(s.best.type, 'engulf'); assert.ok(s.best.fresh); assert.ok(s.best.score.total >= 70);
+  assert.strictEqual(s.opp.exitSell, 'Outside Bar (objęcie)', 'objęcie hossy zamyka pozycje SPRZEDAJ'); assert.strictEqual(s.opp.exitBuy, null);
+  const later = m15From([...calm(), [1.1066, 1.1067, 1.1050, 1.1056], [1.1055, 1.1072, 1.1048, 1.1070]]).concat([{ t: eng[eng.length - 1].t + M15, o: 1.107, h: 1.1071, l: 1.1069, c: 1.107 }]);
+  assert.ok(!STRAT.paState(later, 'M15', { h4: UP }).cands.some(c => c.type === 'engulf'), 'po kolejnej świecy M15 objęcie już nie daje wejścia');
+});
+
+test('macierz PA: R:R < 1:1,5 do najbliższej przeszkody = weto', () => {
+  // opór H4 tuż nad Pin Barem: punkty zwrotne z dodatkowym szczytem 1,1085
+  const UP2 = h4From([[1.0950, 6], [1.1050, 6], [1.1000, 6], [1.1085, 6], [1.1052, 6], [1.1200, 6], [1.1080, 1]]);
+  const B = STRAT.paState(PIN(), 'M15', { h4: UP2 }).best;
+  assert.ok(B.score.rr < 1.5, String(B.score.rr)); assert.match(B.score.veto.join(), /R:R/); assert.strictEqual(B.score.grade, null);
+});

@@ -260,13 +260,30 @@
     return out;
   }
   const PA_NAMES = { pin: 'Pin Bar', inside: 'Inside Bar', engulf: 'Outside Bar (objęcie)', fakey: 'Fakey' };
-  function prepPA(bars, tf = 'M15', ctx = {}) {
-    const K = CFG.pa, base = FX.TF_MIN[tf], dur = base * 60e3, per = Math.round(K.patternMin / base), n = bars.length, sigs = new Map();
-    if (n < 60 || !(per >= 1)) return () => null;
+  // strefy z punktów zwrotnych: szczyty i dołki blisko siebie (bez względu na typ — przebity opór staje się wsparciem)
+  function clusterZones(pts, tol, minN) {
+    const zones = [];
+    for (const s of [...pts].sort((x, y) => x.px - y.px)) {
+      const z = zones[zones.length - 1];
+      if (z && s.px - z.lo <= tol) { z.hi = Math.max(z.hi, s.px); z.n++; z.types.add(s.type); }
+      else zones.push({ lo: s.px, hi: s.px, n: 1, types: new Set([s.type]) });
+    }
+    return zones.filter(z => z.n >= minN).map(z => ({ lo: z.lo, hi: z.hi, n: z.n, flip: z.types.size > 1 }));
+  }
+  const structTrend = (hs, ls) => {
+    if (hs.length < 2 || ls.length < 2) return 'range';
+    const [h1, h2] = hs.slice(-2), [l1, l2] = ls.slice(-2);
+    return h2.px > h1.px && l2.px > l1.px ? 'up' : h2.px < h1.px && l2.px < l1.px ? 'down' : 'range';
+  };
+  // wspólny model Price Action: świece H1 ze świec bazowych, kontekst H4 (struktura, strefy), formacje na zamkniętej świecy H1
+  function paModel(bars, tf = 'M15', ctx = {}) {
+    const K = CFG.pa, base = FX.TF_MIN[tf], per = Math.round(K.patternMin / base), n = bars.length;
+    if (n < 60 || !(per >= 1)) return null;
     const H = aggregate(bars, K.patternMin), A1 = FX.atr(H, 14);
     // H4: z własnych świec, gdy historia jest dość długa (backtest — zawsze ten sam szereg cen), inaczej świece H4 z cTradera (na żywo jest tylko 400 × M15)
     const own = aggregate(bars, 240).filter(b => b.n === Math.round(240 / base)), h4src = own.length >= K.h4Look + 20 || !(ctx.h4 && ctx.h4.length >= 30) ? own : ctx.h4;
     const A4 = FX.atr(h4src, 14), SW = swings(h4src, K.swingK), d4 = 240 * 60e3, cache = new Map();
+    const c4 = h4src.map(b => b.c), E20 = FX.ema(c4, 20), E50 = FX.ema(c4, 50);
     const dg = bars[n - 1].c < 20 ? 5 : 3, px = x => x.toFixed(dg).replace('.', ','), r1 = x => x.toFixed(1).replace('.', ',');
     function lastH4(t) { let lo = 0, hi = h4src.length - 1, ans = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (h4src[m].t + d4 <= t) { ans = m; lo = m + 1; } else hi = m - 1; } return ans; }
     // stan wyższego interwału po zamknięciu H4 nr k: trend ze struktury i strefy S/R
@@ -277,28 +294,17 @@
       if (k >= 20 && a > 0) {
         const pts = SW.filter(s => s.m <= k - K.swingK && s.m >= k - K.h4Look);
         const hs = pts.filter(s => s.type === 'H'), ls = pts.filter(s => s.type === 'L');
-        let trend = 'range';
-        if (hs.length >= 2 && ls.length >= 2) {
-          const [h1, h2] = hs.slice(-2), [l1, l2] = ls.slice(-2);
-          if (h2.px > h1.px && l2.px > l1.px) trend = 'up'; else if (h2.px < h1.px && l2.px < l1.px) trend = 'down';
-        }
-        // strefy: szczyty i dołki blisko siebie (bez względu na typ — przebity opór staje się wsparciem)
-        const zones = [];
-        for (const s of [...pts].sort((x, y) => x.px - y.px)) {
-          const z = zones[zones.length - 1];
-          if (z && s.px - z.lo <= K.zoneAtr * a) { z.hi = Math.max(z.hi, s.px); z.n++; z.types.add(s.type); }
-          else zones.push({ lo: s.px, hi: s.px, n: 1, types: new Set([s.type]) });
-        }
-        const key = zones.filter(z => z.n >= K.minTouches).map(z => ({ lo: z.lo, hi: z.hi, n: z.n, flip: z.types.size > 1 }));
-        R = { trend, key, pts, a, hs, ls, maxH: hs.length ? Math.max(...hs.map(s => s.px)) : null, minL: ls.length ? Math.min(...ls.map(s => s.px)) : null };
+        const key = clusterZones(pts, K.zoneAtr * a, K.minTouches);
+        R = { k, trend: structTrend(hs, ls), key, pts, a, hs, ls, maxH: hs.length ? Math.max(...hs.map(s => s.px)) : null, minL: ls.length ? Math.min(...ls.map(s => s.px)) : null,
+          e20: k >= 49 ? E20[k] : null, e50: k >= 49 ? E50[k] : null };
       }
       cache.set(k, R); return R;
     }
-    const zoneAt = (C, d, ext, close) => { // strefa wsparcia (d=1) dotknięta dołkiem, zamknięcie nad nią; opór (d=−1) odwrotnie
-      const nr = K.nearAtr * C.a;
-      return C.key.find(z => d > 0 ? ext <= z.hi + nr && ext >= z.lo - 2 * nr && close >= z.lo : ext >= z.lo - nr && ext <= z.hi + 2 * nr && close <= z.hi) || null;
+    const zoneAt = (zones, a, d, ext, close) => { // strefa wsparcia (d=1) dotknięta dołkiem, zamknięcie nad nią; opór (d=−1) odwrotnie
+      const nr = K.nearAtr * a;
+      return zones.find(z => d > 0 ? ext <= z.hi + nr && ext >= z.lo - 2 * nr && close >= z.lo : ext >= z.lo - nr && ext <= z.hi + 2 * nr && close <= z.hi) || null;
     };
-    // najbliższy poziom strukturalny za wejściem (strefa albo szczyt/dołek H4)
+    // najbliższy poziom strukturalny za ceną from (strefa albo szczyt/dołek H4)
     function nextLevel(C, d, from, minGap) {
       const c = [];
       for (const z of C.key) c.push(d > 0 ? z.lo : z.hi);
@@ -306,51 +312,69 @@
       const ok = c.filter(x => d * (x - from) > minGap).sort((x, y) => d * (x - y));
       return ok.length ? ok[0] : null;
     }
-    const zTxt = (z, d) => `${d > 0 ? 'Wsparcie' : 'Opór'} H4 ${px(z.lo)}–${px(z.hi)} (${z.n} dotknięcia${z.flip ? ', zmiana biegunów' : ''})`;
-    const trTxt = t => t === 'up' ? 'Struktura H4: wyższe szczyty i dołki (HH/HL)' : t === 'down' ? 'Struktura H4: niższe szczyty i dołki (LH/LL)' : 'Struktura H4: konsolidacja';
-
-    // formacja na zamkniętej świecy H1 nr j (zamkniętej na świecy bazowej H[j].i1)
-    function detect(j) {
+    // wszystkie formacje na zamkniętej świecy H1 nr j (bez filtrów trendu i strefy); buf = bufor SL/aktywacji w ATR(H1)
+    function raw(j, bufK = K.bufAtr) {
       const b = H[j], a1 = A1[j]; if (j < 16 || b.n !== per || !(a1 > 0)) return null;
       const k = lastH4(b.t + K.patternMin * 60e3), C = k >= 0 ? ctxH4(k) : null; if (!C) return null;
-      const p = H[j - 1], q = H[j - 2], rng = b.h - b.l, buf = K.bufAtr * a1, out = [];
+      const p = H[j - 1], q = H[j - 2], rng = b.h - b.l, buf = bufK * a1, out = [];
       if (p.n !== per) return null;
-      const body = Math.abs(b.c - b.o);
-      // Pin Bar: knot ≥ 2/3 świecy, na strefie, nie pod prąd trendu H4; wejście nad szczytem / pod dołkiem
+      const body = Math.abs(b.c - b.o), zAt = (d, ext) => zoneAt(C.key, C.a, d, ext, b.c);
+      // Pin Bar: knot ≥ 2/3 świecy; aktywacja za przeciwnym końcem świecy, SL za knotem
       if (rng >= K.minRangeAtr * a1) for (const d of [1, -1]) {
         const wick = d > 0 ? Math.min(b.o, b.c) - b.l : b.h - Math.max(b.o, b.c);
-        if (wick < K.pinWick * rng || (d > 0 ? C.trend === 'down' : C.trend === 'up')) continue;
-        const z = zoneAt(C, d, d > 0 ? b.l : b.h, b.c); if (!z) continue;
-        out.push({ type: 'pin', d, trigger: d > 0 ? b.h + buf : b.l - buf, sl: d > 0 ? b.l - buf : b.h + buf, z, tp: 'level', minRr: K.minRr,
+        if (wick < K.pinWick * rng) continue;
+        const ext = d > 0 ? b.l : b.h;
+        out.push({ type: 'pin', d, ext, sig: rng, trigger: d > 0 ? b.h + buf : b.l - buf, sl: ext - d * buf, z: zAt(d, ext), tp: 'level', minRr: K.minRr,
           why: `${PA_NAMES.pin} ${d > 0 ? 'wzrostowy' : 'spadkowy'} na H1 (knot ${Math.round(wick / rng * 100)}% świecy)`, entry: `zamknięcie M15 ${d > 0 ? 'nad szczytem' : 'pod dołkiem'} Pin Bara (${px(d > 0 ? b.h + buf : b.l - buf)})` });
       }
       // Fakey: matka (q) → inside bar (p) → fałszywe wybicie jednej strony i zamknięcie z powrotem w zakresie matki
       if (p.h <= q.h && p.l >= q.l && q.n === per) for (const d of [1, -1]) {
         const fake = d > 0 ? b.l < p.l && b.h < q.h : b.h > p.h && b.l > q.l, back = b.c <= q.h && b.c >= q.l && (d > 0 ? b.c - b.l : b.h - b.c) >= 0.5 * rng;
-        if (!fake || !back || (d > 0 ? C.trend === 'down' : C.trend === 'up')) continue;
-        out.push({ type: 'fakey', d, trigger: d > 0 ? b.h + buf : b.l - buf, sl: d > 0 ? b.l - buf : b.h + buf, z: zoneAt(C, d, d > 0 ? b.l : b.h, b.c), tp: 'extreme', minRr: K.minRr,
+        if (!fake || !back) continue;
+        const ext = d > 0 ? b.l : b.h;
+        out.push({ type: 'fakey', d, ext, sig: rng, trigger: d > 0 ? b.h + buf : b.l - buf, sl: ext - d * buf, z: zAt(d, ext), tp: 'extreme', minRr: K.minRr,
           why: `${PA_NAMES.fakey} ${d > 0 ? 'wzrostowy' : 'spadkowy'} na H1 (fałszywe wybicie ${d > 0 ? 'dołem' : 'górą'} z Inside Bara)`, entry: `zamknięcie M15 ${d > 0 ? 'nad szczytem' : 'pod dołkiem'} świecy Fakey (${px(d > 0 ? b.h + buf : b.l - buf)})` });
       }
-      // Outside Bar / objęcie: korpus obejmuje korpus poprzedniej (przeciwnego koloru), na strefie; wejście rynkowe po zamknięciu
+      // Outside Bar / objęcie: korpus obejmuje korpus poprzedniej (przeciwnego koloru); wejście rynkowe po zamknięciu
       for (const d of [1, -1]) {
         const eng = d > 0 ? p.c < p.o && b.c > b.o && b.c >= p.o && b.o <= p.c : p.c > p.o && b.c < b.o && b.c <= p.o && b.o >= p.c;
-        if (!eng || body <= Math.abs(p.c - p.o) || (d > 0 ? C.trend === 'down' : C.trend === 'up')) continue;
-        const ext = d > 0 ? Math.min(b.l, p.l) : Math.max(b.h, p.h), z = zoneAt(C, d, ext, b.c); if (!z) continue;
-        const sl = ext - d * buf; if (Math.abs(b.c - sl) > K.engMaxSlAtr * a1) continue;            // za długa świeca: wejście na korekcie nieobsługiwane
-        out.push({ type: 'engulf', d, trigger: null, sl, z, tp: 'level', minRr: K.minRr,
+        if (!eng || body <= Math.abs(p.c - p.o)) continue;
+        const ext = d > 0 ? Math.min(b.l, p.l) : Math.max(b.h, p.h);
+        out.push({ type: 'engulf', d, ext, sig: rng, trigger: null, close: b.c, sl: ext - d * buf, z: zAt(d, ext), tp: 'level', minRr: K.minRr,
           why: `${PA_NAMES.engulf} ${d > 0 ? 'hossy' : 'bessy'} na H1`, entry: 'rynkowe po zamknięciu świecy obejmującej' });
       }
-      // Inside Bar: w całości w zakresie matki, tylko w kierunku trendu H4; wejście za ekstremum matki
-      if (b.h <= p.h && b.l >= p.l && (b.h < p.h || b.l > p.l) && C.trend !== 'range') {
-        const d = C.trend === 'up' ? 1 : -1, mr = p.h - p.l, aggr = mr > K.ibAggrAtr * a1;
+      // Inside Bar: w całości w zakresie matki; aktywacja za ekstremum matki (w obie strony — kierunek wybiera trend)
+      if (b.h <= p.h && b.l >= p.l && (b.h < p.h || b.l > p.l)) for (const d of [1, -1]) {
+        const mr = p.h - p.l, aggr = mr > K.ibAggrAtr * a1;
         const sl = aggr ? (d > 0 ? b.l - buf : b.h + buf) : (d > 0 ? p.l - buf : p.h + buf), trig = d > 0 ? p.h + buf : p.l - buf;
-        out.push({ type: 'inside', d, trigger: trig, sl, z: null, tp: 'mother', mr, aggr, minRr: 0,
-          why: `${PA_NAMES.inside} na H1 w trendzie ${d > 0 ? 'wzrostowym' : 'spadkowym'} (matka ${r1(mr / a1)}×ATR)`, entry: `zamknięcie M15 ${d > 0 ? 'nad szczytem' : 'pod dołkiem'} świecy matki (${px(trig)})`,
+        out.push({ type: 'inside', d, ext: d > 0 ? p.l : p.h, sig: mr, trigger: trig, sl, z: null, tp: 'mother', mr, aggr, minRr: 0,
+          why: `${PA_NAMES.inside} na H1 ${d > 0 ? '(wybicie w górę)' : '(wybicie w dół)'} (matka ${r1(mr / a1)}×ATR)`, entry: `zamknięcie M15 ${d > 0 ? 'nad szczytem' : 'pod dołkiem'} świecy matki (${px(trig)})`,
           slTxt: aggr ? 'SL za Inside Barem (matka bardzo duża)' : 'SL za przeciwną stroną matki' });
       }
-      if (!out.length) return null;
-      const S = out.sort((x, y) => K.rank.indexOf(x.type) - K.rank.indexOf(y.type))[0];
-      return { ...S, j, C, i1: b.i1, a1, born: b.t + K.patternMin * 60e3 };
+      return out.map(S => ({ ...S, j, C, i1: b.i1, a1, born: b.t + K.patternMin * 60e3 })).sort((x, y) => K.rank.indexOf(x.type) - K.rank.indexOf(y.type));
+    }
+    return { K, H, A1, per, n, h4src, lastH4, ctxH4, zoneAt, nextLevel, raw, px, r1, bars };
+  }
+
+  function prepPA(bars, tf = 'M15', ctx = {}) {
+    const M = paModel(bars, tf, ctx); if (!M) return () => null;
+    const { K, H, per, n, nextLevel, raw, px, r1 } = M, sigs = new Map();
+    const zTxt = (z, d) => `${d > 0 ? 'Wsparcie' : 'Opór'} H4 ${px(z.lo)}–${px(z.hi)} (${z.n} dotknięcia${z.flip ? ', zmiana biegunów' : ''})`;
+    const trTxt = t => t === 'up' ? 'Struktura H4: wyższe szczyty i dołki (HH/HL)' : t === 'down' ? 'Struktura H4: niższe szczyty i dołki (LH/LL)' : 'Struktura H4: konsolidacja';
+    const against = (S) => S.d > 0 ? S.C.trend === 'down' : S.C.trend === 'up';
+    // formacja strategii na zamkniętej świecy H1 nr j: Pin Bar i objęcie na strefie, Fakey, Inside Bar z trendem; nigdy pod prąd H4
+    function detect(j) {
+      const all = raw(j); if (!all) return null;
+      const ok = all.filter(S => {
+        if (against(S)) return false;
+        if (S.type === 'pin') return !!S.z;
+        if (S.type === 'engulf') return !!S.z && Math.abs(S.close - S.sl) <= K.engMaxSlAtr * S.a1;  // za długa świeca: wejście na korekcie nieobsługiwane
+        if (S.type === 'inside') return S.C.trend !== 'range' && S.d === (S.C.trend === 'up' ? 1 : -1);
+        return true;
+      });
+      if (!ok.length) return null;
+      const S = ok[0];
+      return S.type === 'inside' ? { ...S, why: `${PA_NAMES.inside} na H1 w trendzie ${S.d > 0 ? 'wzrostowym' : 'spadkowym'} (matka ${r1(S.mr / S.a1)}×ATR)` } : S;
     }
     // sygnał (wejście po cenie close świecy bazowej i): SL ze świecy formacji, TP wg rodzaju formacji
     function fire(S, i) {
@@ -397,6 +421,95 @@
     return i => sigs.get(i) || null;
   }
 
+  // ===== Price Action: macierz scoringowa sieci decyzyjnej (prośba użytkownika 16.12.2026) =====
+  // Otwarcie: Struktura H4 30 · Strefa S/R 25 · Formacja 20 · Konfluencja 15 · R:R 10 = 100 pkt.
+  //   Struktura: 30 zgodnie z trendem H4, 15 konsolidacja, 0 + WETO pod prąd H4 (bez weta, gdy struktura H1 już się odwróciła w stronę wejścia).
+  //   Strefa: 25 strefa H4 (≥ 2 dotknięcia, także zmiana biegunów), 10 strefa lokalna z H1, 0 brak („próżnia”).
+  //   Formacja: 20 Pin Bar / objęcie / Fakey na strefie, 10 te same poza strefą albo Inside Bar.
+  //   Konfluencja: 15 geometria (Fibonacci 50–61,8% ostatniego impulsu H4, linia trendu H4 przez 2 ostatnie dołki/szczyty, poziom okrągły co 50 pipsów);
+  //     wersja hybrydowa zamiast geometrii: EMA20/EMA50 H4 przy strefie 10 + ATR 5 (świeca sygnalna ≤ 2,5 × ATR(14) H1) — liczy się większa z dwóch wartości.
+  //   R:R do najbliższej przeszkody H4 (cena aktywacji → SL z buforem 0,5 × ATR): 10 od 1:2,5, 5 od 1:1,5, 0 + WETO poniżej 1:1,5.
+  //   WETO też: świeca sygnalna > 2,5 × ATR(14) H1 (wyczerpanie ruchu). Lokalizacja (struktura + strefa) < 40 pkt → para pominięta.
+  //   Próg: 85–100 setup A+ (pełne ryzyko), 70–84 setup B (połowa ryzyka), poniżej 70 albo weto — brak transakcji.
+  const NETPA = { bufAtr: 0.5, sigMaxAtr: 2.5, minLoc: 40, roundPips: 50, partial: 0.5 };
+  function paScore(S, M, loc) {
+    const K = CFG.pa, C = S.C, d = S.d, a = C.a, tol = K.nearAtr * a, px = M.px, r1 = M.r1, veto = [], t = {};
+    const want = d > 0 ? 'up' : 'down', opp = d > 0 ? 'down' : 'up';
+    // 1) struktura H4
+    let st = C.trend === want ? 30 : C.trend === 'range' ? 15 : 0;
+    t.struct = C.trend === want ? `zgodnie z trendem H4 (${d > 0 ? 'HH/HL' : 'LH/LL'})` : C.trend === 'range' ? 'konsolidacja H4' : `pod prąd trendu H4 (${d > 0 ? 'LH/LL' : 'HH/HL'})`;
+    if (C.trend === opp) { if (loc.trend === want) t.struct += ', struktura H1 już odwrócona'; else veto.push('pod prąd trendu H4 bez odwrócenia struktury'); }
+    // 2) strefa S/R
+    const zl = S.z ? null : M.zoneAt(loc.zones, loc.a, d, S.ext, S.close != null ? S.close : M.H[S.j].c), lv = S.z ? 25 : zl ? 10 : 0, Z = S.z || zl;
+    t.level = S.z ? `${d > 0 ? 'wsparcie' : 'opór'} H4 ${px(S.z.lo)}–${px(S.z.hi)} (${S.z.n} dotknięcia${S.z.flip ? ', zmiana biegunów' : ''})` : zl ? `lokalna strefa H1 ${px(zl.lo)}–${px(zl.hi)}` : 'brak strefy w pobliżu (próżnia)';
+    // 3) formacja
+    const book = S.type !== 'inside', tr = book && Z ? 20 : 10;
+    t.trig = `${S.why}${book ? (Z ? ', na poziomie' : ', poza strefą') : ''}`;
+    // 4) konfluencja geometryczna (albo hybrydowa: EMA + ATR)
+    const X = Z ? (Z.lo + Z.hi) / 2 : S.ext, near = (y, w = tol) => y != null && Math.abs(X - y) <= w + (Z ? (Z.hi - Z.lo) / 2 : 0);
+    const step = X < 20 ? NETPA.roundPips * 1e-4 : NETPA.roundPips * 1e-2, rnd = Math.round(X / step) * step, geo = [];
+    if (near(rnd)) geo.push(`poziom okrągły ${px(rnd)}`);
+    const hs = C.hs, ls = C.ls;
+    if (d > 0 && hs.length && ls.length) { const Hh = hs[hs.length - 1], Lb = ls.filter(s => s.m < Hh.m).pop(); if (Lb) { const R = Hh.px - Lb.px, f5 = Hh.px - 0.5 * R, f6 = Hh.px - 0.618 * R; if (X <= f5 + tol && X >= f6 - tol) geo.push('Fibonacci 50–61,8%'); } }
+    if (d < 0 && hs.length && ls.length) { const Ll = ls[ls.length - 1], Hb = hs.filter(s => s.m < Ll.m).pop(); if (Hb) { const R = Hb.px - Ll.px, f5 = Ll.px + 0.5 * R, f6 = Ll.px + 0.618 * R; if (X >= f5 - tol && X <= f6 + tol) geo.push('Fibonacci 50–61,8%'); } }
+    const two = d > 0 ? ls.slice(-2) : hs.slice(-2);
+    if (two.length === 2 && two[1].m > two[0].m && d * (two[1].px - two[0].px) > 0) { const v = two[1].px + (C.k - two[1].m) * (two[1].px - two[0].px) / (two[1].m - two[0].m); if (near(v)) geo.push('linia trendu H4'); }
+    const ema = [C.e20 != null && near(C.e20) ? 'EMA20' : null, C.e50 != null && near(C.e50) ? 'EMA50' : null].filter(Boolean);
+    const atrOk = S.sig <= NETPA.sigMaxAtr * S.a1; if (!atrOk) veto.push(`świeca sygnalna ${r1(S.sig / S.a1)}×ATR (> ${r1(NETPA.sigMaxAtr)}×ATR)`);
+    const gPts = geo.length ? 15 : 0, hPts = (ema.length ? 10 : 0) + (atrOk ? 5 : 0), kf = Math.max(gPts, hPts);
+    t.konf = gPts >= hPts && geo.length ? geo.join(', ') : ema.length ? `${ema.join(' i ')} H4 przy strefie + ATR w normie` : atrOk ? 'brak geometrii; ATR w normie' : 'brak';
+    // 5) R:R do najbliższej przeszkody H4
+    const entry = S.trigger != null ? S.trigger : S.close, slD = d * (entry - S.sl);
+    let rr = 0, tp1 = null, tp2 = null;
+    // przeszkody: strefy S/R H4 (≥ 2 dotknięcia) i ostatnie szczyty/dołki struktury H4 (bez drobnych punktów zwrotnych)
+    const obs = [...C.key.map(z => d > 0 ? z.lo : z.hi), ...C.hs.slice(-2).map(x => x.px), ...C.ls.slice(-2).map(x => x.px)];
+    const next = (from, gap) => { const ok = obs.filter(x => d * (x - from) > gap).sort((x, y) => d * (x - y)); return ok.length ? ok[0] : null; };
+    if (slD > 0) {
+      const L1 = next(entry, 0.2 * slD);
+      tp1 = L1 != null ? L1 : entry + d * K.openRr * slD; rr = d * (tp1 - entry) / slD;
+      if (rr > K.maxRr) { rr = K.maxRr; tp1 = entry + d * K.maxRr * slD; }
+      const L2 = next(tp1, 0.2 * slD);
+      tp2 = L2 != null && d * (L2 - entry) <= K.maxRr * slD ? L2 : entry + d * Math.min(K.maxRr, Math.max(rr + 1, K.openRr)) * slD;
+    }
+    const rp = rr >= 2.5 ? 10 : rr >= 1.5 ? 5 : 0;
+    if (!(rr >= 1.5)) veto.push(slD > 0 ? `R:R 1:${r1(rr)} do najbliższej przeszkody (< 1:1,5)` : 'brak miejsca na SL');
+    t.rr = slD > 0 ? `1:${r1(rr)} do ${next(entry, 0.2 * slD) != null ? `${d > 0 ? 'oporu' : 'wsparcia'} H4 ${px(next(entry, 0.2 * slD))}` : 'celu 3×SL (brak przeszkody H4)'}` : '—';
+    const pts = { struct: st, level: lv, trig: tr, konf: kf, rr: rp }, total = st + lv + tr + kf + rp, locPts = st + lv;
+    return { pts, total, loc: locPts, veto, txt: t, entry, sl: S.sl, tp1, tp2, rr, slD, geo, ema, atrOk, zone: Z ? { lo: Z.lo, hi: Z.hi } : null,
+      grade: veto.length || locPts < NETPA.minLoc ? null : total >= 85 ? 'A+' : total >= 70 ? 'B' : null };
+  }
+
+  // stan Price Action dla sieci decyzyjnej na ostatniej zamkniętej świecy bazowej: najlepsza aktualna formacja z oceną,
+  // struktura H1 (do trailingu po strukturze) i silne formacje przeciwne na ostatniej świecy H1 (do wcześniejszego wyjścia)
+  function paState(bars, tf = 'M15', ctx = {}) {
+    const lb = CFG.pa.lookback, b = bars.length > lb ? bars.slice(-lb) : bars, M = paModel(b, tf, ctx); if (!M) return null;
+    const { K, H, A1, per } = M, n = b.length, last = n - 1, dur = FX.TF_MIN[tf] * 60e3, tNow = b[last].t + dur;
+    const k = M.lastH4(tNow), C = k >= 0 ? M.ctxH4(k) : null; if (!C) return null;
+    const Hc = H.filter(h => h.n === per && h.i1 <= last), a1 = A1[H.indexOf(Hc[Hc.length - 1])] || 0;
+    const sw = swings(Hc, K.swingK), hs = sw.filter(s => s.type === 'H'), ls = sw.filter(s => s.type === 'L');
+    const loc = { trend: structTrend(hs, ls), zones: clusterZones(sw.filter(s => s.m >= Hc.length - 100), K.zoneAtr * a1, K.minTouches), a: a1,
+      low: ls.length ? ls[ls.length - 1].px - NETPA.bufAtr * a1 : null, high: hs.length ? hs[hs.length - 1].px + NETPA.bufAtr * a1 : null };
+    const cands = [];
+    for (let q = Hc.length - 1; q >= 0 && q >= Hc.length - K.validBars; q--) {
+      const j = H.indexOf(Hc[q]), all = M.raw(j, NETPA.bufAtr); if (!all) continue;
+      for (const S of all) {
+        // od zamknięcia formacji: dotknięcie SL albo zamknięcie za daleko za aktywacją unieważnia; objęcie tylko na świeżo zamkniętej świecy
+        let ok = true;
+        if (S.trigger == null) ok = S.i1 === last;
+        else for (let i = S.i1 + 1; i <= last && ok; i++) { const x = b[i]; if (S.d > 0 ? x.l <= S.sl : x.h >= S.sl) ok = false; else if (S.d * (x.c - S.trigger) > K.chaseSl * S.d * (S.trigger - S.sl)) ok = false; }
+        if (!ok) continue;
+        const sc = paScore(S, M, loc);
+        cands.push({ ...S, C: undefined, score: sc, key: `${Hc[q].t}:${S.type}:${S.d}`, fresh: S.i1 === last, patternT: Hc[q].t, name: PA_NAMES[S.type] });
+      }
+    }
+    cands.sort((x, y) => (x.score.veto.length ? 1 : 0) - (y.score.veto.length ? 1 : 0) || y.score.total - x.score.total || y.patternT - x.patternT);
+    // silna formacja przeciwna (objęcie albo Fakey) na właśnie zamkniętej świecy H1 → wyjście z pozycji w przeciwną stronę
+    const jl = H.indexOf(Hc[Hc.length - 1]), lastAll = Hc.length && Hc[Hc.length - 1].i1 === last ? (M.raw(jl, NETPA.bufAtr) || []) : [];
+    const strong = lastAll.filter(S => (S.type === 'engulf' || S.type === 'fakey') && S.sig >= K.minRangeAtr * S.a1);
+    const opp = { exitBuy: strong.find(S => S.d < 0) ? PA_NAMES[strong.find(S => S.d < 0).type] : null, exitSell: strong.find(S => S.d > 0) ? PA_NAMES[strong.find(S => S.d > 0).type] : null, t: Hc.length ? Hc[Hc.length - 1].t : null };
+    return { t: b[last].t, trend: C.trend, h1trend: loc.trend, key: C.key, a4: C.a, a1, best: cands[0] || null, cands, struct: { low: loc.low, high: loc.high }, opp, px: M.px, r1: M.r1 };
+  }
+
   function prepare(id, bars, tf, ctx) {
     const s = get(id), t = tf || s.tf;
     if (s.id === 'pa') return prepPA(bars, t, ctx);
@@ -414,6 +527,6 @@
   const h4Pass = (id, side, tr) => usesH4(id) ? FX.passH4(side, tr) : true;
   const costShare = (slPips, costPips) => slPips > 0 ? costPips / slPips : null;
 
-  const STRAT = { LIST, BY, CFG, DEFAULT, get, forTf, prepare, evaluateLast, costOk, costShare, tradingDay, scalpState, londonRange, usesH4, h4Pass, aggregate, swings };
+  const STRAT = { LIST, BY, CFG, DEFAULT, get, forTf, prepare, evaluateLast, costOk, costShare, tradingDay, scalpState, londonRange, usesH4, h4Pass, aggregate, swings, paState, NETPA };
   if (isNode) module.exports = STRAT; else root.STRAT = STRAT;
 })(typeof window !== 'undefined' ? window : globalThis);

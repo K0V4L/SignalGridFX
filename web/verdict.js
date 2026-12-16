@@ -18,10 +18,16 @@
        poza zakresem w kierunku werdyktu, najwyżej raz dziennie na parę; SL w środku zakresu (min. 1 × ATR M15), wyjście o 16:00 Londynu, koszt ≤ 15% SL.
      Swing H4 → wskaźniki M15 Z trendem (EMA9/21 M15) i trend H4 jako wejście; wejście tylko zgodnie z trendem H4 (jak filtr strategii),
        SL 1,5 × ATR(14) M15, bez wyjścia po czasie, ta sama para najwcześniej po 60 min; bez wejść 17:00–18:00 NY (rolowanie, szerokie spready).
-     R:R 1:3 we wszystkich profilach (decyzja użytkownika). Otwarte pozycje przy przełączeniu zostają z własnym SL/TP/wyjściem.
+     Price Action (prośba użytkownika 16.12.2026) → zamiast wskaźników macierz scoringowa (STRAT.paState): struktura H4 30, strefa S/R 25,
+       formacja H1 20, konfluencja 15 (geometria albo EMA20/50 H4 + ATR), R:R do przeszkody 10. ALERT od 70 pkt bez weta i przy lokalizacji ≥ 40;
+       setup A+ (≥ 85) pełne ryzyko, B (70–84) połowa (sig.riskMult). Wejście jak zlecenie Stop: cena przekracza poziom aktywacji formacji
+       (objęcie: zaraz po zamknięciu świecy), bez danych makro w ciągu 60 min. SL za formacją + 0,5 × ATR(H1), TP u brokera = drugi poziom H4,
+       pierwszy poziom H4 → częściowe zamknięcie w handlu (macos/trader.js), potem trailing po strukturze H1 i wyjście na formacji przeciwnej (zdarzenie 'pa-manage').
+     R:R 1:3 w pozostałych profilach (decyzja użytkownika). Otwarte pozycje przy przełączeniu zostają z własnym SL/TP/wyjściem.
    Wejście: para wchodzi w ALERT (albo w ALERCIE zmienia kierunek) → wejście „uzbrojone”; zlecenie powstaje, gdy warunki profilu
    (okno czasu, trend H4, cooldown) są spełnione, dopóki para jest w ALERCIE. */
 const VERD = (() => {
+  const CFG_PA = STRAT.CFG.pa;
   const AG = [
     { id: 'trend', name: 'Impuls', role: 'MACD, momentum, VWAP i Stochastic' },
     { id: 'rewersja', name: 'Rewersja', role: 'odchylenie od średniej (Z-score, RSI, Keltner+RSI 80/20)' },
@@ -32,10 +38,11 @@ const VERD = (() => {
     { id: 'router', name: 'Router', role: 'składa oceny w werdykt' }
   ];
   const NET = { slAtr: 1.2, rr: 3, holdMin: 60, maxCostShare: 0.2, cooldownMin: 5 };
-  const ROLE0 = AG.map(g => g.role);
+  const ROLE0 = AG.map(g => g.role), NAME0 = AG.map(g => g.name);
   // profile sieci zgodne ze strategiami. ag: wagi wejść w agentach; base: udział oceny wskaźników M15; ex: wagi wejść dodatkowych w ocenie
   const NAMES = { MACD: 'MACD', Momentum: 'Momentum', Trend: `Trend M15 (EMA${FX.emaFor('M15').join('/')})`, 'Trend H4': `Trend H4 (EMA${FX.emaFor('H4').join('/')})`, VWAP: 'VWAP M5', Stochastic: 'Stochastic M5',
-    'Z-score': 'Z-score', RSI: 'RSI', 'Keltner+RSI': 'Keltner+RSI M5', 'Zmienność ATR': 'Zmienność ATR', CPR: 'CPR (pivot)', 'Zakres nocy': 'Zakres nocy 00–07' };
+    'Z-score': 'Z-score', RSI: 'RSI', 'Keltner+RSI': 'Keltner+RSI M5', 'Zmienność ATR': 'Zmienność ATR', CPR: 'CPR (pivot)', 'Zakres nocy': 'Zakres nocy 00–07',
+    'Struktura H4': 'Struktura H4', 'Strefa S/R': 'Strefa S/R', 'Formacja H1': 'Formacja H1', Fibonacci: 'Fibonacci 50–61,8%', 'Linia trendu': 'Linia trendu H4', 'Poziom okrągły': 'Poziom okrągły', 'EMA20/50 H4': 'EMA20/50 H4', 'ATR': 'ATR (świeca sygnalna)', 'R:R': 'R:R do przeszkody' };
   const PROF = {
     scalp: { id: 'scalp', name: 'Scalping M5 v2', trend: false, base: 0.7, ex: { VWAP: 0.105, Stochastic: 0.105, 'Keltner+RSI': 0.105, CPR: 0.105 },
       inputs: ['MACD', 'Momentum', 'VWAP', 'Stochastic', 'Z-score', 'RSI', 'Keltner+RSI', 'Zmienność ATR', 'CPR'],
@@ -55,7 +62,17 @@ const VERD = (() => {
       net: { slAtr: FX.CFG.slAtr, rr: 3, cooldownMin: 60, maxCostShare: null },
       desc: 'tylko zgodnie z trendem H4; SL 1,5 × ATR(14) M15, TP 3 × SL, bez wyjścia po czasie' }
   };
-  const PROF_OF = { grid: 'swing', london: 'london', scalp: 'scalp', scalp2: 'scalp', pa: 'swing' };
+  // Price Action (prośba użytkownika 16.12.2026): macierz scoringowa zamiast wskaźników (STRAT.paState, shared/strategies.js).
+  // Agenci = kategorie macierzy (ocena agenta = % maksimum kategorii), Router = suma punktów 0–100.
+  PROF.pa = { id: 'pa', name: 'Price Action', trend: false, base: 0, ex: {},
+    inputs: ['Struktura H4', 'Strefa S/R', 'Formacja H1', 'Fibonacci', 'Linia trendu', 'Poziom okrągły', 'EMA20/50 H4', 'ATR', 'R:R'],
+    ag: { trend: { 'Struktura H4': 1 }, poziomy: { 'Strefa S/R': 1 }, rewersja: { 'Formacja H1': 1 }, zmiennosc: { Fibonacci: 1, 'Linia trendu': 1, 'Poziom okrągły': 1, 'EMA20/50 H4': 1, ATR: 1 }, przewaga: { 'R:R': 1 } },
+    names: { trend: 'Struktura', poziomy: 'Strefa S/R', rewersja: 'Formacja', zmiennosc: 'Konfluencja', przewaga: 'R:R' },
+    roles: { trend: 'struktura rynku H4 (HH/HL, LH/LL, konsolidacja): 30 pkt', poziomy: 'strefa wsparcia/oporu H4 albo lokalna H1: 25 pkt', rewersja: 'formacja świecowa na zamkniętej świecy H1: 20 pkt',
+      zmiennosc: 'Fibonacci, linia trendu, poziom okrągły albo EMA20/50 + ATR: 15 pkt', przewaga: 'R:R do najbliższej przeszkody H4: 10 pkt', router: 'suma punktów: A+ ≥ 85 pełne ryzyko, B 70–84 połowa ryzyka' },
+    net: { maxCostShare: 0.15, calMin: 60 },
+    desc: 'macierz 30/25/20/15/10, wejście od 70 pkt (B: połowa ryzyka, A+ od 85: pełne), weto pod prąd H4 i przy R:R < 1:1,5; bez wejść 60 min przed danymi makro; częściowe zamknięcie 50% na pierwszym poziomie H4, potem trailing po strukturze H1' };
+  const PROF_OF = { grid: 'swing', london: 'london', scalp: 'scalp', scalp2: 'scalp', pa: 'pa' };
   let prof = PROF.scalp;
   let nid = 900000;
   const PATHS = 300, STEPS = 48, TPR = 3, SLR = 1;
@@ -110,7 +127,56 @@ const VERD = (() => {
   function mc(mu) { let tp = 0, sl = 0; const sig = Math.sqrt(24) / FX.CFG.slAtr, dt = 1 / STEPS, sq = Math.sqrt(dt) * sig;
     for (let p = 0; p < PATHS; p++) { let x = 0; for (let k = 0; k < STEPS; k++) { x += mu * dt + gauss() * sq; if (x >= TPR) { tp++; break; } if (x <= -SLR) { sl++; break; } } }
     return { tp: tp / PATHS, sl: sl / PATHS, none: (PATHS - tp - sl) / PATHS }; }
+  // ===== profil Price Action: macierz scoringowa =====
+  const PAC = {};
+  function paInputs(a) {
+    const last = a.bars[a.bars.length - 1]; if (!last) return null;
+    let c = PAC[a.sym]; const h4n = (a.h4 || []).length, h4t = h4n ? a.h4[h4n - 1].t : 0;
+    if (!c || c.t !== last.t || c.h4t !== h4t) c = PAC[a.sym] = { t: last.t, h4t, st: STRAT.paState(a.bars, 'M15', { h4: a.h4 }) };
+    return c.st;
+  }
+  function evalPA(S, a, o) {
+    const Z = paInputs(a), B = Z && Z.best, sc = B ? B.score : null, now = Date.now();
+    const pip = a.cost.pip || a.pip, atrPips = a.atr / pip, sprR = atrPips > 0 ? a.spread / atrPips : 0;
+    const dir = B ? B.d : Z && Z.trend !== 'range' ? (Z.trend === 'up' ? 1 : -1) : (o.dir || 1);
+    const P0 = sc ? sc.pts : { struct: Z ? (Z.trend === 'range' ? 15 : 30) : 0, level: 0, trig: 0, konf: 0, rr: 0 };
+    const vetoS = sc && sc.veto.some(v => v.startsWith('pod prąd')), vetoR = sc && sc.veto.some(v => v.startsWith('R:R') || v.startsWith('brak miejsca')), vetoA = sc && !sc.atrOk;
+    const X = {}, XT = {}, g = sc ? sc.geo : [], f = (pts, max) => pts / max;
+    X['Struktura H4'] = vetoS ? -1 : f(P0.struct, 30); XT['Struktura H4'] = sc ? sc.txt.struct : Z ? (Z.trend === 'up' ? 'trend wzrostowy H4' : Z.trend === 'down' ? 'trend spadkowy H4' : 'konsolidacja H4') : 'brak danych H4';
+    X['Strefa S/R'] = f(P0.level, 25); XT['Strefa S/R'] = sc ? sc.txt.level : 'czekam na formację';
+    X['Formacja H1'] = f(P0.trig, 20); XT['Formacja H1'] = B ? `${sc.txt.trig}${B.trigger != null ? ` · aktywacja ${Z.px(B.trigger)}` : ''}` : 'brak formacji na ostatnich 4 świecach H1';
+    const geoOn = sc && sc.pts.konf === 15 && g.length;
+    X.Fibonacci = geoOn && g.some(x => x.startsWith('Fibonacci')) ? 1 : 0; XT.Fibonacci = X.Fibonacci ? 'strefa w zniesieniu 50–61,8%' : '—';
+    X['Linia trendu'] = geoOn && g.includes('linia trendu H4') ? 1 : 0; XT['Linia trendu'] = X['Linia trendu'] ? 'strefa na linii trendu H4' : '—';
+    X['Poziom okrągły'] = geoOn && g.some(x => x.startsWith('poziom okrągły')) ? 1 : 0; XT['Poziom okrągły'] = X['Poziom okrągły'] ? g.find(x => x.startsWith('poziom okrągły')) : '—';
+    X['EMA20/50 H4'] = !geoOn && sc && sc.ema.length ? 0.67 : 0; XT['EMA20/50 H4'] = sc && sc.ema.length ? `${sc.ema.join(' i ')} przy strefie${geoOn ? ' (liczy się geometria)' : ''}` : '—';
+    X.ATR = vetoA ? -1 : !geoOn && sc && sc.atrOk ? 0.33 : 0; XT.ATR = sc ? (sc.atrOk ? 'świeca sygnalna ≤ 2,5×ATR' : 'świeca sygnalna > 2,5×ATR: weto') : '—';
+    X['R:R'] = vetoR ? -1 : f(P0.rr, 10); XT['R:R'] = sc ? sc.txt.rr : '—';
+    const parts = { trend: { 'Struktura H4': X['Struktura H4'] }, poziomy: { 'Strefa S/R': X['Strefa S/R'] }, rewersja: { 'Formacja H1': X['Formacja H1'] },
+      zmiennosc: { Fibonacci: X.Fibonacci, 'Linia trendu': X['Linia trendu'], 'Poziom okrągły': X['Poziom okrągły'], 'EMA20/50 H4': X['EMA20/50 H4'], ATR: X.ATR }, przewaga: { 'R:R': X['R:R'] } };
+    const ag = { trend: Math.round(P0.struct / 30 * 100), poziomy: Math.round(P0.level / 25 * 100), rewersja: Math.round(P0.trig / 20 * 100), zmiennosc: Math.round(P0.konf / 15 * 100), przewaga: Math.round(P0.rr / 10 * 100) };
+    const pSpr = clamp((sprR - 0.03) / 0.2, 0, 1) * 0.35; ag.tarcza = Math.round(clamp(100 - pSpr * 100, 0, 100)); parts.tarcza = { Spread: -pSpr };
+    const v = sc ? sc.total : P0.struct + P0.level; ag.router = v;
+    const prevDec = o.decision, prevDir = o.dir;
+    o.verdict = v; o.dir = dir; o.agents = ag; o.parts = parts; o.pa = Z; o.probs = { tp: 0, sl: 0, none: 1 };
+    o.inputs = { sprR, score: a.score, vscore: dir * v / 100, x: X, xTxt: XT, vwapVol: false, prof: 'pa' };
+    const veto = sc ? sc.veto : [], loc = sc ? sc.loc : P0.struct + P0.level;
+    o.decision = ag.tarcza < 30 ? 'BLOKADA' : sc && !veto.length && loc >= STRAT.NETPA.minLoc && v >= 70 ? 'ALERT' : v >= 45 && !veto.length && loc >= STRAT.NETPA.minLoc ? 'OBSERWUJ' : 'POMIŃ';
+    o.grade = o.decision === 'ALERT' ? sc.grade : null;
+    o.hist.push(v); if (o.hist.length > 120) o.hist.shift();
+    let why = B ? `${B.name} ${dir > 0 ? 'KUP' : 'SPRZEDAJ'}: struktura ${P0.struct}, strefa ${P0.level}, formacja ${P0.trig}, konfluencja ${P0.konf}, R:R ${P0.rr} = ${v} pkt` : `brak formacji PA (lokalizacja ${v} pkt)`;
+    if (veto.length) why += ` · WETO: ${veto.join('; ')}`;
+    else if (sc && loc < STRAT.NETPA.minLoc) why += ` · lokalizacja ${loc} < ${STRAT.NETPA.minLoc} pkt: para pominięta`;
+    else if (o.grade) why += ` · setup ${o.grade} (${o.grade === 'A+' ? 'pełne ryzyko' : 'połowa ryzyka'})`;
+    o.reason = why;
+    if (o.decision === 'ALERT' && B && o.paDone !== B.key && netEntry(S, a, o)) o.paDone = B.key;
+    if (prevDec !== o.decision && (o.decision === 'ALERT' || prevDec === 'ALERT' || o.decision === 'BLOKADA')) push(S, { sym: a.sym, kind: o.decision, v, dir, text: `${o.decision} ${v} · ${dir > 0 ? 'KUP' : 'SPRZEDAJ'} · ${why}` });
+    if (Z && Z.opp.t && (Z.opp.exitBuy || Z.opp.exitSell) && o.paOppT !== Z.opp.t) { o.paOppT = Z.opp.t; S.emit('pa-manage', { sym: a.sym, t: Date.now(), oppT: Z.opp.t, exitBuy: Z.opp.exitBuy, exitSell: Z.opp.exitSell, struct: Z.struct }); }
+    if (Z && (o.paStructT !== Z.t)) { o.paStructT = Z.t; S.emit('pa-manage', { sym: a.sym, t: Date.now(), struct: Z.struct, h1trend: Z.h1trend }); }
+    return o;
+  }
   function evalAsset(S, a) {
+    if (prof.id === 'pa') return evalPA(S, a, st(a.sym));
     const o = st(a.sym), P = prof, I = P.trend ? { ...a.ind, Trend: m15Trend(a) } : a.ind, now = Date.now(), sp = scalpInputs(S, a);
     const X = sp ? { ...sp.x } : { VWAP: 0, Stochastic: 0, 'Keltner+RSI': 0, CPR: 0 }, XT = sp ? { ...sp.txt } : {};
     if (P.id === 'london') { const L = londonInputs(a, now); X['Zakres nocy'] = L ? L.v : 0; XT['Zakres nocy'] = L ? L.txt : 'brak świec'; o.range = L ? L.R : null; }
@@ -164,6 +230,15 @@ const VERD = (() => {
   // warunki wejścia profilu: { atr, slDist, exp, cd (min) } albo null (jeszcze nie teraz — wejście czeka, dopóki para jest w ALERCIE)
   function gate(S, a, o, now, entry) {
     const P = prof, N = P.net;
+    if (P.id === 'pa') {
+      const B = o.pa && o.pa.best; if (!B) return null; const sc = B.score, d = B.d;
+      if (S.mode === 'live' && MARKET.mutedBy(a.sym, now, S.events, N.calMin, FX.CFG.muteAfterMin)) return null;   // dane makro w ciągu 60 min
+      if (B.trigger == null) { if (!B.fresh) return null; }                                               // objęcie: tylko tuż po zamknięciu świecy
+      else { const x = d * (entry - B.trigger); if (x < 0) return null; if (x > CFG_PA.chaseSl * d * (B.trigger - B.sl)) return null; } // aktywacja jak zlecenie Stop, bez gonienia ceny
+      const slDist = d * (entry - B.sl), tpDist = d * (sc.tp2 - entry); if (!(slDist > 0) || !(tpDist > 0) || d * (sc.tp1 - entry) < 1.5 * slDist) return null;
+      return { atr: B.a1, slDist, tpDist, exp: null, cd: 0, riskMult: sc.total >= 85 ? 1 : 0.5,
+        pa: { key: B.key, pattern: B.type, name: B.name, grade: sc.total >= 85 ? 'A+' : 'B', score: sc.total, tp1: sc.tp1, tp2: sc.tp2, partial: STRAT.NETPA.partial, patternT: B.patternT } };
+    }
     if (P.id === 'scalp') {
       const z = SC[a.sym] && SC[a.sym].st, atr = z && z.atr > 0 ? z.atr : 0; if (!atr) return null;
       if (S.mode === 'live' && !MARKET.SESSIONS.some(s => N.sessions.includes(s.id) && MARKET.sessionOpen(s, now))) return null;
@@ -187,12 +262,13 @@ const VERD = (() => {
     const cd = N.cooldownMin || 0;
     if (cd && L && L.dir === o.dir && now - L.ts < cd * 60e3) return null;
     const G = gate(S, a, o, now, entry); if (!G) return null;
-    const atr = G.atr, slDist = G.slDist, tpDist = N.rr * slDist;
+    const atr = G.atr, slDist = G.slDist, tpDist = G.tpDist != null ? G.tpDist : N.rr * slDist;
     const pip = a.cost.pip || a.pip, comm = FX.commissionPips(a.sym, entry, a.cost), slPips = slDist / pip, cost = a.spread + comm;
     const sig = { id: ++nid, src: 'net', strat: 'net', stratName: 'Sieć decyzyjna · ' + P.name, profile: P.id, sym: a.sym, side, price: entry, bid: a.bid, ask: a.ask, spread: a.spread,
       conf: o.verdict / 100, verdict: o.verdict, decision: o.decision, score: o.inputs ? o.inputs.vscore : 0, atr, sl: entry - d * slDist, tp: entry + d * tpDist,
       slPips, tpPips: tpDist / pip, comm, exp: G.exp, costShare: slPips > 0 ? cost / slPips : null, costly: N.maxCostShare != null && cost > N.maxCostShare * slPips,
-      trendH4: a.trend ? a.trend.up : null, passH4: P.id === 'swing' ? FX.passH4(side, a.trend) : true, muted: a.muted ? a.muted.title : null, closed: S.mode === 'live' && !a.open, live: S.mode === 'live', ts: now, time: new Date(now), reasons: [] };
+      trendH4: a.trend ? a.trend.up : null, passH4: P.id === 'swing' ? FX.passH4(side, a.trend) : true, muted: a.muted ? a.muted.title : null, closed: S.mode === 'live' && !a.open, live: S.mode === 'live', ts: now, time: new Date(now), reasons: [],
+      ...(G.pa ? { riskMult: G.riskMult, pa: G.pa, stratName: `Sieć decyzyjna · Price Action ${G.pa.grade}`, reasons: [o.reason] } : {}) };
     o.lastEntry = { ts: now, dir: o.dir };
     S.emit('net-signal', sig);
     return sig;
@@ -200,9 +276,9 @@ const VERD = (() => {
   // przełączenie profilu sieci razem ze strategią; werdykty liczone od nowa (ALERT po przełączeniu = nowe wejście wg nowego profilu)
   function setProfile(stratId) {
     const P = PROF[PROF_OF[stratId] || 'scalp']; if (P === prof) return false;
-    prof = P; AG.forEach((g, i) => { g.role = P.roles[g.id] || ROLE0[i]; });
+    prof = P; AG.forEach((g, i) => { g.role = P.roles[g.id] || ROLE0[i]; g.name = (P.names && P.names[g.id]) || NAME0[i]; });
     for (const k in V.by) { const o = V.by[k]; o.decision = 'POMIŃ'; o.armed = false; o.hist = []; }
-    for (const k in LR) delete LR[k];
+    for (const k in LR) delete LR[k]; for (const k in PAC) delete PAC[k];
     V.lastT = -1; SIM.emit('netprofile', P);
     push(SIM, { sym: '—', kind: 'PROFIL', v: null, dir: 0, text: `Sieć decyzyjna: profil ${P.name} (${P.desc})` });
     return true;
