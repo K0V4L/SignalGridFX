@@ -172,16 +172,13 @@ const SIM = (() => {
   let liveTimer = null;
   function onFx(m) {
     if (!m || !m.type) return;
-    if (m.type === 'status') { S.conn = m; S.account = m.account || null; S.emit('status', m); return; }
+    if (m.type === 'status') { S.conn = m; S.account = m.account || null; dropMissing(m); S.emit('status', m); return; }
     if (m.type === 'calendar') { setEvents(m.events || [], m.src || 'kalendarz', m.updated || Date.now()); return; }
     if (m.type === 'symbols') {
       for (const x of m.list || []) { const a = S.asset(x.sym); if (!a) continue; const P = FX.pair(a.sym);
         a.cost = { pip: x.pip || a.pip, rate: x.rate != null ? x.rate : P.rate != null ? P.rate : FX.COMMISSION_RATE, commissionPipsRT: x.commissionPipsRT != null ? x.commissionPipsRT : undefined, src: x.src };
         if (x.digits) a.digits = x.digits; if (x.pip) a.pip = x.pip;
         if (a.extra) { if (x.pip) P.pip = x.pip; if (x.digits) P.digits = x.digits; } } // instrumenty dodatkowe: pip i cyfry z cTradera
-      // instrumenty dodatkowe, których broker nie ma na koncie: usunięte z listy (bez nich strona nie przeszłaby na dane na żywo)
-      if (Array.isArray(m.list) && m.list.length && !m.partial) { const have = new Set(m.list.map(x => x.sym)), gone = S.assets.filter(a => a.extra && !have.has(a.sym)).map(a => a.sym);
-        if (gone.length && S.mode === 'init') { S.assets = S.assets.filter(a => !gone.includes(a.sym)); S.missing = gone; S.emit('instruments', S); } }
       return; }
     if (S.mode === 'sim') return;
     if (m.type === 'tick') {
@@ -216,6 +213,16 @@ const SIM = (() => {
       if (!prevLast) { a.lastEvalT = last.t; refreshClosed(a); preview(a); return; } // historia startowa: bez sygnałów wstecz
       if (last.t > prevLast) { a.lastEvalT = last.t; const d = dur(); if (Date.now() - (last.t + d) < d) checkTf(a, S.tf, last.t + d); else refreshClosed(a); S.emit('bar', { tf: S.tf, sym: a.sym }); }
     }
+  }
+  // Instrumenty dodatkowe, których broker nie ma na koncie: usuwane z listy dopiero, gdy broker połączył się z tą samą listą
+  // i sam je zgłosił (status.missing). Wcześniej strona usuwała je na podstawie listy symboli z poprzedniego połączenia
+  // (odtworzonej zaraz po przeładowaniu, przed nowym połączeniem) — wtedy wszystkie nowe instrumenty znikały jako „brak u brokera”.
+  function dropMissing(m) {
+    if (m.state !== 'live' || !Array.isArray(m.missing) || !Array.isArray(m.extras) || m.extras.join(',') !== S.extras.join(',')) return;
+    const gone = m.missing.filter(sym => S.asset(sym));
+    S.missing = m.missing.slice();
+    if (gone.length && S.mode === 'init') S.assets = S.assets.filter(a => !gone.includes(a.sym));
+    S.emit('instruments', S);
   }
   function liveStep() {
     S.t += S.tickMs / 1000; simTicks++;

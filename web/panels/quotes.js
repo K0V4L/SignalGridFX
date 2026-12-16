@@ -37,6 +37,8 @@
 .qpk p{margin:0;color:var(--dim);font-size:10.5px}
 .qpk .qx-bt{position:sticky;bottom:0;display:flex;gap:8px;flex-wrap:wrap;align-items:center;background:#0c1019;border-top:1px solid var(--line);margin:0 -14px;padding:10px 14px}.qpk .qx-bt button{font:600 11.5px var(--mono);border-radius:6px;padding:5px 12px;cursor:pointer;border:1px solid var(--line);background:#111827;color:var(--ink);min-height:28px}
 .qpk .qx-bt .qx-ok{background:var(--acc);border-color:var(--acc);color:#07090f}.qpk .qx-bt .qx-ln{background:none;border:0;color:var(--dim);padding:5px 4px}
+.qmn{position:fixed;z-index:210;min-width:170px;background:#0e1320;border:1px solid var(--line);border-radius:8px;padding:4px;box-shadow:0 12px 34px #000a}.qmn[hidden]{display:none}
+.qmn button{display:block;width:100%;text-align:left;font:600 12px var(--mono);color:var(--sell);background:none;border:0;border-radius:6px;padding:7px 10px;cursor:pointer}.qmn button:hover,.qmn button:focus-visible{background:#ff5d7318;outline:none}.qmn button:disabled{color:var(--dim);cursor:default;background:none}
 .qt .u{color:var(--buy)}.qt .d{color:var(--sell)}.qt .w{color:var(--warn)}.qt .m{color:var(--dim)}`);
   // werdykt sieci decyzyjnej aktywnej strategii
   function netState(sym) {
@@ -93,6 +95,29 @@
     }
   }
   // ===== wybór instrumentów dodatkowych =====
+  // zapis listy: w aplikacji proces główny (nowe połączenie z cTraderem + przeładowanie), poza aplikacją localStorage + przeładowanie
+  async function saveExtras(list) {
+    if (!window.fx) { try { localStorage.setItem('sgfx-instrumenty', FX.extrasFrom(list).join(',')); } catch (err) {} location.reload(); return { ok: true }; }
+    const r = await window.fx.cmd('set-extras', { list }).catch(err => ({ error: err.message }));
+    if (!r || r.error) { if (window.SG_UPD) SG_UPD('err', 'Nie zapisano instrumentów: ' + ((r && r.error) || 'brak odpowiedzi'), 8000); }
+    return r;
+  }
+  // menu pod prawym przyciskiem na nazwie instrumentu (prośba użytkownika 16.12.2026): „Usuń” dla instrumentów dodatkowych;
+  // 8 par podstawowych nie da się usunąć (na nich działają wszystkie strategie)
+  let menu = null;
+  const hideMenu = () => { if (menu) menu.hidden = true; };
+  function rowMenu(e, a) {
+    e.preventDefault();
+    if (!menu) { menu = document.createElement('div'); menu.className = 'qmn'; menu.setAttribute('role', 'menu'); document.body.appendChild(menu);
+      addEventListener('click', e2 => { if (menu && !menu.contains(e2.target)) hideMenu(); }, true); addEventListener('keydown', e2 => { if (e2.key === 'Escape') hideMenu(); }); addEventListener('blur', hideMenu); addEventListener('scroll', hideMenu, true); }
+    menu.innerHTML = a.extra
+      ? `<button type="button" role="menuitem" data-rm="${UI.esc(a.sym)}">✕ Usuń ${UI.esc(a.sym)}${a.label ? ' (' + UI.esc(a.label) + ')' : ''}</button>`
+      : `<button type="button" role="menuitem" disabled title="Na 8 parach podstawowych działają wszystkie strategie">Pary podstawowej nie można usunąć</button>`;
+    menu.hidden = false;
+    const w = menu.offsetWidth, h = menu.offsetHeight; menu.style.left = Math.min(e.clientX, innerWidth - w - 6) + 'px'; menu.style.top = Math.min(e.clientY, innerHeight - h - 6) + 'px';
+    const b = menu.querySelector('button[data-rm]');
+    if (b) { b.focus(); b.onclick = async () => { b.disabled = true; b.textContent = 'Usuwam…'; const r = await saveExtras((SIM.extras || []).filter(x => x !== a.sym)); if (!r || r.error) hideMenu(); }; }
+  }
   const KIND = { metal: 'commodity', energy: 'commodity' };
   function picker(body) {
     const bar = document.createElement('div'); bar.className = 'qtb';
@@ -124,9 +149,8 @@
       if (t.classList.contains('qx-cn')) { close(); return; }
       if (t.classList.contains('qx-ok')) {
         const list = [...pk.querySelectorAll('input:checked')].map(b => b.value);
-        if (window.fx) { t.disabled = true; t.textContent = 'Zapisuję…'; const r = await window.fx.cmd('set-extras', { list }).catch(err => ({ error: err.message }));
-          if (r && r.same) close(); else if (!r || r.error) { t.disabled = false; t.textContent = 'Zapisz'; if (window.SG_UPD) SG_UPD('err', 'Nie zapisano instrumentów: ' + ((r && r.error) || 'brak odpowiedzi'), 8000); } }
-        else { try { localStorage.setItem('sgfx-instrumenty', FX.extrasFrom(list).join(',')); } catch (err) {} location.reload(); }
+        t.disabled = true; t.textContent = 'Zapisuję…'; const r = await saveExtras(list);
+        if (r && r.same) close(); else if (!r || r.error) { t.disabled = false; t.textContent = 'Zapisz'; }
       }
     });
     pk.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
@@ -139,7 +163,7 @@
       root = document.createElement('div'); root.className = 'qt wt';
       root.innerHTML = '<table><thead><tr><th>para</th><th>bid</th><th>ask</th><th title="spread w pipsach">spread</th><th title="zmiana od otwarcia dnia, w pipsach">dzień</th><th>ocena</th><th title="trend H4: EMA20 vs EMA50">H4</th><th title="werdykt sieci decyzyjnej aktywnej strategii: decyzja, kierunek, werdykt 0–100">stan (sieć)</th></tr></thead><tbody></tbody></table>';
       const tb = root.querySelector('tbody');
-      for (const a of SIM.assets) { const r = document.createElement('tr'); r.addEventListener('click', e => { const b = e.target.closest('.qb'); if (b) { e.stopPropagation(); if (!b.disabled) act(a.sym); return; } UI.setFocus(a.sym); }); tb.appendChild(r); rows[a.sym] = r; }
+      for (const a of SIM.assets) { const r = document.createElement('tr'); r.addEventListener('click', e => { const b = e.target.closest('.qb'); if (b) { e.stopPropagation(); if (!b.disabled) act(a.sym); return; } UI.setFocus(a.sym); }); r.addEventListener('contextmenu', e => rowMenu(e, a)); tb.appendChild(r); rows[a.sym] = r; }
       body.appendChild(root); render(); UI.onFocus(render);
     },
     frame(now) { if (now - last > 400) { last = now; render(); } }

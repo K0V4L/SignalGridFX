@@ -43,14 +43,14 @@ function createBroker({ dir, crypt, openExternal = () => {}, WebSocketImpl, fetc
 
   const listeners = {};
   const B = {
-    state: 'off', text: '', missing: [], accounts: [], account: null, symbols: {}, bySymId: {}, quotes: {}, bars: {}, positions: [], orders: [], ccy: null, moneyDigits: 2,
+    state: 'off', text: '', missing: null, accounts: [], account: null, symbols: {}, bySymId: {}, quotes: {}, bars: {}, positions: [], orders: [], ccy: null, moneyDigits: 2,
     on(e, f) { (listeners[e] = listeners[e] || []).push(f); },
     emit(e, d) { for (const f of listeners[e] || []) { try { f(d); } catch (err) { log('emit', e, err); } } }
   };
   let client = null, retry = 0, retryT = null, barT = null, stopped = false, lastBarFetch = {};
   const setState = (state, text = '') => { B.state = state; B.text = text; B.emit('status', B.status()); };
   B.status = () => ({ state: B.state, text: B.text, account: B.account ? { id: B.account.id, login: B.account.login, isLive: B.account.isLive, broker: B.account.broker, ccy: B.ccy, balance: B.balance } : null,
-    accounts: B.accounts.map(a => ({ id: a.id, login: a.login, isLive: a.isLive, broker: a.broker })), extras: FX.extrasFrom(extras()), missing: B.missing.slice(), hasApp: !!B.app(), hasToken: !!readEnc(tokFile), clientId: cfg.clientId || '', redirect: oauth.REDIRECT });
+    accounts: B.accounts.map(a => ({ id: a.id, login: a.login, isLive: a.isLive, broker: a.broker })), extras: FX.extrasFrom(extras()), missing: B.missing ? B.missing.slice() : null, /* null = jeszcze nie sprawdzone w tej sesji */ hasApp: !!B.app(), hasToken: !!readEnc(tokFile), clientId: cfg.clientId || '', redirect: oauth.REDIRECT });
   B.app = () => readEnc(appFile);
   B.setApp = (clientId, clientSecret) => { clientId = String(clientId || '').trim(); clientSecret = String(clientSecret || '').trim();
     if (!clientId || !clientSecret) return { error: 'Podaj Client ID i Client Secret.' };
@@ -77,7 +77,7 @@ function createBroker({ dir, crypt, openExternal = () => {}, WebSocketImpl, fetc
 
   B.stop = () => { stopped = true; clearTimeout(retryT); clearInterval(barT); if (client) { try { client.close(); } catch {} } client = null; };
   B.start = async () => {
-    B.stop(); stopped = false; if (B.orders.length) setOrders([]);
+    B.stop(); stopped = false; B.missing = null; if (B.orders.length) setOrders([]);
     if (!B.app()) return setState('need-app', 'Podaj Client ID i Client Secret aplikacji z openapi.ctrader.com.');
     const t = await tokens(); if (!t) return setState('need-login', 'Zaloguj się do cTradera.');
     setState('connecting', 'Łączenie z cTraderem…');

@@ -60,7 +60,7 @@
       if (m.type === 'trail') { if (typeof JOURNAL !== 'undefined') JOURNAL.trail = m.data; return; }
       if (m.type === 'status') { showAccount(m); if (m.state === 'live' && fallback && want === 'ctrader') location.reload(); if (started && SIM.mode === 'live') mode.textContent = m.state === 'live' ? 'NA ŻYWO · CTRADER' : 'PONOWNE ŁĄCZENIE…'; }
       SIM.onFx(m);
-      if (m.type === 'bars' && want === 'ctrader' && !started && SIM.conn.state === 'live') maybeLive();
+      if ((m.type === 'bars' || m.type === 'status') && want === 'ctrader' && !started && SIM.conn.state === 'live') maybeLive();
     });
     acct.addEventListener('click', () => fx.cmd('account'));
     fx.cmd('strategy', { id: SIM.strategy });
@@ -75,7 +75,7 @@
     SIM.on('dt-manage', m => { if (SIM.mode === 'live') fx.cmd('dt-manage', m); });
   }
   function maybeLive() { // na żywo, gdy każda para ma historię świec (sygnałowych i H4)
-    if (started || !SIM.assets.every(a => a.bars.length > 60 && a.h4.length > 0)) return;
+    if (started || !SIM.assets.every(a => a.extra || (a.bars.length > 60 && a.h4.length > 0))) return; // instrumenty dodatkowe nie wstrzymują startu (np. krótka historia indeksu)
     started = true; SIM.startLive();
     const a = SIM.account || {};
     mode.textContent = 'NA ŻYWO · CTRADER'; mode.classList.remove('sim');
