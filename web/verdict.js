@@ -305,6 +305,29 @@ const VERD = (() => {
     if (!sig) return { error: prof.id === 'pa' ? `${sym}: brak aktualnej formacji Price Action w kierunku werdyktu albo cena już za SL` : prof.id === 'london' ? `${sym}: brak poprawnego zakresu nocy` : `${sym}: brak danych do SL/TP (ATR)` };
     return { sig };
   };
+  // panel „Handel” na belce (prośba użytkownika 16.12.2026): domyślne SL/TP dla dowolnego kierunku wg profilu aktywnej strategii
+  // (te same wzory co V.manual, ale kierunek wybiera użytkownik); gdy profil nie da poziomów (PA bez formacji, London bez zakresu) → 1,5 × ATR M15, TP 3 × SL
+  V.levels = (sym, side) => {
+    const a = SIM.asset(sym), o = V.by[sym]; if (!a || !(a.bid > 0)) return null;
+    const d = side === 'BUY' ? 1 : -1, entry = d > 0 ? a.ask : a.bid, pip = a.cost.pip || a.pip;
+    let G = null; try { G = o && o.agents ? gate(SIM, a, { ...o, dir: d }, Date.now(), entry, true) : null; } catch { G = null; }
+    if (G && G.slDist > 0) return { slPips: G.slDist / pip, tpPips: (G.tpDist != null ? G.tpDist : prof.net.rr * G.slDist) / pip, atr: G.atr, from: prof.name };
+    if (!(a.atr > 0)) return null;
+    return { slPips: FX.CFG.slAtr * a.atr / pip, tpPips: 3 * FX.CFG.slAtr * a.atr / pip, atr: a.atr, from: `${String(FX.CFG.slAtr).replace('.', ',')} × ATR M15` };
+  };
+  // zlecenie z panelu „Handel”: kierunek, SL i TP w pipsach od użytkownika; bez wyjścia po czasie; wielkość liczy trader z ryzyka w ustawieniach
+  V.ticket = ({ sym, side, slPips, tpPips }) => {
+    const a = SIM.asset(sym); if (!a || !(a.bid > 0)) return { error: `${sym}: brak kwotowań` };
+    if (side !== 'BUY' && side !== 'SELL') return { error: 'wybierz KUP albo SPRZEDAJ' };
+    if (!(slPips > 0) || !(tpPips > 0)) return { error: 'SL i TP muszą być większe od zera' };
+    const d = side === 'BUY' ? 1 : -1, entry = d > 0 ? a.ask : a.bid, pip = a.cost.pip || a.pip, comm = FX.commissionPips(a.sym, entry, a.cost), cost = a.spread + comm;
+    const o = V.by[sym] || {}, L = V.levels(sym, side), now = Date.now();
+    const sig = { id: ++nid, src: 'manual', via: 'ticket', strat: 'manual', profile: 'manual', stratName: 'Ręcznie (panel Handel)', sym: a.sym, side, price: entry, bid: a.bid, ask: a.ask, spread: a.spread,
+      conf: o.verdict != null ? o.verdict / 100 : 0, verdict: o.verdict != null ? o.verdict : null, decision: o.decision || null, score: 0, atr: L ? L.atr : a.atr,
+      sl: entry - d * slPips * pip, tp: entry + d * tpPips * pip, slPips, tpPips, comm, exp: null, costShare: cost / slPips, costly: false,
+      trendH4: a.trend ? a.trend.up : null, passH4: true, muted: a.muted ? a.muted.title : null, closed: SIM.mode === 'live' && !a.open, live: SIM.mode === 'live', ts: now, time: new Date(now), reasons: [] };
+    return { sig };
+  };
   V.NET = NET;
   V.strengths = () => { const m = {}; for (const k in V.by) m[k] = { v: V.by[k].verdict, dir: V.by[k].dir, dec: V.by[k].decision }; return m; };
   function push(S, e) { e.time = new Date(); V.log.unshift(e); if (V.log.length > 150) V.log.pop(); S.emit('vlog', e); }
