@@ -9,7 +9,8 @@
    Ręczny wybór strategii przy włączonym harmonogramie obowiązuje do najbliższego przełączenia.
    Otwarte pozycje przy przełączeniu zostają z własnym SL, TP i wyjściem po czasie (nic nie jest zamykane).
    Wyjątek: pozycje ze scalpingu (Scalping M1 i sieć w profilu scalpingu) zamykane są o 16:55 czasu Nowego Jorku,
-   5 min przed zamknięciem sesji NY; od 16:55 do 17:00 NY scalping nie otwiera nowych pozycji. */
+   5 min przed zamknięciem sesji NY; od 16:55 do 17:00 NY scalping nie otwiera nowych pozycji. Tak samo pozycje Daytradingu (bez pozycji na noc).
+   Daytrading i Price Action nie są w harmonogramie — wybiera się je ręcznie. */
 (function (root) {
   const isNode = typeof module !== 'undefined' && module.exports;
   const MARKET = isNode ? require('./market.js') : root.MARKET;
@@ -52,6 +53,9 @@
   const inScalpCutoff = t => { const L = MARKET.local(NY, t); return L.min >= SCALP_CUT.h * 60 + SCALP_CUT.m && L.min < NY_CLOSE; };
   const isScalp = sig => !!sig && (sig.profile === 'sx' || sig.profile === 'scalp' || sig.strat === 'sx' || sig.strat === 'scalp' || sig.strat === 'scalp2');
 
-  const SCHED = { STEPS, slotAt, events, scalpCutoff, inScalpCutoff, isScalp };
+  // Daytrading (16.12.2026): też bez pozycji na noc — ta sama godzina odcięcia 16:55 NY i ta sama przerwa w nowych wejściach do 17:00
+  const isDay = sig => !!sig && (sig.profile === 'dt' || sig.strat === 'dt');
+  const isIntraday = sig => isScalp(sig) || isDay(sig);
+  const SCHED = { STEPS, slotAt, events, scalpCutoff, inScalpCutoff, isScalp, isDay, isIntraday };
   if (isNode) module.exports = SCHED; else root.SCHED = SCHED;
 })(typeof window !== 'undefined' ? window : globalThis);

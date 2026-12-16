@@ -33,6 +33,8 @@
     const sigAt = STRAT.prepare(strat, bars, tf, { h4, sym }), SD = STRAT.get(strat);
     // Scalping M1: macierz wyjścia na każdej zamkniętej świecy (≥ 75 całość, 50–74 połowa + stop na wejście)
     const sxE = SD.id === 'sx' ? STRAT.sxExits(bars, tf, { sym }) : null;
+    // Daytrading: macierz wyjścia na zamkniętej świecy M15 i TP1 (1,5R → połowa + stop na wejście); wyjście po czasie = min(6 h, 16:55 NY)
+    const dtE = SD.id === 'dt' ? STRAT.dtExits(bars, tf, { sym, h4 }) : null;
     const hc = h4.map(b => b.c), he20 = FX.ema(hc, 20), he50 = FX.ema(hc, 50);
     const h4state = t => { const k = lastClosed(h4, t); return k >= 59 ? { up: he20[k] > he50[k] } : null; };
     const tc = TRAIL.cfg(trail), variants = {};
@@ -50,6 +52,12 @@
         if (e) { STRAT.sxTrack(o.sx, o.side, e); const X = STRAT.sxExit(e, o.side, o.sx), pc = o.side === 'BUY' ? b.c : b.c + sp;
           if (X.act === 'close') { res = 'WYJŚCIE'; px = pc; }
           else if (X.act === 'half' && o.sx.half == null) { o.sx.half = pc; if ((o.side === 'BUY' ? 1 : -1) * (o.entry - o.sl) > 0) o.sl = o.entry; } } }
+      if (!res && o.dt) { const d = o.side === 'BUY' ? 1 : -1;
+        if (o.dt.half == null && o.dt.tp1 != null && (d > 0 ? b.h >= o.dt.tp1 : b.l + sp <= o.dt.tp1)) { o.dt.half = o.dt.tp1; if (d * (o.entry - o.sl) > 0) o.sl = o.entry; }
+        if (o.dt.lastI !== i) { const e = dtE(i); o.dt.lastI = i;
+          if (e) { STRAT.sxTrack(o.dt, o.side, e); const X = STRAT.dtExit(e, o.side, o.dt), pc = o.side === 'BUY' ? b.c : b.c + sp;
+            if (X.act === 'close') { res = 'WYJŚCIE'; px = pc; }
+            else if (X.act === 'half' && o.dt.half == null) { o.dt.half = pc; if (d * (o.entry - o.sl) > 0) o.sl = o.entry; } } } }
       if (!res && o.exp != null && b.t + dur >= o.exp) { res = 'CZAS'; px = o.side === 'BUY' ? b.c : b.c + sp; } // wyjście po czasie na zamknięciu świecy
       if (res) close(v, res, px, b.t + dur);
       else if (T) TRAIL.update(T, o.side === 'BUY' ? b.h : b.l + sp, tc); // stop przesuwany dopiero po świecy (ostrożnie)
@@ -58,6 +66,7 @@
       const o = v.open, d = o.side === 'BUY' ? 1 : -1, c = commPips(o.entry);
       let gross = (px - o.entry) * d / pip;
       if (o.sx && o.sx.half != null) gross = 0.5 * (o.sx.half - o.entry) * d / pip + 0.5 * gross; // połowa zamknięta wcześniej
+      if (o.dt && o.dt.half != null) gross = 0.5 * (o.dt.half - o.entry) * d / pip + 0.5 * gross;
       v.trades.push({ strat, sym, tf, side: o.side, t: o.t, entry: o.entry, sl: o.sl, tp: o.tp, exitT: t, exit: px, res, gross, comm: c, pips: gross - c, spread: sp / pip, score: o.score, h4: o.h4,
         trail: !!o.T, stop: o.T ? o.T.stop : o.sl, be: o.T ? o.T.be : false });
       v.open = null;
@@ -83,7 +92,8 @@
         if (v.trail && (!tc.on || SD.noTrail)) continue;
         v.lastSig = tClose;
         v.open = { side, t: nb.t, i0: i + 1, entry, sl: L.sl, tp: L.tp, exp: s.exp, score: s.score, h4: tr ? (tr.up ? 'wzrost' : 'spadek') : 'brak',
-          T: v.trail ? TRAIL.init({ side, entry, sl: L.sl, atr: s.atr }) : null, sx: sxE ? { bars: 0, stale: 0, best: entry, half: null, lastI: -1 } : null };
+          T: v.trail ? TRAIL.init({ side, entry, sl: L.sl, atr: s.atr }) : null, sx: sxE ? { bars: 0, stale: 0, best: entry, half: null, lastI: -1 } : null,
+          dt: dtE ? { bars: 0, stale: 0, best: entry, half: null, lastI: i, mr: !!(s.dt && s.dt.mr), tp1: s.dt && s.dt.tp1R ? entry + d * s.dt.tp1R * s.slDist : null } : null };
         settle(v, i + 1); // świeca wejścia też może dotknąć SL/TP
       }
     }
