@@ -65,7 +65,7 @@ const SIM = (() => {
   function checkTf(a, tf, tClose) { for (const st of STRAT.forTf(tf)) check(a, st.id, tClose, tf === 'M5' ? a.m5 : a.bars, tf); }
   function check(a, id, tClose, bars, tf) {
     if (id === 'grid' && tf === S.tf) refreshClosed(a);
-    const e = STRAT.evaluateLast(id, bars, tf); if (!e) return null;
+    const e = STRAT.evaluateLast(id, bars, tf, { h4: a.h4 }); if (!e) return null;
     const now = marketNow(), prev = a.lastSig[id];
     if (prev && (now - prev.ts) / 1000 < FX.CFG.cooldownSec) return null;
     const st = STRAT.get(id), side = e.side, entry = side === 'BUY' ? a.ask : a.bid, d = side === 'BUY' ? 1 : -1, L = { sl: entry - d * e.slDist, tp: entry + d * e.tpDist };
@@ -75,7 +75,7 @@ const SIM = (() => {
     const costly = !STRAT.costOk(id, slPips, a.spread + comm), active = id === S.strategy;
     const sig = { id: ++sid, strat: id, stratName: st.short, active, sym: a.sym, side, score: e.score, conf: FX.confidence(e.score), price: entry, bid: a.bid, ask: a.ask, spread: a.spread,
       atr: e.atr, sl: L.sl, tp: L.tp, slPips, tpPips: e.tpDist / pip, comm, exp: e.exp || null, costShare: STRAT.costShare(slPips, a.spread + comm), costly,
-      reasons: e.reasons, trendH4: tr ? tr.up : null, passH4: pass, muted: muted ? muted.title + ' (' + muted.ccy + ')' : null, closed,
+      reasons: e.reasons, setup: e.setup || null, pa: e.pa || null, trendH4: tr ? tr.up : null, passH4: pass, muted: muted ? muted.title + ' (' + muted.ccy + ')' : null, closed,
       live: S.mode === 'live', tf, barT: tClose, ts: now, t: S.t, time: new Date(now), sessions: MARKET.activeSessions(now).map(s => s.name) };
     a.lastSig[id] = sig;
     if (!active) { S.emit('signal-bg', sig); return sig; }

@@ -30,7 +30,7 @@
   function run({ sym, tf, bars, h4 = [], spreadPips, cost = {}, events = [], from = null, strat = STRAT.DEFAULT, trail = TRAIL.DEF }) {
     const P = FX.pair(sym), pip = cost.pip || P.pip, dur = FX.TF_MIN[tf] * 60e3;
     const sp = (spreadPips != null ? spreadPips : P.spread) * pip;
-    const sigAt = STRAT.prepare(strat, bars, tf);
+    const sigAt = STRAT.prepare(strat, bars, tf, { h4 });
     const hc = h4.map(b => b.c), he20 = FX.ema(hc, 20), he50 = FX.ema(hc, 50);
     const h4state = t => { const k = lastClosed(h4, t); return k >= 59 ? { up: he20[k] > he50[k] } : null; };
     const tc = TRAIL.cfg(trail), variants = {};

@@ -19,10 +19,10 @@ function londonDay(y, m, d, { lo = 1.1000, hi = 1.1020, after = k => 1.1010, pre
 }
 
 test('lista strategii: Swing H4 domyślna, scalping na M5, wybicie na M15', () => {
-  assert.strictEqual(STRAT.DEFAULT, 'grid'); assert.deepStrictEqual(STRAT.LIST.map(s => s.id), ['grid', 'scalp', 'scalp2', 'london']);
+  assert.strictEqual(STRAT.DEFAULT, 'grid'); assert.deepStrictEqual(STRAT.LIST.map(s => s.id), ['grid', 'scalp', 'scalp2', 'london', 'pa']);
   assert.deepStrictEqual(STRAT.forTf('M5').map(s => s.id), ['scalp', 'scalp2']); assert.strictEqual(STRAT.get('scalp2').lookback, 700);
   assert.strictEqual(STRAT.get('nieznana').id, 'grid'); assert.strictEqual(STRAT.get('scalp').tf, 'M5'); assert.strictEqual(STRAT.get('london').tf, 'M15');
-  assert.deepStrictEqual(STRAT.forTf('M15').map(s => s.id), ['grid', 'london']);
+  assert.deepStrictEqual(STRAT.forTf('M15').map(s => s.id), ['grid', 'london', 'pa']);
 });
 
 test('Swing H4 przez strategie = dotychczasowe reguły (próg, SL 1,5×ATR, TP 3×SL)', () => {
