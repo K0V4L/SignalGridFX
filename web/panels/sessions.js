@@ -3,9 +3,8 @@
   let root, last = 0;
   UI.css('ss-css', `.ss{position:absolute;inset:0;overflow:auto;padding:8px 12px;font:11px/1.4 var(--mono);display:grid;gap:8px;align-content:start}
 .ss .st{font:700 13px var(--sans)}.ss .st.o{color:var(--buy)}.ss .st.c{color:var(--sell)}
-.ss .tl{position:relative;height:${3 * 22 + 18}px;border-radius:8px;background:#0b101a;border:1px solid #141b29;overflow:hidden}
-.ss .ln{position:absolute;left:0;right:0;height:16px}.ss .ln b{position:absolute;top:0;bottom:0;border-radius:4px;opacity:.85}
-.ss .ln span{position:absolute;left:6px;top:1px;font-size:10px;color:#d7e0ef;z-index:1;text-shadow:0 0 3px #000}
+.ss .tl{position:relative;height:${3 * 18 + 18}px;border-radius:8px;background:#0b101a;border:1px solid #141b29;overflow:hidden}
+.ss .ln{position:absolute;left:0;right:0;height:12px}.ss .ln b{position:absolute;top:0;bottom:0;border-radius:4px;opacity:.85}
 .ss .now{position:absolute;top:0;bottom:0;width:2px;background:#fff;box-shadow:0 0 6px #fff}
 .ss .hr{position:absolute;bottom:0;font-size:9.5px;color:var(--dim);transform:translateX(-50%)}
 .ss .we{position:absolute;top:0;bottom:14px;background:repeating-linear-gradient(45deg,#ff5d7314 0 6px,transparent 6px 12px)}
@@ -22,7 +21,7 @@
     let tl = '';
     // weekend (zamknięty rynek) na osi
     for (let t = t0; t < t1; t += 15 * 60e3) if (!MARKET.isOpen('EUR/USD', t)) { const s = t; while (t < t1 && !MARKET.isOpen('EUR/USD', t)) t += 15 * 60e3; tl += `<div class="we" style="left:${x(s)};width:calc(${x(t)} - ${x(s)})"></div>`; }
-    MARKET.SESSIONS.forEach((s, i) => { tl += `<div class="ln" style="top:${4 + i * 22}px">` + MARKET.sessionSpans(s, t0, t1).map(([a, b]) => `<b style="left:${x(Math.max(a, t0))};width:calc(${x(Math.min(b, t1))} - ${x(Math.max(a, t0))});background:${s.color}55;border:1px solid ${s.color}"></b>`).join('') + `<span>${s.name}</span></div>`; });
+    MARKET.SESSIONS.forEach((s, i) => { tl += `<div class="ln" role="img" aria-label="Sesja: ${s.name}" style="top:${4 + i * 18}px">` + MARKET.sessionSpans(s, t0, t1).map(([a, b]) => `<b style="left:${x(Math.max(a, t0))};width:calc(${x(Math.min(b, t1))} - ${x(Math.max(a, t0))});background:${s.color}55;border:1px solid ${s.color}"></b>`).join('') + `</div>`; });
     for (let h = Math.ceil(t0 / 3600e3) * 3600e3; h < t1; h += 3600e3) { const d = new Date(h); if (d.getHours() % 3 === 0) tl += `<span class="hr" style="left:${x(h)}">${String(d.getHours()).padStart(2, '0')}</span>`; }
     tl += `<div class="now" style="left:${x(now)}" title="teraz"></div>`;
     const list = MARKET.SESSIONS.map(s => { const sp = MARKET.sessionSpans(s, now - 86400e3, now + 2 * 86400e3).find(([a, b]) => b > now);
