@@ -171,5 +171,5 @@ test('instrumenty dodatkowe: katalog, waluta kwotowania, godziny, wyciszanie, st
   assert.ok(STRAT.allows('grid', 'US500') && STRAT.allows('pa', 'XTI/USD'));
   assert.ok(!STRAT.allows('sx', 'NZD/USD') && !STRAT.allows('london', 'DE40'));
   assert.ok(STRAT.allows('sx', 'EUR/USD') && STRAT.allows('london', 'XAU/USD'), '8 par podstawowych bez zmian');
-  assert.deepStrictEqual(STRAT.EXTRA_IDS, ['grid', 'pa']);
+  assert.deepStrictEqual(STRAT.EXTRA_IDS, ['grid', 'dt', 'pa']); assert.ok(STRAT.allows('dt', 'US500'));
 });

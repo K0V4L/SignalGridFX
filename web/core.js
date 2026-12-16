@@ -15,7 +15,7 @@ const C = {
   buy: '#37e2a6', sell: '#ff5d73', accent: '#8f7bff', warn: '#ffcc4d', cyan: '#4cc9f0', asset: {}
 };
 for (const p of FX.PAIRS.concat(FX.EXTRA)) C.asset[p.sym] = p.color;
-// Instrumenty dodatkowe wybrane przez użytkownika (FX.EXTRA, tylko Swing H4 i Price Action). W aplikacji listę podaje proces główny
+// Instrumenty dodatkowe wybrane przez użytkownika (FX.EXTRA, tylko Swing H4, Price Action i Daytrading). W aplikacji listę podaje proces główny
 // w adresie strony (?x=US500,XTI/USD), poza aplikacją zapamiętuje ją przeglądarka. Zmiana listy przeładowuje stronę.
 const SG_EXTRAS = (() => { let v = null;
   try { const q = new URLSearchParams(location.search); if (q.has('x')) v = q.get('x'); else if (!window.fx) v = localStorage.getItem('sgfx-instrumenty'); } catch (e) {}

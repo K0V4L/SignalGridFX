@@ -120,7 +120,7 @@ function createBroker({ dir, crypt, openExternal = () => {}, WebSocketImpl, fetc
     const tr = (await c.send(PT.TRADER_REQ, { ctidTraderAccountId: pick.id })).payload.trader || {};
     const assets = (await c.send(PT.ASSET_LIST_REQ, { ctidTraderAccountId: pick.id })).payload.asset || [];
     const dep = assets.find(a => num(a.assetId) === num(tr.depositAssetId)); B.ccy = dep ? (dep.displayName || dep.name) : null; setTrader(tr);
-    // 3) symbole: nasze 8 par po nazwie + instrumenty dodatkowe wybrane przez użytkownika (inne pary, surowce, indeksy — tylko Swing H4 i PA)
+    // 3) symbole: nasze 8 par po nazwie + instrumenty dodatkowe wybrane przez użytkownika (inne pary, surowce, indeksy — tylko Swing H4, PA i Daytrading)
     const list = (await c.send(PT.SYMBOLS_LIST_REQ, { ctidTraderAccountId: pick.id })).payload.symbol || [];
     const ids = []; B.symbols = {}; B.bySymId = {}; B.missing = [];
     const keyOf = x => FX.symKey(x.symbolName);

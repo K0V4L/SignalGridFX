@@ -20,7 +20,7 @@ const h4of = (up, t1) => { const out = []; let px = 1.05; for (let k = 120; k >=
 
 test('daytrading: na liście strategii, M15, bez filtra H4 strategii i bez trailingu ATR, poza harmonogramem', () => {
   const s = STRAT.get('dt'); assert.strictEqual(s.tf, 'M15'); assert.strictEqual(s.noTrail, true); assert.strictEqual(STRAT.usesH4('dt'), false);
-  assert.ok(!SCHED.STEPS.some(x => x.id === 'dt')); assert.strictEqual(STRAT.allows('dt', 'US500'), false); assert.strictEqual(STRAT.allows('dt', 'EUR/USD'), true);
+  assert.ok(!SCHED.STEPS.some(x => x.id === 'dt')); assert.strictEqual(STRAT.allows('dt', 'US500'), true, 'instrumenty dodatkowe także w Daytradingu (16.12.2026)'); assert.strictEqual(STRAT.allows('dt', 'EUR/USD'), true);
 });
 
 test('daytrading: wybicie z zakresu otwarcia Londynu z wolumenem, H1 i H4 zgodne → A+ (KUP i SPRZEDAJ)', () => {

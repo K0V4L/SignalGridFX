@@ -7,7 +7,7 @@
    pozycja w przeciwną stronę, przycisk „zamknij …” tylko ją zamyka (fx.cmd('close-position'), też z potwierdzeniem) — nowej nie otwiera.
    Kliknięcie wiersza wybiera parę dla wykresu i panelu oceny.
    ＋ instrumenty (prośba użytkownika 16.12.2026): wybór instrumentów dodatkowych (inne pary walutowe, ropa WTI/Brent, gaz, srebro, indeksy)
-   z katalogu FX.EXTRA. Działają tylko w strategiach Swing H4 i Price Action; w pozostałych wiersz pokazuje „tylko Swing H4 / PA”.
+   z katalogu FX.EXTRA. Działają tylko w strategiach Swing H4, Price Action i Daytrading; w pozostałych wiersz pokazuje „tylko Swing H4 / PA / Daytrading”.
    Zapis: w aplikacji fx.cmd('set-extras') → proces główny łączy się ponownie z cTraderem i przeładowuje stronę; poza aplikacją localStorage. */
 {
   let root, rows = {}, last = 0;
@@ -23,24 +23,25 @@
 .qt .bar b{position:absolute;top:0;bottom:0;border-radius:4px}.qt .bar s{position:absolute;left:50%;top:-2px;bottom:-2px;width:1px;background:#3a4660}
 .qt .qb{font:inherit;font-size:10.5px;padding:2px 7px;border-radius:5px;border:1px solid currentColor;background:transparent;cursor:pointer;color:inherit}.qt .qb:hover{background:#ffffff10}.qt .qb:disabled{opacity:.5;cursor:default}.qt .qb.x{color:var(--warn)}
 .qtb{position:absolute;left:0;right:0;top:0;height:28px;display:flex;align-items:center;gap:8px;padding:0 8px;font:11px var(--mono);color:var(--dim);border-bottom:1px solid #141b29}
-.qtb button{margin-left:auto;font:600 11px var(--mono);color:var(--ink);background:#111827;border:1px solid var(--line);border-radius:6px;padding:3px 9px;cursor:pointer}.qtb button:hover{border-color:var(--accent)}
-.qtb button:focus-visible,.qpk button:focus-visible,.qpk input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.qtb button{margin-left:auto;font:600 11px var(--mono);color:var(--ink);background:#111827;border:1px solid var(--line);border-radius:6px;padding:3px 9px;cursor:pointer}.qtb button:hover{border-color:var(--acc)}
+.qtb button:focus-visible,.qpk button:focus-visible,.qpk input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .qt.wt{top:28px}
 .qt .sym small{font-weight:400;color:var(--dim);font-size:10px}
-.qpk{position:absolute;inset:0;z-index:5;background:#0c1019;overflow:auto;padding:10px 12px;font:11.5px/1.35 var(--mono);display:grid;gap:10px;align-content:start}
+.qpk-bg{position:fixed;inset:0;z-index:200;background:#000a;display:flex;align-items:center;justify-content:center;padding:20px}.qpk-bg[hidden]{display:none}
+.qpk{position:relative;width:min(640px,100%);max-height:min(720px,calc(100vh - 40px));border:1px solid var(--line);border-radius:12px;box-shadow:0 18px 50px #000a;background:#0c1019;overflow:auto;padding:12px 14px 0;font:11.5px/1.35 var(--mono);display:grid;gap:10px;align-content:start}
 .qpk[hidden]{display:none}
 .qpk h4{margin:0;font:700 12px var(--sans);color:var(--ink);display:flex;gap:8px;align-items:baseline}.qpk h4 small{color:var(--dim);font:400 10.5px var(--mono)}
 .qpk .g{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:4px 10px}
 .qpk label{display:flex;gap:6px;align-items:center;cursor:pointer;color:var(--ink);min-height:22px}.qpk label i{width:7px;height:7px;border-radius:50%;flex:none}.qpk label small{color:var(--dim)}
 .qpk label.miss{color:var(--warn)}
 .qpk p{margin:0;color:var(--dim);font-size:10.5px}
-.qpk .qx-bt{display:flex;gap:8px;flex-wrap:wrap}.qpk .qx-bt button{font:600 11.5px var(--mono);border-radius:6px;padding:5px 12px;cursor:pointer;border:1px solid var(--line);background:#111827;color:var(--ink);min-height:28px}
-.qpk .qx-bt .qx-ok{background:var(--accent);border-color:var(--accent);color:#07090f}.qpk .qx-bt .qx-ln{background:none;border:0;color:var(--dim);padding:5px 4px}
+.qpk .qx-bt{position:sticky;bottom:0;display:flex;gap:8px;flex-wrap:wrap;align-items:center;background:#0c1019;border-top:1px solid var(--line);margin:0 -14px;padding:10px 14px}.qpk .qx-bt button{font:600 11.5px var(--mono);border-radius:6px;padding:5px 12px;cursor:pointer;border:1px solid var(--line);background:#111827;color:var(--ink);min-height:28px}
+.qpk .qx-bt .qx-ok{background:var(--acc);border-color:var(--acc);color:#07090f}.qpk .qx-bt .qx-ln{background:none;border:0;color:var(--dim);padding:5px 4px}
 .qt .u{color:var(--buy)}.qt .d{color:var(--sell)}.qt .w{color:var(--warn)}.qt .m{color:var(--dim)}`);
   // werdykt sieci decyzyjnej aktywnej strategii
   function netState(sym) {
     const o = typeof VERD !== 'undefined' && VERD.by ? VERD.by[sym] : null;
-    if (o && o.offProfile) return [`<span class="m" title="${UI.esc(o.reason || '')}">tylko Swing H4 / PA</span>`, ''];
+    if (o && o.offProfile) return [`<span class="m" title="${UI.esc(o.reason || '')}">tylko Swing / PA / DT</span>`, ''];
     if (!o || !o.agents) return ['<span class="m">czeka</span>', ''];
     const up = o.dir > 0, side = up ? '▲ KUP' : '▼ SPRZ.', dec = o.decision, tip = UI.esc(`Sieć decyzyjna · ${VERD.profile().name}: ${dec} ${o.verdict} · ${up ? 'KUP' : 'SPRZEDAJ'} — ${o.reason || ''}`);
     const pos = posOf(sym), want = up ? 'BUY' : 'SELL', pl = s => s === 'BUY' ? 'KUP' : 'SPRZEDAJ';
@@ -81,7 +82,7 @@
       const st = SIM.mode === 'live' && !a.open ? ['<span class="m">zamknięty</span>', ''] : a.muted ? [`<span class="w" title="${UI.esc(a.muted.title)}">wyciszony</span>`, ''] : netState(a.sym);
       r.className = UI.focus === a.sym ? 'f' : '';
       // komórki tworzone raz i aktualizowane tylko przy zmianie — przycisk w kolumnie stan nie znika pod kursorem
-      const cells = [[`<span class="sym"><i style="background:${a.color}"></i>${a.sym}${a.label ? ` <small>${UI.esc(a.label)}</small>` : ''}</span>`, '', a.extra ? 'instrument dodatkowy: sygnały tylko w strategiach Swing H4 i Price Action' : ''], [UI.px(a, a.bid), ''], [UI.px(a, a.ask), ''],
+      const cells = [[`<span class="sym"><i style="background:${a.color}"></i>${a.sym}${a.label ? ` <small>${UI.esc(a.label)}</small>` : ''}</span>`, '', a.extra ? 'instrument dodatkowy: sygnały tylko w strategiach Swing H4, Price Action i Daytrading' : ''], [UI.px(a, a.bid), ''], [UI.px(a, a.ask), ''],
         [a.spread.toFixed(1).replace('.', ','), a.spread > FX.pair(a.sym).spread * 3 ? 'w' : ''], [UI.pips(ch), ch >= 0 ? 'u' : 'd'],
         [`<span class="bar"><s></s><b style="${sc >= 0 ? 'left:50%' : 'right:50%'};width:${w}%;background:${sc >= 0 ? C.buy : C.sell}"></b></span>`, '', `ocena ${sc.toFixed(2)} (próg ±${FX.CFG.threshold})`],
         [a.trend ? (a.trend.up ? '▲' : '▼') : '?', a.trend ? (a.trend.up ? 'u' : 'd') : 'm']];
@@ -95,37 +96,41 @@
   const KIND = { metal: 'commodity', energy: 'commodity' };
   function picker(body) {
     const bar = document.createElement('div'); bar.className = 'qtb';
-    const pk = document.createElement('div'); pk.className = 'qpk'; pk.hidden = true; pk.setAttribute('role', 'dialog'); pk.setAttribute('aria-label', 'Instrumenty dodatkowe');
+    // okno wyboru nad całą stroną (w małym panelu przycisk Zapisz bywał poza widokiem); pasek Zapisz / Anuluj zawsze widoczny na dole
+    const bg = document.createElement('div'); bg.className = 'qpk-bg'; bg.hidden = true;
+    const pk = document.createElement('div'); pk.className = 'qpk'; pk.setAttribute('role', 'dialog'); pk.setAttribute('aria-modal', 'true'); pk.setAttribute('aria-label', 'Instrumenty dodatkowe'); bg.appendChild(pk);
+    const close = () => { bg.hidden = true; };
+    bg.addEventListener('click', e => { if (e.target === bg) close(); });
     const miss = () => new Set([...(SIM.missing || []), ...((SIM.conn && SIM.conn.missing) || [])]);
     const info = () => { const n = SIM.assets.filter(a => a.extra).length, m = miss();
-      bar.innerHTML = `<span>${FX.PAIRS.length} par${n ? ` + ${n} dodatkowych <span title="instrumenty dodatkowe działają tylko w strategiach Swing H4 i Price Action">(Swing H4 / PA)</span>` : ''}${m.size ? ` · <span class="w" title="cTrader nie ma tych symboli na tym koncie">brak u brokera: ${UI.esc([...m].join(', '))}</span>` : ''}</span><button type="button" aria-haspopup="dialog">＋ instrumenty</button>`;
+      bar.innerHTML = `<span>${FX.PAIRS.length} par${n ? ` + ${n} dodatkowych <span title="instrumenty dodatkowe działają tylko w strategiach Swing H4, Price Action i Daytrading">(Swing H4 / PA / Daytrading)</span>` : ''}${m.size ? ` · <span class="w" title="cTrader nie ma tych symboli na tym koncie">brak u brokera: ${UI.esc([...m].join(', '))}</span>` : ''}</span><button type="button" aria-haspopup="dialog">＋ instrumenty</button>`;
       const em = body.parentElement && body.parentElement.querySelector('header em'); if (em) em.textContent = `${FX.PAIRS.length + n} instr.`;
       bar.querySelector('button').onclick = open; };
     function open() {
       const on = new Set(SIM.extras || []), m = miss();
-      pk.innerHTML = `<h4>Instrumenty dodatkowe <small>tylko strategie Swing H4 i Price Action</small></h4>` +
+      pk.innerHTML = `<h4>Instrumenty dodatkowe <small>tylko strategie Swing H4, Price Action i Daytrading</small></h4>` +
         FX.GROUPS.map(g => { const list = FX.EXTRA.filter(p => (KIND[p.kind] || p.kind) === g.id); if (!list.length) return '';
-          return `<div><h4>${UI.esc(g.name)} <small><button type="button" class="qx-all" data-all="${g.id}" style="font:inherit;background:none;border:0;color:var(--accent);cursor:pointer;padding:0">zaznacz wszystkie</button></small></h4><div class="g">` +
+          return `<div><h4>${UI.esc(g.name)} <small><button type="button" class="qx-all" data-all="${g.id}" style="font:inherit;background:none;border:0;color:var(--acc);cursor:pointer;padding:0">zaznacz wszystkie</button></small></h4><div class="g">` +
             list.map(p => `<label${m.has(p.sym) ? ' class="miss" title="cTrader nie ma tego symbolu na tym koncie"' : ''}><input type="checkbox" value="${UI.esc(p.sym)}" data-g="${g.id}"${on.has(p.sym) ? ' checked' : ''}><i style="background:${p.color}"></i>${UI.esc(p.sym)}${p.label ? ` <small>${UI.esc(p.label)}</small>` : ''}</label>`).join('') + '</div></div>'; }).join('') +
-        `<p>Podstawowe 8 par działa jak dotąd we wszystkich strategiach. Instrumenty dodatkowe dostają sygnały, werdykt sieci i handel tylko w Swing H4 i Price Action (także z harmonogramu, gdy wybierze Swing H4). Zlecenie ręczne z panelu Handel działa na każdym. Wielkość pozycji liczona jest z ryzyka % i waluty kwotowania instrumentu (np. DAX w EUR).</p>` +
+        `<p>Podstawowe 8 par działa jak dotąd we wszystkich strategiach. Instrumenty dodatkowe dostają sygnały, werdykt sieci i handel tylko w Swing H4, Price Action i Daytrading (także z harmonogramu, gdy wybierze Swing H4). Zlecenie ręczne z panelu Handel działa na każdym. Wielkość pozycji liczona jest z ryzyka % i waluty kwotowania instrumentu (np. DAX w EUR).</p>` +
         `<p>${window.fx ? 'Po zapisaniu aplikacja połączy się ponownie z cTraderem i przeładuje widok. Otwarte pozycje zostają u brokera z SL/TP.' : 'Poza aplikacją: dane symulowane, wybór zapamiętuje przeglądarka.'}</p>` +
         `<div class="qx-bt"><button type="button" class="qx-ok">Zapisz</button><button type="button" class="qx-cn">Anuluj</button><button type="button" class="qx-ln" data-none>wyczyść</button></div>`;
-      pk.hidden = false; const f = pk.querySelector('input'); if (f) f.focus();
+      bg.hidden = false; const f = pk.querySelector('input'); if (f) f.focus();
     }
     pk.addEventListener('click', async e => {
       const t = e.target;
       if (t.dataset.all) { e.preventDefault(); const bs = [...pk.querySelectorAll(`input[data-g="${t.dataset.all}"]`)], all = bs.every(b => b.checked); bs.forEach(b => b.checked = !all); return; }
       if (t.hasAttribute('data-none')) { pk.querySelectorAll('input').forEach(b => b.checked = false); return; }
-      if (t.classList.contains('qx-cn')) { pk.hidden = true; return; }
+      if (t.classList.contains('qx-cn')) { close(); return; }
       if (t.classList.contains('qx-ok')) {
         const list = [...pk.querySelectorAll('input:checked')].map(b => b.value);
         if (window.fx) { t.disabled = true; t.textContent = 'Zapisuję…'; const r = await window.fx.cmd('set-extras', { list }).catch(err => ({ error: err.message }));
-          if (r && r.same) pk.hidden = true; else if (!r || r.error) { t.disabled = false; t.textContent = 'Zapisz'; if (window.SG_UPD) SG_UPD('err', 'Nie zapisano instrumentów: ' + ((r && r.error) || 'brak odpowiedzi'), 8000); } }
+          if (r && r.same) close(); else if (!r || r.error) { t.disabled = false; t.textContent = 'Zapisz'; if (window.SG_UPD) SG_UPD('err', 'Nie zapisano instrumentów: ' + ((r && r.error) || 'brak odpowiedzi'), 8000); } }
         else { try { localStorage.setItem('sgfx-instrumenty', FX.extrasFrom(list).join(',')); } catch (err) {} location.reload(); }
       }
     });
-    pk.addEventListener('keydown', e => { if (e.key === 'Escape') pk.hidden = true; });
-    body.appendChild(bar); body.appendChild(pk); info();
+    pk.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+    body.appendChild(bar); document.body.appendChild(bg); info();
     SIM.on('instruments', info); SIM.on('status', info);
   }
   Panels.register('quotes', {
