@@ -65,7 +65,7 @@
     acct.addEventListener('click', () => fx.cmd('account'));
     fx.cmd('strategy', { id: SIM.strategy });
     SIM.on('signal', s => fx.signal({ id: s.id, strat: s.strat, stratName: s.stratName, exp: s.exp, costly: s.costly, costShare: s.costShare, sym: s.sym, side: s.side, price: s.price, bid: s.bid, ask: s.ask, conf: s.conf, score: s.score, sl: s.sl, tp: s.tp, slPips: s.slPips, tpPips: s.tpPips,
-      atr: s.atr, trendH4: s.trendH4, passH4: s.passH4, muted: s.muted, closed: s.closed, live: s.live, ts: s.ts, decision: VERD.by[s.sym] ? VERD.by[s.sym].decision : null, verdict: VERD.by[s.sym] && VERD.by[s.sym].dir === (s.side === 'BUY' ? 1 : -1) ? VERD.by[s.sym].verdict : VERD.by[s.sym] ? Math.min(50, 100 - VERD.by[s.sym].verdict) : null, reasons: s.reasons.map(r => r.name), strengths: VERD.strengths() }));
+      atr: s.atr, pa: s.pa, trendH4: s.trendH4, passH4: s.passH4, muted: s.muted, closed: s.closed, live: s.live, ts: s.ts, decision: VERD.by[s.sym] ? VERD.by[s.sym].decision : null, verdict: VERD.by[s.sym] && VERD.by[s.sym].dir === (s.side === 'BUY' ? 1 : -1) ? VERD.by[s.sym].verdict : VERD.by[s.sym] ? Math.min(50, 100 - VERD.by[s.sym].verdict) : null, reasons: s.reasons.map(r => r.name), strengths: VERD.strengths() }));
     // wejście z sieci decyzyjnej (ALERT) → handel składa zlecenie rynkowe (verdict.js: netEntry)
     SIM.on('net-signal', s => fx.signal({ ...s, time: undefined, strengths: VERD.strengths() }));
     // Price Action: struktura H1 i formacje przeciwne → zarządzanie wyjściem w procesie głównym (trader.paManage)

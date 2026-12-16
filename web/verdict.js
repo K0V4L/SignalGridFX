@@ -31,7 +31,7 @@
        najwyżej 5 wejść dziennie i 2 na parę; macierz: kierunek dnia H1+H4 25, setup 35 (wybicie zakresu otwarcia, cofnięcie do EMA20 z HH/HL,
        impet, powrót do VWAP), wolumen 15, momentum RSI+MACD 15, sesja 10. 70–84 połowa ryzyka, A+ ≥ 85 pełne; weto pod prąd H1/H4 i przy R:R < 1:1,5.
        SL 1–2,5 × ATR M15, TP 3R albo przeszkoda; 1,5R → 50% + stop na wejście; macierz wyjścia w handlu (zdarzenie 'dt-manage'); wyjście najpóźniej po 6 h i o 16:55 NY.
-     R:R 1:3 w pozostałych profilach (decyzja użytkownika). Otwarte pozycje przy przełączeniu zostają z własnym SL/TP/wyjściem.
+     London: R:R 1:2; Swing: 1:3. Otwarte pozycje przy przełączeniu zostają z własnym SL/TP/wyjściem.
    Wejście: para wchodzi w ALERT (albo w ALERCIE zmienia kierunek) → wejście „uzbrojone”; zlecenie powstaje, gdy warunki profilu
    (okno czasu, trend H4, cooldown) są spełnione, dopóki para jest w ALERCIE. */
 const VERD = (() => {
@@ -57,8 +57,8 @@ const VERD = (() => {
       inputs: ['MACD', 'Momentum', 'Zakres nocy', 'Z-score', 'RSI', 'Zmienność ATR'],
       ag: { trend: { MACD: 0.3, Momentum: 0.3, 'Zakres nocy': 0.4 }, rewersja: { 'Z-score': 0.55, RSI: 0.45 }, zmiennosc: { 'Zmienność ATR': 1 }, poziomy: { 'Zakres nocy': 1 } },
       roles: { trend: 'MACD, momentum i wybicie z zakresu nocy', rewersja: 'odchylenie od średniej (Z-score, RSI)', poziomy: 'zakres nocy 00–07 Londynu: cena nad szczytem / pod dołkiem' },
-      net: { rr: 3, minSlAtr: 1, maxCostShare: 0.15 },
-      desc: 'tylko 07:00–10:00 Londynu, cena poza zakresem nocy, raz dziennie na parę; SL w środku zakresu, TP 3 × SL, wyjście 16:00 Londynu' },
+      net: { rr: STRAT.CFG.london.rr, minSlAtr: 1, maxCostShare: 0.15 },
+      desc: 'tylko 07:00–10:00 Londynu, cena poza zakresem nocy, raz dziennie na parę; SL w środku zakresu, TP 2 × SL, wyjście 16:00 Londynu' },
     swing: { id: 'swing', name: 'Swing H4', trend: true, base: 0.8, ex: { 'Trend H4': 0.2 },
       inputs: ['MACD', 'Momentum', 'Trend', 'Trend H4', 'Z-score', 'RSI', 'Zmienność ATR', 'CPR'],
       ag: { trend: { MACD: 0.25, Momentum: 0.25, Trend: 0.25, 'Trend H4': 0.25 }, rewersja: { 'Z-score': 0.55, RSI: 0.45 }, zmiennosc: { 'Zmienność ATR': 1 }, poziomy: { CPR: 1 } },
@@ -371,8 +371,7 @@ const VERD = (() => {
       if (!(R.window || S.mode === 'sim')) return null;
       const out = o.dir > 0 ? a.bid > R.h : a.bid < R.l; if (!out) return null;
       const day = R.y * 10000 + R.m * 100 + R.d; if (o.lonDay === day) return null;   // najwyżej raz dziennie na parę
-      o.lonDay = day;
-      return { atr: R.atr, slDist: Math.max(Math.abs(entry - R.mid), N.minSlAtr * R.atr), exp: S.mode === 'sim' ? now + 60 * 60e3 : R.exitT, cd: 0 };
+      return { atr: R.atr, slDist: Math.max(Math.abs(entry - R.mid), N.minSlAtr * R.atr), exp: S.mode === 'sim' ? now + 60 * 60e3 : R.exitT, cd: 0, lonDay: day };
     }
     // Swing H4
     if (manual) return a.atr > 0 ? { atr: a.atr, slDist: N.slAtr * a.atr, exp: null, cd: 0 } : null;
@@ -387,6 +386,7 @@ const VERD = (() => {
     if (!manual && cd && L && L.dir === o.dir && now - L.ts < cd * 60e3) return null;
     const G = gate(S, a, o, now, entry, manual); if (!G) return null;
     const atr = G.atr, slDist = G.slDist, tpDist = G.tpDist != null ? G.tpDist : N.rr * slDist;
+    if (P.id === 'london' && (![entry, atr, slDist, tpDist].every(Number.isFinite) || !(entry > 0 && atr > 0 && slDist > 0 && tpDist > 0))) return null;
     const pip = a.cost.pip || a.pip, comm = FX.commissionPips(a.sym, entry, a.cost), slPips = slDist / pip, cost = a.spread + comm;
     const sig = { id: ++nid, src: 'net', strat: 'net', stratName: 'Sieć decyzyjna · ' + P.name, profile: P.id, sym: a.sym, side, price: entry, bid: a.bid, ask: a.ask, spread: a.spread,
       conf: o.verdict / 100, verdict: o.verdict, decision: o.decision, score: o.inputs ? o.inputs.vscore : 0, atr, sl: entry - d * slDist, tp: entry + d * tpDist,
@@ -396,6 +396,7 @@ const VERD = (() => {
       ...(G.dt ? { riskMult: G.riskMult, dt: G.dt, stratName: `Sieć decyzyjna · Daytrading ${G.dt.grade}`, reasons: [o.reason] } : {}),
       ...(G.pa ? { riskMult: G.riskMult, pa: G.pa, stratName: `Sieć decyzyjna · Price Action ${G.pa.grade}`, reasons: [o.reason] } : {}) };
     if (manual) { sig.src = 'manual'; sig.stratName = 'Ręcznie (Kwotowania) · ' + sig.stratName.replace('Sieć decyzyjna · ', ''); return sig; }
+    if (G.lonDay != null) o.lonDay = G.lonDay;
     o.lastEntry = { ts: now, dir: o.dir };
     S.emit('net-signal', sig);
     return sig;

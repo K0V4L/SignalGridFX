@@ -56,6 +56,20 @@ test('PA: formacja przeciwna na H1 przed TP1 zamyka całość; zwykłe pozycje b
   T2.paManage({ sym: 'EUR/USD', oppT: NOW, exitBuy: 'Fakey' }); await new Promise(r => setImmediate(r)); assert.strictEqual(B2.closes.length, 0);
 });
 
+test('sygnał strategii PA z jednym celem używa zwykłego trailingu, bez fikcyjnego TP1', async () => {
+  const B = stub(), T = mk(B);
+  T.setSettings({ source: 'strat', trailOn: true });
+  const r = await T.onSignal(paSig({ src: 'strat', strat: 'pa', riskMult: undefined,
+    pa: { pattern: 'inside', name: 'Inside Bar', tp: 1.10802, rr: 4 } }));
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.strictEqual(T._st().pa[5], undefined);
+  assert.ok(T._st().trail[5]); assert.ok(!T._st().trail[5].pa);
+  T.paManage({ sym: 'EUR/USD', oppT: NOW, exitBuy: 'Fakey' });
+  await tick(B, 1.10202);
+  assert.strictEqual(B.closes.length, 0);
+  assert.deepStrictEqual(B.amends[0], [5, 1.10052, 1.10802]);
+});
+
 test('ręcznie z Kwotowań: zawsze z potwierdzeniem (także w automacie), bez filtra źródła i pewności', async () => {
   const B = stub(); let asked = 0;
   const T = createTrader({ dir: fs.mkdtempSync(path.join(os.tmpdir(), 'sgfx-man-')), broker: B, now: () => B.clock.get(), confirm: async () => { asked++; return true; } });

@@ -163,7 +163,7 @@ function createTrader({ dir, broker, confirm = async () => false, notify = () =>
       if (drift() > s.maxSlipPips) return skip(`cena uciekła o ${drift().toFixed(1)} pips od sygnału`);
       const z = size(sig, rot ? rot.pick.p.id : null); if (z.error) return skip(z.error);
       const rotTxt = rot ? `${rot.pick.p.sym} ${rot.pick.p.side === 'BUY' ? 'KUP' : 'SPRZEDAJ'} (siła ${rot.pick.s}, wynik ${rot.pick.u >= 0 ? '+' : ''}${rot.pick.u.toFixed(2)} ${broker.ccy}${rot.tie ? ', najbardziej stratna z równie słabych' : ''}) → nowy sygnał siła ${rot.nv}` : '';
-      const text = `${sig.side === 'BUY' ? 'Kupić' : 'Sprzedać'} ${sig.sym}: ${z.units.toLocaleString('pl-PL')} jedn. (ryzyko ok. ${z.riskAmt.toFixed(2)} ${broker.ccy}${sig.pa ? `, Price Action ${sig.pa.grade} ${sig.pa.score} pkt${sig.riskMult < 1 ? ' — połowa ryzyka' : ''}` : ''}${sig.sx ? `, scalping ${sig.grade || ''}${sig.verdict != null ? ` ${sig.verdict} pkt` : ''}${sig.riskMult < 1 ? ' — połowa ryzyka' : ''}` : ''}${sig.dt ? `, Daytrading ${sig.dt.grade || ''}${sig.dt.score != null ? ` ${sig.dt.score} pkt` : ''}${sig.riskMult < 1 ? ' — połowa ryzyka' : ''}` : ''}, dźwignia ${z.lev.toFixed(1)}:1)?${rot ? ` Najpierw zamknę ${rotTxt}.` : ''}`;
+      const text = `${sig.side === 'BUY' ? 'Kupić' : 'Sprzedać'} ${sig.sym}: ${z.units.toLocaleString('pl-PL')} jedn. (ryzyko ok. ${z.riskAmt.toFixed(2)} ${broker.ccy}${sig.pa && sig.pa.grade ? `, Price Action ${sig.pa.grade} ${sig.pa.score} pkt${sig.riskMult < 1 ? ' — połowa ryzyka' : ''}` : ''}${sig.sx ? `, scalping ${sig.grade || ''}${sig.verdict != null ? ` ${sig.verdict} pkt` : ''}${sig.riskMult < 1 ? ' — połowa ryzyka' : ''}` : ''}${sig.dt ? `, Daytrading ${sig.dt.grade || ''}${sig.dt.score != null ? ` ${sig.dt.score} pkt` : ''}${sig.riskMult < 1 ? ' — połowa ryzyka' : ''}` : ''}, dźwignia ${z.lev.toFixed(1)}:1)?${rot ? ` Najpierw zamknę ${rotTxt}.` : ''}`;
       if (s.exec !== 'auto' || manual) {
         asking = true; changed();
         let ok = false; try { ok = await confirm(sig, text, { ...s, isLive: a.isLive, units: z.units, ccy: broker.ccy, riskAmt: z.riskAmt }); } finally { asking = false; changed(); }
@@ -192,7 +192,7 @@ function createTrader({ dir, broker, confirm = async () => false, notify = () =>
       }
       if (sig.exp) st.expiry[pos.id] = sig.exp;
       if (sig.nyCut) st.nyCut[pos.id] = true;
-      if (sig.pa && pos.sl) { // Price Action: BE po 1 × SL, TP1 z częściowym zamknięciem, potem trailing po strukturze (bez trailingu ATR)
+      if (sig.pa && Number.isFinite(sig.pa.tp1) && sig.pa.tp1 > 0 && pos.sl) { // Sygnały strategii bez TP1 używają zwykłego trailingu.
         st.trail[pos.id] = { sym: sig.sym, ...TRAIL.init({ side: sig.side, entry: pos.price, sl: pos.sl, atr: 0 }), sent: pos.sl, tp: pos.tp || null, pa: true };
         st.pa[pos.id] = { sym: sig.sym, side: sig.side, entry: pos.price, tp1: sig.pa.tp1, partial: sig.pa.partial || 0.5, done: false, openT: now(), units0: pos.units, name: sig.pa.name, grade: sig.pa.grade };
       } else if (sig.dt) { const d = sig.side === 'BUY' ? 1 : -1, slD = pos.sl ? Math.abs(pos.price - pos.sl) : Math.abs(sig.price - sig.sl);
