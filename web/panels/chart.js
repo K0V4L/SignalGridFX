@@ -131,7 +131,9 @@
       if (buy) { ctx.moveTo(x(i), yy - 6); ctx.lineTo(x(i) - 5, yy + 3); ctx.lineTo(x(i) + 5, yy + 3); } else { ctx.moveTo(x(i), yy + 6); ctx.lineTo(x(i) - 5, yy - 3); ctx.lineTo(x(i) + 5, yy - 3); }
       ctx.fill(); }
     // SL/TP ostatniego sygnału
-    if (sigLines) { for (const [p, col, lab] of [[sig.tp, C.buy, 'TP'], [sig.sl, C.sell, 'SL'], [sig.price, C.ink, 'wejście']]) {
+    // to tylko podgląd sygnału, nie zlecenie u brokera — opis mówi to wprost (użytkownik wziął te linie za zlecenie oczekujące, 16.12.2026)
+    const sgn = sigLines ? `sygnał ${sig.side === 'BUY' ? 'KUP' : 'SPRZEDAJ'}${sig.stratName ? ' · ' + sig.stratName : ''}` : '';
+    if (sigLines) { for (const [p, col, lab] of [[sig.tp, C.buy, `TP ${sgn}`], [sig.sl, C.sell, `SL ${sgn}`], [sig.price, C.ink, `wejście ${sgn} (podgląd, nie zlecenie)`]]) {
       ctx.strokeStyle = col; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(L, y(p)); ctx.lineTo(w - R, y(p)); ctx.stroke(); ctx.setLineDash([]);
       ctx.fillStyle = col; ctx.textAlign = 'left'; ctx.fillText(lab, L + 4, y(p) - 7); } }
     // etykiety przy prawej krawędzi: zlecenia oczekujące (✕ = skasuj), pozycje (✕ = zamknij) oraz ich SL i TP (przeciągnij linię albo etykietę)

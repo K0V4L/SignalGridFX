@@ -126,6 +126,7 @@ html.fit,html.fit body{overflow-y:hidden}
   <span class="acct" id="acct" role="button" tabindex="0" title="Konto cTrader: logowanie i wybór konta (⌥⌘L)" hidden></span>
   <span class="sess" id="sess"></span>
   <div id="trade" role="button" tabindex="0" title="Handel — kliknij, aby otworzyć ustawienia i pozycje (⌥⌘T)"><span id="tradetxt"></span><button id="tradestop" title="Wyłącznik awaryjny (⌥⌘K)">STOP</button></div>
+  <div class="tk" id="tk"><button class="lgb" id="tkbtn" type="button" aria-expanded="false" aria-haspopup="dialog" title="Otwórz pozycję ręcznie: para, kierunek, SL i TP (⌥⌘O)">⇅ Handel</button></div>
   <button class="lgb" id="legbtn" title="Jak działa aplikacja (w aplikacji: Pomoc → Legenda, ⇧⌘/)">? Legenda</button>
   <div class="kpis" id="kpis"></div>
   <div class="clock" id="clock">--:--:--</div>
@@ -196,6 +197,10 @@ html.fit,html.fit body{overflow-y:hidden}
 <li>Limity: <b>ryzyko na transakcję</b> w % konta (domyślnie 0,5%, wielkość pozycji liczona z odległości SL), <b>dzienna strata</b> (domyślnie 2%, potem blokada do północy), <b>najwyżej 3 pozycje</b>, <b>dźwignia najwyżej 1:10</b> (łączna wartość pozycji ≤ 10 × kapitał), jedna pozycja na parę.</li>
 <li><b>SL i TP są ustawiane u brokera razem ze zleceniem.</b> Jeśli broker ich nie potwierdzi, aplikacja próbuje je dopisać, a gdy się nie uda, od razu zamyka pozycję.</li>
 <li>Zlecenia tylko z sygnałów na prawdziwych danych, nigdy z symulacji, nie w weekend i nie w oknie wyciszenia. <b>STOP</b> w nagłówku albo <b>⌥⌘K</b> to wyłącznik awaryjny.</li></ul>
+<h3>8d. Ręczne otwarcie pozycji (przycisk „⇅ Handel” na belce)</h3>
+<ul><li>Przycisk <b>⇅ Handel</b> obok Legendy (albo <b>⌥⌘O</b>, menu Handel → Otwórz pozycję ręcznie) otwiera mały panel: <b>para</b>, kierunek <span class="k">KUP</span> po ask albo <span class="s">SPRZEDAJ</span> po bid (ceny na żywo), <b>SL i TP w pipsach</b>.</li>
+<li>SL i TP są podpowiadane wg profilu aktywnej strategii (gdy profil nie daje poziomów, np. Price Action bez formacji: SL 1,5 × ATR M15, TP 3 × SL). Można je zmienić; ↺ przywraca podpowiedź. Panel pokazuje ceny SL/TP, R:R i udział kosztów w SL.</li>
+<li><b>Wielkość pozycji</b> liczy aplikacja z ryzyka % w ustawieniach handlu, z limitem dźwigni. Przed zleceniem zawsze jest okienko potwierdzenia. Działają te same blokady co przy sygnałach: handel musi być włączony, prawdziwe ceny, rynek otwarty, bez wyciszenia, jedna pozycja na parę, limit pozycji, dzienna strata. Pozycja nie ma wyjścia po czasie; trailing stop działa wg ustawień.</li></ul>
 <h3>8b. Trailing stop (zabezpieczenie zysku)</h3>
 <ul><li>Trailing stop to SL, który idzie za ceną, gdy pozycja zarabia, ale <b>nigdy nie cofa się w stronę straty</b>. TP zostaje bez zmian.</li>
 <li>Reguła: gdy zysk dojdzie do <b>1 × początkowy SL</b>, stop przesuwa się na <b>cenę wejścia</b> (break-even, przy wyjściu zostaje tylko prowizja). Potem stop idzie <b>1,5 × ATR</b> za najlepszą ceną od wejścia (ATR z chwili sygnału). Działa dla wszystkich strategii.</li>

@@ -53,7 +53,7 @@ function pushTrade() {
   if (tradeWin) tradeWin.webContents.send('sg:trade:status', { ...s, ct: broker.status() });
   toPage({ type: 'wallet', data: trader.wallet() });
   toPage({ type: 'trail', data: trader.trailCfg() });
-  toPage({ type: 'trade', data: { enabled: s.settings.enabled, exec: s.settings.exec, isLive: !!(s.account && s.account.isLive), open: s.positions.length, maxOpen: s.settings.maxOpen, pnl: s.day.pnl, ccy: s.account && s.account.ccy, halted: s.day.halted, asking: s.asking } });
+  toPage({ type: 'trade', data: { enabled: s.settings.enabled, exec: s.settings.exec, isLive: !!(s.account && s.account.isLive), open: s.positions.length, maxOpen: s.settings.maxOpen, pnl: s.day.pnl, ccy: s.account && s.account.ccy, halted: s.day.halted, asking: s.asking, riskPct: s.settings.riskPct, connected: broker.connected() } });
   const key = [s.settings.enabled, s.settings.exec, s.day.halted, broker.state, broker.account && broker.account.id, broker.accounts.length].join('|');
   if (key !== lastMenuKey) { lastMenuKey = key; buildMenuSoon(); }
 }
@@ -81,7 +81,7 @@ async function confirmTrade(sig, text, st) {
     const r = await dialog.showMessageBox(win, {
       type: 'question', buttons: [sig.side === 'BUY' ? 'Kup' : 'Sprzedaj', 'Pomiń'], defaultId: 1, cancelId: 1, signal: ac.signal,
       message: (st.isLive ? '⚠︎ KONTO LIVE · ' : '[DEMO] ') + text,
-      detail: (sig.stratName ? `Strategia: ${sig.stratName}\n` : '') + `Sygnał ${sig.side === 'BUY' ? 'KUP' : 'SPRZEDAJ'} ${sig.sym} @ ${sig.price} · pewność ${Math.round(sig.conf * 100)}%` + (sig.verdict != null ? ` · werdykt ${sig.verdict} (${sig.decision})` : '') +
+      detail: (sig.stratName ? `Strategia: ${sig.stratName}\n` : '') + (sig.via === 'ticket' ? `Zlecenie ręczne ${sig.side === 'BUY' ? 'KUP' : 'SPRZEDAJ'} ${sig.sym} @ ${sig.price}` : `Sygnał ${sig.side === 'BUY' ? 'KUP' : 'SPRZEDAJ'} ${sig.sym} @ ${sig.price} · pewność ${Math.round(sig.conf * 100)}%`) + (sig.verdict != null ? ` · werdykt sieci ${sig.verdict} (${sig.decision})` : '') +
         `\nSL ${sig.slPips.toFixed(1)} pips i TP ${sig.tpPips.toFixed(1)} pips zostaną ustawione u brokera razem ze zleceniem.` + (sig.exp ? `\nJeśli do ${new Date(sig.exp).toTimeString().slice(0, 5)} pozycja nie dojdzie do SL ani TP, aplikacja zamknie ją po cenie rynkowej.` : '') + `\nOkienko zamknie się samo po ${st.confirmSec} s (bez zlecenia). To nie jest porada inwestycyjna.`
     });
     return r.response === 0 && !ac.signal.aborted;
@@ -212,6 +212,7 @@ function buildMenu() {
     ] },
     { label: 'Handel', submenu: [
       { label: 'Ustawienia, limity i pozycje…', accelerator: 'Alt+CmdOrCtrl+T', click: () => openTradeWindow() },
+      { label: 'Otwórz pozycję ręcznie…', accelerator: 'Alt+CmdOrCtrl+O', click: () => page('window.SG_TICKET && SG_TICKET()') },
       { type: 'separator' },
       { label: 'Handel włączony', type: 'checkbox', checked: st.enabled, enabled: ct.state === 'live', click: async () => { const r = await setTrade({ enabled: !st.enabled }); if (r.error && r.error !== 'Anulowano.') dialog.showMessageBox(win, { type: 'info', message: r.error }); buildMenu(); } },
       { label: 'Z potwierdzeniem', type: 'radio', checked: st.exec === 'confirm', enabled: st.enabled, click: async () => { await setTrade({ exec: 'confirm' }); buildMenu(); } },
@@ -297,7 +298,7 @@ ipcMain.handle('fx:cmd', async (e, name, args) => {
   if (name === 'cancel-order') return cancelOrder(args && args.id);
   if (name === 'amend-position') return amendPosition(args && args.id, args && args.kind, args && args.price);
   if (name === 'close-position') return closePositionFromChart(args && args.id);
-  if (name === 'manual-trade') { // kliknięcie KUP/SPRZEDAJ w Kwotowaniach (zawsze z okienkiem potwierdzenia w trader.onSignal)
+  if (name === 'manual-trade') { // kliknięcie KUP/SPRZEDAJ w Kwotowaniach albo panel Handel na belce (zawsze z okienkiem potwierdzenia w trader.onSignal)
     if (!trader || !args || typeof args.sym !== 'string') return { error: 'Handel niedostępny.' };
     const r = await trader.onSignal({ ...args, src: 'manual' }).catch(e => ({ error: e.message }));
     return { ok: !!(r && r.ok), skip: r && r.skip || null, error: r && r.error || null, pos: r && r.pos ? { price: r.pos.price, units: r.pos.units, sl: r.pos.sl, tp: r.pos.tp } : null };

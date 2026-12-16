@@ -104,6 +104,7 @@ window.SG_UPD = (k, t, ms) => { const e = document.getElementById('upd'); if (!e
   const el = document.getElementById('trade'), tx = document.getElementById('tradetxt');
   const m = x => (x >= 0 ? '+' : '') + x.toFixed(2);
   window.SG_TRADE = t => {
+    window.SG_TRADE_ST = t; // stan dla panelu Handel na belce
     const on = t.enabled || t.open > 0; el.className = (on ? 'on ' : '') + (t.isLive ? 'live' : 'demo') + (t.halted ? ' halted' : ''); if (!on) return;
     tx.innerHTML = `HANDEL · ${t.isLive ? 'KONTO LIVE' : 'KONTO DEMO'} · ${t.enabled ? (t.exec === 'auto' ? 'AUTOMAT' : 'POTWIERDZANIE') : 'WYŁĄCZONY'}${t.halted ? ' · BLOKADA' : ''} <i>poz. ${t.open}/${t.maxOpen} · dziś ${m(t.pnl)} ${t.ccy || ''}${t.asking ? ' · czeka na decyzję' : ''}${t.enabled && typeof SIM !== 'undefined' && SIM.mode !== 'live' ? ' · symulacja: zlecenia wstrzymane' : ''}</i>`;
   };
