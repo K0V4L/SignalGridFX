@@ -100,12 +100,10 @@
   Panels.register('network', {
     init(body, sim) {
       S = sim; root = document.createElement('div'); root.className = 'nw';
-      bar = document.createElement('div'); bar.className = 'nw-bar'; bar.setAttribute('role', 'tablist'); bar.setAttribute('aria-label', 'Para walutowa');
-      for (const a of S.assets) { const b = document.createElement('button'); b.textContent = a.sym; b.setAttribute('role', 'tab');
-        b.addEventListener('click', () => UI.setFocus(a.sym)); chips[a.sym] = b; bar.appendChild(b); }
+      // bez paska par: parę wybiera się kliknięciem wiersza w Kwotowaniach (UI.setFocus)
       const cw = document.createElement('div'); cw.className = 'nw-cv';
       why = document.createElement('div'); why.className = 'nw-why'; why.setAttribute('aria-live', 'polite');
-      root.append(bar, cw, why); body.appendChild(root);
+      root.append(cw, why); body.appendChild(root);
       O = UI.canvas(cw); ctx = O.ctx; O.cv.setAttribute('role', 'img'); O.cv.style.touchAction = 'none';
       const pos = e => { const r = O.cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
       const pick = (x, y) => {

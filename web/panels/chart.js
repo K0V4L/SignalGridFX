@@ -197,8 +197,8 @@
   Panels.register('chart', {
     init(body) {
       tabs = document.createElement('div'); tabs.className = 'ch-t';
-      tabs.innerHTML = SIM.assets.map(a => `<button type="button" data-s="${a.sym}">${a.sym}</button>`).join('') + '<span class="ch-sep" aria-hidden="true"></span>' +
-        CHART_TF.LIST.map(x => `<button type="button" data-tf="${x.id}" title="Interwał wykresu: ${x.name}${x.n > 1 ? ' (sklejony z ' + x.n + ' świec ' + x.base + ')' : ''}">${x.label}</button>`).join('');
+      // pary nie są tu pokazywane: parę wybiera się kliknięciem wiersza w Kwotowaniach (UI.setFocus)
+      tabs.innerHTML = CHART_TF.LIST.map(x => `<button type="button" data-tf="${x.id}" title="Interwał wykresu: ${x.name}${x.n > 1 ? ' (sklejony z ' + x.n + ' świec ' + x.base + ')' : ''}">${x.label}</button>`).join('');
       const mark = () => tabs.querySelectorAll('button').forEach(b => { const on = b.dataset.s ? b.dataset.s === UI.focus : b.dataset.tf === tf; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
       tabs.addEventListener('click', e => { const d = e.target.dataset || {};
         if (d.s) UI.setFocus(d.s);
