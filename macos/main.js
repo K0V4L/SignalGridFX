@@ -207,7 +207,7 @@ function buildMenu() {
     { label: 'Sygnały', submenu: [
       { label: 'Powiadomienia systemowe', type: 'checkbox', checked: cfg.notify, click: m => { cfg.notify = m.checked; save(); } },
       { label: 'Strategia', submenu: STRAT.LIST.map(s => ({ label: s.name, type: 'radio', checked: STRAT.get(cfg.strategy || STRAT.DEFAULT).id === s.id, click: () => { cfg.strategy = s.id; save(); page(`SG_STRATEGY(${JSON.stringify(s.id)})`); } })) },
-      { label: 'Harmonogram strategii (06:55 London breakout · 10:05 Scalping M5 · po zamknięciu NY Swing H4)', type: 'checkbox', checked: cfg.schedule !== false, click: m => { cfg.schedule = m.checked; cfg.schedApplied = null; save(); page(`SG_SCHEDULE(${m.checked})`); schedTick(); } },
+      { label: 'Harmonogram strategii (06:55 London breakout · 10:05 Scalping M1 · po zamknięciu NY Swing H4)', type: 'checkbox', checked: cfg.schedule !== false, click: m => { cfg.schedule = m.checked; cfg.schedApplied = null; save(); page(`SG_SCHEDULE(${m.checked})`); schedTick(); } },
       { label: 'Minimalna pewność powiadomień', submenu: [0.5, 0.6, 0.7, 0.8].map(v => ({ label: Math.round(v * 100) + '%', type: 'radio', checked: cfg.minConf === v, click: () => { cfg.minConf = v; save(); } })) }
     ] },
     { label: 'Handel', submenu: [

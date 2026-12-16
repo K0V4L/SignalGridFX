@@ -26,8 +26,8 @@
 //     (objęcie albo Fakey) na zamkniętej świecy H1 → zamknięcie całości; 4) po TP1 trailing po strukturze: stop pod kolejny dołek H1 (KUP)
 //     albo nad kolejny szczyt H1 (SPRZEDAJ), tylko w stronę zysku. Break-even po 1 × SL (trailBeR) działa także przed TP1;
 //     trailing ATR nie dotyczy tych pozycji. Dane o strukturze i formacjach przysyła strona (paManage), bo tam są świece.
-// Scalping M5 (sig.sx, specyfikacja użytkownika 16.12.2026): wielkość jak wyżej (A+ ≥ 85 pełne ryzyko, 70–84 połowa).
-//   Na każdej zamkniętej świecy M5 strona przysyła dane wyjścia (sxManage); macierz STRAT.sxExit liczy presję na zamknięcie:
+// Scalping M1 (sig.sx, specyfikacja użytkownika 16.12.2026): wielkość jak wyżej (A+ ≥ 85 pełne ryzyko, 70–84 połowa).
+//   Na każdej zamkniętej świecy M1 strona przysyła dane wyjścia (sxManage); macierz STRAT.sxExit liczy presję na zamknięcie:
 //   ≥ 75 → zamknięcie całości po cenie rynkowej; 50–74 → zamknięcie 50% i stop na wejście (raz na pozycję). Trailing ATR nie dotyczy tych pozycji.
 'use strict';
 const fs = require('fs'), path = require('path');
@@ -57,7 +57,7 @@ function createTrader({ dir, broker, confirm = async () => false, notify = () =>
   if (!st.trail || typeof st.trail !== 'object') st.trail = {};
   if (!st.nyCut || typeof st.nyCut !== 'object') st.nyCut = {}; // pozycje scalpingu zamykane 5 min przed zamknięciem NY
   if (!Array.isArray(st.closed)) st.closed = [];
-  if (!st.sx || typeof st.sx !== 'object') st.sx = {}; // pozycje Scalping M5: śledzenie świec i macierz wyjścia
+  if (!st.sx || typeof st.sx !== 'object') st.sx = {}; // pozycje Scalping M1: śledzenie świec i macierz wyjścia
   if (!st.pa || typeof st.pa !== 'object') st.pa = {}; // pozycje Price Action z sieci: TP1, częściowe zamknięcie, trailing po strukturze
   st.settings.enabled = false; // po uruchomieniu aplikacji handel zawsze startuje wyłączony
   let asking = false, busy = false, lastRot = 0;
@@ -293,11 +293,11 @@ function createTrader({ dir, broker, confirm = async () => false, notify = () =>
     }
   }
 
-  // ===== Scalping M5: macierz wyjścia na zamkniętej świecy M5 =====
+  // ===== Scalping M1: macierz wyjścia na zamkniętej świecy M1 =====
   // m = { sym, e } — e = STRAT.sxModel(...).exitBar(ostatnia zamknięta świeca)
   async function sxManage(m) {
     if (!m || typeof m.sym !== 'string' || !m.e || !broker.connected()) return;
-    const e = m.e, dur = 5 * 60e3;
+    const e = m.e, dur = e.dur || 60e3;
     for (const p of appPositions()) {
       if (p.sym !== m.sym) continue; const R = st.sx[p.id]; if (!R) continue;
       if (!(e.t + dur > R.openT) || (R.lastT != null && e.t <= R.lastT)) continue; // tylko świece zamknięte po wejściu, każda raz

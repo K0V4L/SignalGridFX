@@ -12,7 +12,7 @@
    Trailing stop (shared/trailing.js): każda próbna transakcja jest równolegle prowadzona drugi raz z trailing stopem (pole ts:
    break-even po beR × SL, potem atrK × ATR za ceną; parametry zapisane przy wejściu w tcfg). Główny wynik (st, pips) jest bez
    trailingu, więc oba wyniki dotyczą tych samych sygnałów i da się je porównać. Limit jednej otwartej pozycji liczy się po wersji bez trailingu.
-   Scalping M5 (sx): bez wersji z trailingiem; na każdej zamkniętej świecy M5 macierz wyjścia (STRAT.sxExit): ≥ 75 → wyjście całości po cenie rynkowej (WYJŚCIE),
+   Scalping M1 (sx): bez wersji z trailingiem; na każdej zamkniętej świecy M1 macierz wyjścia (STRAT.sxExit): ≥ 75 → wyjście całości po cenie rynkowej (WYJŚCIE),
    50–74 → połowa zamknięta po tej cenie i stop na wejście (wynik = średnia obu połówek).
    Zapis w localStorage 'sgfx-dziennik-v1', eksport CSV. */
 const JOURNAL = (() => {
@@ -47,13 +47,13 @@ const JOURNAL = (() => {
   // wynik netto w pipsach przy wyjściu po cenie px
   J.net = (e, px) => { const d = e.side === 'BUY' ? 1 : -1, g = (px - e.px) * d / e.pip;
     return (e.sx && e.sx.half != null ? 0.5 * (e.sx.half - e.px) * d / e.pip + 0.5 * g : g) - e.comm; };
-  // Scalping M5: dane wyjścia z zamkniętej świecy M5 (x = exitBar ze STRAT.sxModel, ceny BID)
+  // Scalping M1: dane wyjścia z zamkniętej świecy M1 (x = exitBar ze STRAT.sxModel, ceny BID)
   J.sxBar = (sym, x) => {
     if (!J.data || !x || typeof STRAT === 'undefined') return;
     for (const e of J.data.entries) { if (e.st !== 'open' || e.sym !== sym || !e.sx) continue;
-      if (!(x.t + 5 * 60e3 > e.t) || (e.sx.lastT != null && x.t <= e.sx.lastT)) continue;
+      if (!(x.t + (x.dur || 60e3) > e.t) || (e.sx.lastT != null && x.t <= e.sx.lastT)) continue;
       e.sx.lastT = x.t; STRAT.sxTrack(e.sx, e.side, x); const X = STRAT.sxExit(x, e.side, e.sx), px = e.side === 'BUY' ? x.c : x.c + e.spread * e.pip;
-      if (X.act === 'close') close(e, 'WYJŚCIE', px, x.t + 5 * 60e3);
+      if (X.act === 'close') close(e, 'WYJŚCIE', px, x.t + (x.dur || 60e3));
       else if (X.act === 'half' && e.sx.half == null) { e.sx.half = px; if ((e.side === 'BUY' ? 1 : -1) * (e.px - e.sl) > 0) e.sl = e.px; changed(); } }
   };
   function close(e, kind, px, t) { e.st = kind; e.exitPx = px; e.exitT = t; e.pips = +J.net(e, px).toFixed(2);

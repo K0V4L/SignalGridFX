@@ -1,14 +1,14 @@
 /* ===== HARMONOGRAM STRATEGII: automatyczne przełączanie wg pory dnia =====
    Prośba użytkownika (15.12.2026):
      06:55 czasu Londynu → London breakout (tuż przed oknem wybicia 07:00–10:00),
-     10:05 czasu Londynu → Scalping M5 (od 16.12.2026 nowy scalping; wejścia i tak tylko 14:00–18:00 czasu polskiego),
+     10:05 czasu Londynu → Scalping M1 (od 16.12.2026 nowy scalping),
      17:00 czasu Nowego Jorku (zamknięcie sesji NY, koniec dnia handlowego FX) → Swing H4.
    Godziny liczone w lokalnym czasie miasta, więc same uwzględniają czas letni/zimowy (w Polsce zwykle 7:55, 11:05 i 23:00).
    Przełączenia 06:55 i 10:05 tylko w dni robocze Londynu; zamknięcie NY tylko od poniedziałku do piątku czasu NY.
    Od piątkowego zamknięcia do poniedziałku 06:55 działa więc Swing H4.
    Ręczny wybór strategii przy włączonym harmonogramie obowiązuje do najbliższego przełączenia.
    Otwarte pozycje przy przełączeniu zostają z własnym SL, TP i wyjściem po czasie (nic nie jest zamykane).
-   Wyjątek: pozycje ze scalpingu (Scalping M5 i sieć w profilu scalpingu) zamykane są o 16:55 czasu Nowego Jorku,
+   Wyjątek: pozycje ze scalpingu (Scalping M1 i sieć w profilu scalpingu) zamykane są o 16:55 czasu Nowego Jorku,
    5 min przed zamknięciem sesji NY; od 16:55 do 17:00 NY scalping nie otwiera nowych pozycji. */
 (function (root) {
   const isNode = typeof module !== 'undefined' && module.exports;

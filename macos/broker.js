@@ -12,6 +12,9 @@ const TF_MS = { M1: 60e3, M5: 5 * 60e3, M15: 15 * 60e3, M30: 30 * 60e3, H1: 3600
 // bezpieczne okna jednego zapytania o świece (cTrader ogranicza zakres czasu zależnie od interwału)
 // M5: ~2,4 dnia świec, żeby scalping miał VWAP od początku dnia handlowego, a sieć CPR z pełnego poprzedniego dnia
 const M5_KEEP = 700;
+// M1 (Scalping M1): 1500 świec = 25 h, żeby VWAP liczył się od początku dnia handlowego (17:00 NY)
+const M1_KEEP = 1500;
+const KEEP = k => k === 'D1' ? 3 : k === 'M5' ? M5_KEEP : k === 'M1' ? M1_KEEP : 400;
 const CHUNK = { M1: 3 * 86400e3, M5: 10 * 86400e3, M15: 28 * 86400e3, M30: 56 * 86400e3, H1: 100 * 86400e3, H4: 300 * 86400e3, H12: 900 * 86400e3, D1: 1000 * 86400e3, W1: 5000 * 86400e3, MN1: 10000 * 86400e3 };
 const COMMISSION_TYPE = { USD_PER_MILLION_USD: 1, USD_PER_LOT: 2, PERCENTAGE_OF_VALUE: 3, QUOTE_CCY_PER_LOT: 4 };
 const ORDER_TYPE = { MARKET: 1, LIMIT: 2, STOP: 3, STOP_LOSS_TAKE_PROFIT: 4, MARKET_RANGE: 5, STOP_LIMIT: 6 };
@@ -132,13 +135,13 @@ function createBroker({ dir, crypt, openExternal = () => {}, WebSocketImpl, fetc
     B.emit('symbols', Object.values(B.symbols).map(S => ({ sym: S.sym, pip: S.pip, digits: S.digits, rate: S.cost && S.cost.rate != null ? S.cost.rate : undefined, commissionPipsRT: S.cost && S.cost.commissionPipsRT != null ? S.cost.commissionPipsRT : undefined, src: S.cost ? 'ctrader' : undefined })));
     // 4) kwotowania na żywo
     await c.send(PT.SUBSCRIBE_SPOTS_REQ, { ctidTraderAccountId: pick.id, symbolId: ids });
-    // 5) historia świec: interwał sygnałów, M5 (scalping), H4 (filtr) i D1 (otwarcie dnia)
-    for (const sym of Object.keys(B.symbols)) for (const [k, cnt] of [[tf, tf === 'M5' ? M5_KEEP : 400], ...(tf !== 'M5' ? [['M5', M5_KEEP]] : []), ['H4', 300], ['D1', 3]]) {
+    // 5) historia świec: interwał sygnałów, M1 (scalping), M5 (CPR w sieci), H4 (filtr) i D1 (otwarcie dnia)
+    for (const sym of Object.keys(B.symbols)) for (const [k, cnt] of [...new Set([tf, 'M1', 'M5'])].map(k => [k, KEEP(k)]).concat([['H4', 300], ['D1', 3]])) {
       const bars = await B.history(sym, k, now() - TF_MS[k] * (k === 'D1' ? 5 : cnt * 1.6), now()); B.bars[sym + k] = closedOnly(bars, k).slice(-cnt); B.emit('bars', { sym, tf: k, bars: B.bars[sym + k] });
     }
     await B.reconcile().catch(() => {});
     setState('live', `Połączono: ${pick.isLive ? 'konto LIVE' : 'konto demo'} ${pick.login}`);
-    clearInterval(barT); barT = setInterval(() => refreshBars().catch(e => log('bars', e.message)), 10e3);
+    clearInterval(barT); barT = setInterval(() => refreshBars().catch(e => log('bars', e.message)), 3e3); // co 3 s: świeca M1 dociera najwyżej ~5 s po zamknięciu
   }
   function setTrader(tr) { B.moneyDigits = num(tr.moneyDigits) || 2; if (tr.balance != null) B.balance = num(tr.balance) / 10 ** B.moneyDigits; if (tr.leverageInCents) B.leverage = num(tr.leverageInCents) / 100; B.emit('account', B.status().account); }
   const closedOnly = (bars, k) => bars.filter(b => b.t + TF_MS[k] <= now());
@@ -149,16 +152,20 @@ function createBroker({ dir, crypt, openExternal = () => {}, WebSocketImpl, fetc
     if (q.bid > 0 && q.ask > 0) { q.spreadPips = (q.ask - q.bid) / S.pip; (q.sp || (q.sp = [])).push(q.spreadPips); if (q.sp.length > 2000) q.sp.shift(); B.emit('tick', { sym, bid: q.bid, ask: q.ask, t: q.t, rx, srv }); }
   }
   // po zamknięciu świecy pobierz ostatnie zamknięte świece (te same, które widzi backtest)
+  let barsBusy = false;
   async function refreshBars() {
-    if (B.state !== 'live') return;
-    for (const k of [...new Set([tf, 'M5', 'H4', 'D1'])]) {
+    if (B.state !== 'live' || barsBusy) return; barsBusy = true;
+    try { await refreshBarsNow(); } finally { barsBusy = false; }
+  }
+  async function refreshBarsNow() {
+    for (const k of [...new Set([tf, 'M1', 'M5', 'H4', 'D1'])]) {
       const boundary = Math.floor(now() / TF_MS[k]) * TF_MS[k];
       if (lastBarFetch[k] === boundary || now() - boundary < 2500) continue;
       lastBarFetch[k] = boundary;
       for (const sym of Object.keys(B.symbols)) {
         const fresh = closedOnly(await B.history(sym, k, boundary - TF_MS[k] * 4, now()), k), old = B.bars[sym + k] || [];
         const m = new Map(old.map(b => [b.t, b])); for (const b of fresh) m.set(b.t, b);
-        B.bars[sym + k] = [...m.values()].sort((a, b) => a.t - b.t).slice(-(k === 'D1' ? 3 : k === 'M5' ? M5_KEEP : 400));
+        B.bars[sym + k] = [...m.values()].sort((a, b) => a.t - b.t).slice(-KEEP(k));
         B.emit('bars', { sym, tf: k, bars: B.bars[sym + k] });
       }
     }

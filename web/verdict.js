@@ -12,10 +12,10 @@
    Siła sygnału = werdykt. V.strengths() podaje werdykt i kierunek każdej pary — handel porównuje nim otwarte pozycje.
    Sygnały strategii (reguła progu na zamkniętej świecy) liczą się dalej, ale domyślnie nie otwierają pozycji.
    PROFILE SIECI (prośba użytkownika 15.12.2026): sieć przełącza się razem z wybraną strategią (ręcznie albo z harmonogramu):
-     Scalping M5 (specyfikacja użytkownika 16.12.2026, zastępuje Scalping M5 i M5 v2) → model dwuetapowy na zamkniętej świecy M5 (STRAT.sxState):
-       bramki 0/1 (główna para, spread ≤ 0,3 pips, ATR(14) ≥ 1,5 pips, 14:00–18:00 czasu polskiego, bez danych makro ±5 min) ×
-       macierz: kontekst VWAP+EMA21/50 30, struktura Price Action 30, momentum Stochastic(5,3,3) 25, zmienność BB+wolumen 15.
-       Wejście na zamknięciu świecy od 70 pkt (połowa ryzyka), A+ od 85 (pełne); SL pod świecą sygnalną (min. 1 × ATR), TP lokalny szczyt (min. 1,5R).
+     Scalping M1 (specyfikacja użytkownika 16.12.2026, zastępuje Scalping M5 i M5 v2) → model dwuetapowy na zamkniętej świecy M1 (STRAT.sxState):
+       bramki 0/1 (główna para, spread ≤ 0,2 pips, ATR(14) ≥ 1,2 pips, bez danych makro ±5 min; bez limitu godzin) ×
+       macierz M1: struktura Price Action 35, kontekst VWAP+EMA21/200 25, wolumen+BB 20, momentum Stochastic(5,3,3) 20.
+       Wejście na zamknięciu świecy od 70 pkt (połowa ryzyka), A+ od 85 (pełne); SL pod świecą sygnalną (min. 1,2 × ATR i 2,5 pips, maks. 5), TP lokalny szczyt (min. 1,5R).
        Wyjście: macierz STRAT.sxExit w handlu (macos/trader.js, zdarzenie 'sx-manage' z core.js).
      London breakout → wejście Zakres nocy (00–07 Londyn) zamiast wskaźników M5; wejście tylko 07:00–10:00 Londynu, gdy cena jest
        poza zakresem w kierunku werdyktu, najwyżej raz dziennie na parę; SL w środku zakresu (min. 1 × ATR M15), wyjście o 16:00 Londynu, koszt ≤ 15% SL.
@@ -44,8 +44,8 @@ const VERD = (() => {
   const ROLE0 = AG.map(g => g.role), NAME0 = AG.map(g => g.name);
   // profile sieci zgodne ze strategiami. ag: wagi wejść w agentach; base: udział oceny wskaźników M15; ex: wagi wejść dodatkowych w ocenie
   const NAMES = { MACD: 'MACD', Momentum: 'Momentum', Trend: `Trend M15 (EMA${FX.emaFor('M15').join('/')})`, 'Trend H4': `Trend H4 (EMA${FX.emaFor('H4').join('/')})`, 'Z-score': 'Z-score', RSI: 'RSI', 'Zmienność ATR': 'Zmienność ATR', CPR: 'CPR (pivot)', 'Zakres nocy': 'Zakres nocy 00–07',
-    Stochastic: 'Stochastic(5,3,3) M5', 'Struktura H4': 'Struktura H4', 'Strefa S/R': 'Strefa S/R', 'Formacja H1': 'Formacja H1', Fibonacci: 'Fibonacci 50–61,8%', 'Linia trendu': 'Linia trendu H4', 'Poziom okrągły': 'Poziom okrągły', 'EMA20/50 H4': 'EMA20/50 H4', 'ATR': 'ATR (świeca sygnalna)', 'R:R': 'R:R do przeszkody',
-    Kontekst: 'Kontekst VWAP + EMA21/50', 'Struktura PA': 'Struktura PA (M5)', 'BB+wolumen': 'Bollinger + wolumen tickowy', Bramki: 'Bramki (spread, ATR, sesja, makro)' };
+    Stochastic: 'Stochastic(5,3,3) M1', 'Struktura H4': 'Struktura H4', 'Strefa S/R': 'Strefa S/R', 'Formacja H1': 'Formacja H1', Fibonacci: 'Fibonacci 50–61,8%', 'Linia trendu': 'Linia trendu H4', 'Poziom okrągły': 'Poziom okrągły', 'EMA20/50 H4': 'EMA20/50 H4', 'ATR': 'ATR (świeca sygnalna)', 'R:R': 'R:R do przeszkody',
+    Kontekst: 'Kontekst VWAP + EMA21/200', 'Struktura PA': 'Struktura PA (M1)', 'BB+wolumen': 'Bollinger + wolumen tickowy', Bramki: 'Bramki (spread, ATR, sesja, makro)' };
   const PROF = {
     london: { id: 'london', name: 'London breakout', trend: false, base: 0.6, ex: { 'Zakres nocy': 0.4 },
       inputs: ['MACD', 'Momentum', 'Zakres nocy', 'Z-score', 'RSI', 'Zmienność ATR'],
@@ -70,17 +70,17 @@ const VERD = (() => {
       zmiennosc: 'Fibonacci, linia trendu, poziom okrągły albo EMA20/50 + ATR: 15 pkt', przewaga: 'R:R do najbliższej przeszkody H4: 10 pkt', router: 'suma punktów: A+ ≥ 85 pełne ryzyko, B 70–84 połowa ryzyka' },
     net: { maxCostShare: 0.15, calMin: 60 },
     desc: 'macierz 30/25/20/15/10, wejście od 70 pkt (B: połowa ryzyka, A+ od 85: pełne), weto pod prąd H4 i przy R:R < 1:1,5; bez wejść 60 min przed danymi makro; częściowe zamknięcie 50% na pierwszym poziomie H4, potem trailing po strukturze H1' };
-  // Scalping M5 (specyfikacja użytkownika 16.12.2026): bramki × macierz 30/30/25/15. Agenci = kategorie macierzy, Router = wynik 0–100.
+  // Scalping M1 (specyfikacja użytkownika 16.12.2026): bramki × macierz M1 35/25/20/20. Agenci = kategorie macierzy, Router = wynik 0–100.
   const SXK = STRAT.SX;
-  PROF.sx = { id: 'sx', name: 'Scalping M5', trend: false, base: 0, ex: {},
+  PROF.sx = { id: 'sx', name: 'Scalping M1', trend: false, base: 0, ex: {},
     inputs: ['Kontekst', 'Struktura PA', 'Stochastic', 'BB+wolumen', 'Bramki', 'R:R'],
     ag: { trend: { Kontekst: 1 }, poziomy: { 'Struktura PA': 1 }, rewersja: { Stochastic: 1 }, zmiennosc: { 'BB+wolumen': 1 }, tarcza: { Bramki: 1 }, przewaga: { 'R:R': 1 } },
     names: { trend: 'Kontekst', poziomy: 'Struktura', rewersja: 'Momentum', zmiennosc: 'Zmienność', tarcza: 'Bramki', przewaga: 'R:R' },
-    roles: { trend: 'VWAP + EMA21/50: kierunek i nachylenie (30 pkt)', poziomy: 'Price Action: odbicie od wsparcia/EMA21 z objęciem lub pin barem (30 pkt)', rewersja: 'Stochastic(5,3,3): wyjście ze strefy 20/80 i przecięcie (25 pkt)',
-      zmiennosc: 'Bollinger squeeze + wolumen tickowy (15 pkt)', tarcza: 'bramki 0/1: główna para, spread ≤ 0,3 pips, ATR ≥ 1,5 pips, 14–18 czasu polskiego, dane makro ±5 min', przewaga: 'R:R do lokalnego szczytu/dołka (min. 1:1,5)',
+    roles: { trend: 'VWAP + EMA21/200 (M1): kierunek i nachylenie (25 pkt)', poziomy: 'Price Action: odbicie od wsparcia/EMA21 z objęciem lub pin barem (35 pkt)', rewersja: 'Stochastic(5,3,3): wyjście ze strefy 20/80 i przecięcie (20 pkt)',
+      zmiennosc: 'wolumen tickowy + Bollinger squeeze (20 pkt)', tarcza: 'bramki 0/1: główna para, spread ≤ 0,2 pips, ATR ≥ 1,2 pips, dane makro ±5 min', przewaga: 'R:R do lokalnego szczytu/dołka (min. 1:1,5)',
       router: 'wynik = bramki × suma: 70–84 wejście z połową ryzyka, A+ ≥ 85 pełne ryzyko' },
-    net: { maxCostShare: SXK.maxCostShare, freshSec: 90 },
-    desc: 'bramki × macierz 30/30/25/15 na zamkniętej świecy M5, wejście od 70 pkt (połowa ryzyka), A+ od 85; SL pod świecą sygnalną (min. 1 × ATR), TP lokalny szczyt (min. 1,5R); wyjście z macierzy: ≥ 75 całość, 50–74 połowa + stop na wejście' };
+    net: { maxCostShare: SXK.maxCostShare, freshSec: 30 },
+    desc: 'bramki × macierz 35/25/20/20 na zamkniętej świecy M1, wejście od 70 pkt (połowa ryzyka), A+ od 85; SL pod świecą sygnalną (1,2 × ATR, 2,5–5 pips), TP lokalny szczyt (min. 1,5R); wyjście z macierzy: ≥ 75 całość, 50–74 połowa + stop na wejście' };
   const PROF_OF = { grid: 'swing', london: 'london', sx: 'sx', scalp: 'sx', scalp2: 'sx', pa: 'pa' };
   let prof = PROF.sx;
   let nid = 900000;
@@ -120,23 +120,23 @@ const VERD = (() => {
     return { v: Math.tanh((px - L.p) / Math.max(1e-12, px >= L.p ? L.r1 - L.p : L.p - L.s1)),
       txt: px > L.r1 ? 'nad R1: wybicie' : px > L.tc ? 'nad P, cel R1' : px >= L.bc ? 'w zakresie CPR' : px >= L.s1 ? 'pod P, cel S1' : 'pod S1: wybicie' };
   }
-  // ===== profil Scalping M5: bramki × macierz =====
+  // ===== profil Scalping M1: bramki × macierz =====
   const SXC = {};
   function sxInputs(S, a) {
-    const bars = S.tf === 'M5' ? a.bars : a.m5, last = bars && bars[bars.length - 1]; if (!last) return null;
+    const bars = S.tf === 'M1' ? a.bars : a.m1, last = bars && bars[bars.length - 1]; if (!last) return null;
     let c = SXC[a.sym]; if (!c || c.t !== last.t || c.n !== bars.length) c = SXC[a.sym] = { t: last.t, n: bars.length, z: STRAT.sxState(bars, { sym: a.sym }) };
     return c.z;
   }
   function evalSx(S, a, o) {
     const Z = sxInputs(S, a), s = Z && Z.s, now = Date.now(), pip = a.cost.pip || a.pip, live = S.mode === 'live';
-    const dir = s ? s.d : (o.dir || 1), G = s ? [...s.gates] : ['czekam na historię M5'];
-    if (!(a.spread <= SXK.maxSpread + 1e-9)) G.push(`spread ${String((+a.spread || 0).toFixed(2)).replace('.', ',')} pips > 0,3`);
+    const dir = s ? s.d : (o.dir || 1), G = s ? [...s.gates] : ['czekam na historię M1'];
+    if (!(a.spread <= SXK.maxSpread + 1e-9)) G.push(`spread ${String((+a.spread || 0).toFixed(2)).replace('.', ',')} pips > ${String(SXK.maxSpread).replace('.', ',')}`);
     const mu = live ? MARKET.mutedBy(a.sym, now, S.events, SXK.newsMin, SXK.newsMin) : null; if (mu) G.push(`dane makro ±5 min: ${mu.title}`);
     const P0 = s ? s.pts : { ctx: 0, str: 0, mom: 0, vol: 0 }, gOk = !G.length, veto = s ? s.veto : [], raw = s ? s.raw : 0, v = gOk && s && s.total > 0 ? s.total : 0;
-    const X = { Kontekst: P0.ctx / 30, 'Struktura PA': P0.str / 30, Stochastic: P0.mom / 25, 'BB+wolumen': P0.vol / 15, Bramki: gOk ? 1 : -1, 'R:R': s ? (s.rr >= SXK.minRr && !veto.some(x => x.startsWith('R:R')) ? 1 : -1) : 0 };
+    const X = { Kontekst: P0.ctx / SXK.W.ctx, 'Struktura PA': P0.str / SXK.W.str, Stochastic: P0.mom / SXK.W.mom, 'BB+wolumen': P0.vol / SXK.W.vol, Bramki: gOk ? 1 : -1, 'R:R': s ? (s.rr >= SXK.minRr && !veto.some(x => x.startsWith('R:R')) ? 1 : -1) : 0 };
     const XT = s ? { Kontekst: s.txt.ctx, 'Struktura PA': s.txt.str, Stochastic: s.txt.mom, 'BB+wolumen': s.txt.vol, Bramki: gOk ? 'wszystkie bramki otwarte' : G.join('; '), 'R:R': `1:${Z.r1(s.rr)} (${s.tpTxt})` } : { Bramki: G.join('; ') };
     const parts = {}; for (const g in PROF.sx.ag) { parts[g] = {}; for (const k in PROF.sx.ag[g]) parts[g][k] = X[k] || 0; }
-    const ag = { trend: Math.round(P0.ctx / 30 * 100), poziomy: Math.round(P0.str / 30 * 100), rewersja: Math.round(P0.mom / 25 * 100), zmiennosc: Math.round(P0.vol / 15 * 100), tarcza: gOk ? 100 : 0, przewaga: X['R:R'] > 0 ? 100 : 0, router: v };
+    const ag = { trend: Math.round(P0.ctx / SXK.W.ctx * 100), poziomy: Math.round(P0.str / SXK.W.str * 100), rewersja: Math.round(P0.mom / SXK.W.mom * 100), zmiennosc: Math.round(P0.vol / SXK.W.vol * 100), tarcza: gOk ? 100 : 0, przewaga: X['R:R'] > 0 ? 100 : 0, router: v };
     const prevDec = o.decision;
     o.verdict = v; o.dir = dir; o.agents = ag; o.parts = parts; o.sx = Z; o.probs = { tp: 0, sl: 0, none: 1 };
     o.inputs = { sprR: 0, score: a.score, vscore: dir * v / 100, x: X, xTxt: XT, vwapVol: false, prof: 'sx' };
@@ -149,7 +149,7 @@ const VERD = (() => {
     else if (o.grade) why += ` · setup ${o.grade} (${o.grade === 'A+' ? 'pełne ryzyko' : 'połowa ryzyka'})`;
     o.reason = why;
     // wejście raz na świecę: na jej zamknięciu (najwyżej freshSec s po zamknięciu, żeby nie gonić starego sygnału)
-    const fresh = Z && now - (Z.t + 5 * 60e3) <= PROF.sx.net.freshSec * 1e3;
+    const fresh = Z && now - (Z.t + Z.dur) <= PROF.sx.net.freshSec * 1e3;
     if (o.decision === 'ALERT' && (fresh || S.mode === 'sim') && o.sxDone !== Z.t && netEntry(S, a, o)) o.sxDone = Z.t;
     if (prevDec !== o.decision && (o.decision === 'ALERT' || prevDec === 'ALERT')) push(S, { sym: a.sym, kind: o.decision, v, dir, text: `${o.decision} ${v} · ${dir > 0 ? 'KUP' : 'SPRZEDAJ'} · ${why}` });
     return o;
@@ -284,7 +284,7 @@ const VERD = (() => {
       if (!(tpDist > 0)) return null;
       if (!manual && tpDist < SXK.minRr * slDist) return null;                       // cena odjechała: za mało miejsca do celu
       const grade = o.verdict >= SXK.aplus ? 'A+' : o.verdict >= SXK.entry ? 'B' : 'ręcznie';
-      return { atr: s.atr, slDist, tpDist, exp: now + SXK.holdBars * 5 * 60e3, cd: 0, sx: true, grade, riskMult: grade === 'A+' ? 1 : SXK.riskB };
+      return { atr: s.atr, slDist, tpDist, exp: now + SXK.holdMin * 60e3, cd: 0, sx: true, grade, riskMult: grade === 'A+' ? 1 : SXK.riskB };
     }
     if (P.id === 'london') {
       const R = o.range; if (!R || !R.ok) return null;
@@ -313,7 +313,7 @@ const VERD = (() => {
       conf: o.verdict / 100, verdict: o.verdict, decision: o.decision, score: o.inputs ? o.inputs.vscore : 0, atr, sl: entry - d * slDist, tp: entry + d * tpDist,
       slPips, tpPips: tpDist / pip, comm, exp: G.exp, costShare: slPips > 0 ? cost / slPips : null, costly: N.maxCostShare != null && cost > N.maxCostShare * slPips,
       trendH4: a.trend ? a.trend.up : null, passH4: P.id === 'swing' ? FX.passH4(side, a.trend) : true, muted: a.muted ? a.muted.title : null, closed: S.mode === 'live' && !a.open, live: S.mode === 'live', ts: now, time: new Date(now), reasons: [],
-      ...(G.sx ? { sx: true, grade: G.grade, riskMult: G.riskMult, stratName: `Sieć decyzyjna · Scalping M5 ${G.grade}`, reasons: [o.reason] } : {}),
+      ...(G.sx ? { sx: true, grade: G.grade, riskMult: G.riskMult, stratName: `Sieć decyzyjna · Scalping M1 ${G.grade}`, reasons: [o.reason] } : {}),
       ...(G.pa ? { riskMult: G.riskMult, pa: G.pa, stratName: `Sieć decyzyjna · Price Action ${G.pa.grade}`, reasons: [o.reason] } : {}) };
     if (manual) { sig.src = 'manual'; sig.stratName = 'Ręcznie (Kwotowania) · ' + sig.stratName.replace('Sieć decyzyjna · ', ''); return sig; }
     o.lastEntry = { ts: now, dir: o.dir };

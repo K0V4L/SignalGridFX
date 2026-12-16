@@ -18,10 +18,10 @@ function londonDay(y, m, d, { lo = 1.1000, hi = 1.1020, after = k => 1.1010, pre
   return { bars, day0, i07: bars.findIndex(b => b.t === day0 + 7 * 3600e3) };
 }
 
-test('lista strategii: Swing H4 domyślna, scalping na M5, wybicie na M15', () => {
+test('lista strategii: Swing H4 domyślna, scalping na M1, wybicie na M15', () => {
   assert.strictEqual(STRAT.DEFAULT, 'grid'); assert.deepStrictEqual(STRAT.LIST.map(s => s.id), ['grid', 'sx', 'london', 'pa']);
-  assert.deepStrictEqual(STRAT.forTf('M5').map(s => s.id), ['sx']); assert.strictEqual(STRAT.get('sx').lookback, 700);
-  assert.strictEqual(STRAT.get('nieznana').id, 'grid'); assert.strictEqual(STRAT.get('sx').tf, 'M5'); assert.strictEqual(STRAT.get('london').tf, 'M15');
+  assert.deepStrictEqual(STRAT.forTf('M1').map(s => s.id), ['sx']); assert.deepStrictEqual(STRAT.forTf('M5'), []); assert.strictEqual(STRAT.get('sx').lookback, 1500);
+  assert.strictEqual(STRAT.get('nieznana').id, 'grid'); assert.strictEqual(STRAT.get('sx').tf, 'M1'); assert.strictEqual(STRAT.get('london').tf, 'M15');
   assert.strictEqual(STRAT.get('scalp').id, 'sx', 'stary Scalping M5 → nowy'); assert.strictEqual(STRAT.get('scalp2').id, 'sx', 'stary Scalping M5 v2 → nowy');
   assert.deepStrictEqual(STRAT.forTf('M15').map(s => s.id), ['grid', 'london', 'pa']);
 });
@@ -64,73 +64,70 @@ test('wybicie londyńskie: za wąski albo za szeroki zakres nocy = brak sygnału
   assert.strictEqual(narrow.bars.map((_, i) => STRAT.prepare('london', narrow.bars)(i)).filter(Boolean).length, 0, 'za wąski względem ATR');
 });
 
-test('scalping M5: sygnały tylko na głównych parach, 14:00–18:00 czasu polskiego, od 70 pkt; SL ≥ 1×ATR, TP ≥ 1,5R', () => {
-  let n = 0;
+test('scalping M1: sygnały tylko na głównych parach, o każdej porze, od 70 pkt; SL 1,2×ATR i 2,5–5 pips, TP ≥ 1,5R', () => {
+  let n = 0; const hours = new Set();
   for (const seed of [3, 4, 9]) {
-    const bars = BT.synthBars('EUR/USD', 'M5', Date.UTC(2026, 1, 2), Date.UTC(2026, 2, 28), seed), at = STRAT.prepare('sx', bars, 'M5', { sym: 'EUR/USD' }), A = FX.atr(bars, 14);
-    for (let i = 0; i < bars.length; i++) { const s = at(i); if (!s) continue; n++;
-      const L = MARKET.local('Europe/Warsaw', bars[i].t + 5 * 60e3 - 1); assert.ok(L.min >= 14 * 60 && L.min < 18 * 60 && L.dow >= 1 && L.dow <= 5, String(L.min));
-      assert.ok(s.slDist >= A[i] - 1e-12); assert.ok(s.tpDist >= 1.5 * s.slDist - 1e-12 && s.tpDist <= 3 * s.slDist + 1e-12);
+    const bars = BT.synthBars('EUR/USD', 'M1', Date.UTC(2026, 1, 2), Date.UTC(2026, 1, 20), seed), at = STRAT.prepare('sx', bars, 'M1', { sym: 'EUR/USD' }), A = FX.atr(bars, 14);
+    for (let i = 0; i < bars.length; i++) { const s = at(i); if (!s) continue; n++; hours.add(MARKET.local('Europe/Warsaw', bars[i].t).min / 60 | 0);
+      assert.ok(s.slDist >= 1.2 * A[i] - 1e-12 && s.slDist >= 2.5e-4 - 1e-12 && s.slDist <= 5e-4 + 1e-12, String(s.slDist));
+      assert.ok(s.tpDist >= 1.5 * s.slDist - 1e-12 && s.tpDist <= 3 * s.slDist + 1e-12);
       assert.ok(Math.abs(s.score) >= 0.7); assert.strictEqual(s.grade, Math.abs(s.score) >= 0.85 ? 'A+' : 'B'); assert.strictEqual(s.riskMult, s.grade === 'A+' ? 1 : 0.5);
-      assert.strictEqual(s.exp, bars[i].t + 13 * 5 * 60e3); }
-    const cross = BT.synthBars('EUR/JPY', 'M5', Date.UTC(2026, 1, 2), Date.UTC(2026, 2, 28), seed), atX = STRAT.prepare('sx', cross, 'M5', { sym: 'EUR/JPY' });
+      assert.strictEqual(s.exp, bars[i].t + 60e3 + 60 * 60e3); }
+    const cross = BT.synthBars('EUR/JPY', 'M1', Date.UTC(2026, 1, 2), Date.UTC(2026, 1, 6), seed), atX = STRAT.prepare('sx', cross, 'M1', { sym: 'EUR/JPY' });
     assert.strictEqual(cross.map((_, i) => atX(i)).filter(Boolean).length, 0, 'EUR/JPY to nie główna para');
   }
-  assert.ok(n >= 5, 'za mało sygnałów: ' + n);
+  assert.ok(n >= 20, 'za mało sygnałów: ' + n); assert.ok(hours.size >= 8, 'sygnały o różnych porach dnia (bez limitu godzin): ' + [...hours]);
 });
 
-test('scalping M5: macierz wejścia — kontekst VWAP+EMA 30, struktura (objęcie przy EMA21) 30, Stochastic z wyprzedania 25, zmienność 5; blokada pod VWAP', () => {
-  // trend wzrostowy w oknie 14–18 PL, korekta do EMA21 ze spadkiem Stochastic < 20, potem objęcie wzrostowe
-  const t0 = MARKET.at('Europe/Warsaw', 2026, 11, 15, 8, 0), bars = []; let px = 1.1000;
-  for (let k = 0; k < 90; k++) { const c = px + 0.00006 + 0.00002 * Math.sin(k); bars.push({ t: t0 + k * M5x, o: px, h: Math.max(px, c) + 0.00003, l: Math.min(px, c) - 0.00003, c }); px = c; }
-  for (let k = 0; k < 4; k++) { const c = px - 0.00012; bars.push({ t: t0 + bars.length * M5x, o: px, h: px + 0.00002, l: c - 0.00002, c }); px = c; }
-  const M = STRAT.sxModel(bars, 'M5', { sym: 'EUR/USD' }), j = bars.length - 1, e21 = M.e21[j];
-  const lo = Math.min(bars[j].l, e21 - 0.00002), o = bars[j].c - 0.00001, c = bars[j].o + 0.00008;
-  bars.push({ t: t0 + bars.length * M5x, o, h: c + 0.00002, l: lo, c });
-  const M2 = STRAT.sxModel(bars, 'M5', { sym: 'EUR/USD' }), i = bars.length - 1, s = M2.score(i, 1);
-  assert.ok(MARKET.local('Europe/Warsaw', bars[i].t).min >= 14 * 60, 'w oknie');
-  assert.strictEqual(s.pts.ctx, 30, s.txt.ctx); assert.strictEqual(s.pts.str, 30, s.txt.str); assert.strictEqual(s.pts.vol, 5, s.txt.vol);
-  assert.ok(s.pts.mom === 25 || s.pts.mom === 0, s.txt.mom);
+test('scalping M1: macierz wejścia — struktura (objęcie przy EMA21) 35, kontekst VWAP+EMA200 25 albo 13, zmienność 7; blokada pod VWAP; o każdej porze', () => {
+  // trend wzrostowy na M1, korekta do EMA21, potem objęcie wzrostowe
+  const t0 = MARKET.at('Europe/Warsaw', 2026, 11, 15, 3, 0), bars = []; let px = 1.1000;
+  for (let k = 0; k < 400; k++) { const c = px + 0.00004 + 0.00002 * Math.sin(k); bars.push({ t: t0 + k * 60e3, o: px, h: Math.max(px, c) + 0.00007, l: Math.min(px, c) - 0.00007, c }); px = c; }
+  for (let k = 0; k < 5; k++) { const c = px - 0.00008; bars.push({ t: t0 + bars.length * 60e3, o: px, h: px + 0.00002, l: c - 0.00002, c }); px = c; }
+  const M = STRAT.sxModel(bars, 'M1', { sym: 'EUR/USD' }), j = bars.length - 1, e21 = M.e21[j];
+  const lo = Math.min(bars[j].l, e21 - 0.00002), o = bars[j].c - 0.00001, c = bars[j].o + 0.00006;
+  bars.push({ t: t0 + bars.length * 60e3, o, h: c + 0.00002, l: lo, c });
+  const M2 = STRAT.sxModel(bars, 'M1', { sym: 'EUR/USD' }), i = bars.length - 1, s = M2.score(i, 1);
+  assert.strictEqual(s.gates.length, 0, 'o 3:00 w nocy bramki otwarte: ' + s.gates);
+  assert.ok([13, 25].includes(s.pts.ctx), s.txt.ctx); assert.strictEqual(s.pts.str, 35, s.txt.str); assert.strictEqual(s.pts.vol, 7, s.txt.vol);
+  assert.ok([0, 8, 20].includes(s.pts.mom), s.txt.mom); assert.ok(s.pts.ctx === 13 || s.txt.ctx.includes('EMA200'));
   const sh = M2.score(i, -1); assert.strictEqual(sh.total, 0); assert.ok(sh.veto.some(v => v.includes('VWAP')), 'SPRZEDAJ nad VWAP = blokada');
-  // ta sama świeca poza oknem: bramka → 0
-  const early = bars.map(b => ({ ...b, t: b.t - 6 * 3600e3 })), s0 = STRAT.sxModel(early, 'M5', { sym: 'EUR/USD' }).score(i, 1);
-  assert.strictEqual(s0.total, 0); assert.ok(s0.gates.some(g => g.includes('14:00–18:00')));
 });
 
-test('scalping M5: macierz wyjścia — EMA21/VWAP 100, knot 45, Stochastic 30, brak ruchu 25; ≥ 75 całość, 50–74 połowa', () => {
+test('scalping M1: macierz wyjścia — EMA21/VWAP 100, knot 45, Stochastic 30, brak ruchu (4 świece) 25; ≥ 75 całość, 50–74 połowa', () => {
   const e = (o = {}) => ({ t: 0, o: 1.1, h: 1.101, l: 1.099, c: 1.1005, e21: 1.1, vwap: 1.099, wickBuy: false, wickSell: false, stBuy: false, stSell: false, ...o });
   assert.deepStrictEqual(STRAT.sxExit(e(), 'BUY').act, null);
   assert.strictEqual(STRAT.sxExit(e({ c: 1.0995 }), 'BUY').act, 'close', 'zamknięcie pod EMA21');
   assert.strictEqual(STRAT.sxExit(e({ e21: 1.098, c: 1.0985 }), 'BUY').act, 'close', 'zamknięcie pod VWAP');
   assert.strictEqual(STRAT.sxExit(e({ wickBuy: true }), 'BUY').act, null, 'sam knot 45');
   assert.strictEqual(STRAT.sxExit(e({ wickBuy: true, stBuy: true }), 'BUY').score, 75); assert.strictEqual(STRAT.sxExit(e({ wickBuy: true, stBuy: true }), 'BUY').act, 'close');
-  assert.strictEqual(STRAT.sxExit(e({ wickBuy: true }), 'BUY', { bars: 5, stale: 5 }).act, 'half', '45 + 25 = 70');
+  assert.strictEqual(STRAT.sxExit(e({ wickBuy: true }), 'BUY', { bars: 4, stale: 4 }).act, 'half', '45 + 25 = 70');
   assert.strictEqual(STRAT.sxExit(e({ stBuy: true }), 'BUY', { bars: 6, stale: 5 }).act, 'half', '30 + 25 = 55');
-  assert.strictEqual(STRAT.sxExit(e({ stBuy: true }), 'BUY', { bars: 6, stale: 4 }).act, null);
+  assert.strictEqual(STRAT.sxExit(e({ stBuy: true }), 'BUY', { bars: 6, stale: 3 }).act, null);
   assert.strictEqual(STRAT.sxExit(e({ wickBuy: true, stBuy: true }), 'SELL').act, 'close', 'SPRZEDAJ: cena nad EMA21 i VWAP');
   const T = { best: 1.1 }; STRAT.sxTrack(T, 'BUY', { h: 1.1002 }); STRAT.sxTrack(T, 'BUY', { h: 1.1001 }); STRAT.sxTrack(T, 'BUY', { h: 1.1001 });
   assert.deepStrictEqual([T.bars, T.stale, T.best], [3, 2, 1.1002]);
 });
-test('koszty: scalping pomija sygnał, gdy spread + prowizja > 20% SL; Signal Grid bez tego limitu', () => {
-  assert.strictEqual(STRAT.costOk('sx', 4, 1), false); assert.strictEqual(STRAT.costOk('sx', 6, 1), true);
+test('koszty: wybicie pomija sygnał, gdy spread + prowizja > 15% SL; scalping M1 i Signal Grid bez tego limitu', () => {
+  assert.strictEqual(STRAT.costOk('sx', 2.5, 1), true, 'scalping M1: bramka kosztów to spread ≤ 0,2 i ATR ≥ 1,2 (bez limitu udziału w SL)'); assert.strictEqual(STRAT.get('sx').maxSpread, 0.2);
   assert.strictEqual(STRAT.costOk('london', 10, 1.6), false); assert.strictEqual(STRAT.costOk('london', 12, 1.6), true);
   assert.strictEqual(STRAT.costOk('grid', 1, 100), true);
 });
 
-test('backtest scalpingu: macierz wyjścia (WYJŚCIE, połowa + stop na wejście), wyjście po czasie, spread > 0,3 pips = brak transakcji', () => {
-  const to = Date.UTC(2026, 3, 1), from = to - 50 * 86400e3; let all = 0, half = 0;
-  for (const seed of [3, 4, 9, 11]) {
-    const bars = BT.synthBars('EUR/USD', 'M5', from - 5 * 86400e3, to, seed), r = BT.run({ strat: 'sx', sym: 'EUR/USD', tf: 'M5', bars, spreadPips: 0.1, from });
+test('backtest scalpingu M1: macierz wyjścia (WYJŚCIE, połowa + stop na wejście), wyjście po czasie, spread > 0,2 pips = brak transakcji', () => {
+  const to = Date.UTC(2026, 3, 1), from = to - 14 * 86400e3; let all = 0, half = 0;
+  for (const seed of [3, 4, 9]) {
+    const bars = BT.synthBars('EUR/USD', 'M1', from - 2 * 86400e3, to, seed), r = BT.run({ strat: 'sx', sym: 'EUR/USD', tf: 'M1', bars, spreadPips: 0.1, from });
     assert.strictEqual(r.strat, 'sx'); all += r.A.all; assert.strictEqual(r.AT.all, 0, 'bez wariantu z trailingiem');
     for (const t of r.trades.A) { assert.ok(['TP', 'SL', 'CZAS', 'WYJŚCIE', 'KONIEC'].includes(t.res), t.res);
       const full = (t.exit - t.entry) * (t.side === 'BUY' ? 1 : -1) / 0.0001;
       if (Math.abs(t.gross - full) > 1e-6) half++; else assert.ok(Math.abs(t.pips - (full - t.comm)) < 1e-6); }
-    const r2 = BT.run({ strat: 'sx', sym: 'EUR/USD', tf: 'M5', bars, spreadPips: 0.5, from });
+    const r2 = BT.run({ strat: 'sx', sym: 'EUR/USD', tf: 'M1', bars, spreadPips: 0.3, from });
     assert.strictEqual(r2.A.all, 0); assert.strictEqual(r2.costly, r.signals - r.muted);
   }
-  assert.ok(all >= 5, 'za mało transakcji: ' + all);
-  const r = BT.run({ strat: 'sx', sym: 'EUR/USD', tf: 'M5', bars: BT.synthBars('EUR/USD', 'M5', from - 5 * 86400e3, to, 4), spreadPips: 0.1, from });
-  const csv = BT.summaryCsv([r], 'symulacja'); assert.ok(csv.includes('pominiete_koszt') && csv.split('\n')[1].startsWith('symulacja,Scalping M5,EUR/USD,M5'));
+  assert.ok(all >= 10, 'za mało transakcji: ' + all);
+  const r = BT.run({ strat: 'sx', sym: 'EUR/USD', tf: 'M1', bars: BT.synthBars('EUR/USD', 'M1', from - 2 * 86400e3, to, 4), spreadPips: 0.1, from });
+  const csv = BT.summaryCsv([r], 'symulacja'); assert.ok(csv.includes('pominiete_koszt') && csv.split('\n')[1].startsWith('symulacja,Scalping M1,EUR/USD,M1'));
 });
 
 test('backtest wybicia: najwyżej jedna transakcja dziennie na parę, wejście w oknie porannym', () => {
@@ -145,7 +142,7 @@ test('backtest wybicia: najwyżej jedna transakcja dziennie na parę, wejście w
 
 const mem = () => { const m = {}; return { getItem: k => m[k] ?? null, setItem: (k, v) => { m[k] = v; } }; };
 const jsig = (o = {}) => ({ sym: 'EUR/USD', side: 'BUY', price: 1.10002, bid: 1.1, ask: 1.10002, spread: 0.2, comm: 0.66, conf: 0.7, score: 0.5, atr: 0.0005, live: true,
-  sl: 1.09942, tp: 1.10092, slPips: 6, tpPips: 9, trendH4: true, passH4: true, muted: null, closed: false, tf: 'M5', strat: 'sx', ...o });
+  sl: 1.09942, tp: 1.10092, slPips: 6, tpPips: 9, trendH4: true, passH4: true, muted: null, closed: false, tf: 'M1', strat: 'sx', ...o });
 
 test('dziennik: każda strategia osobno, drogie sygnały pomijane, wyjście po czasie (CZAS)', async () => {
   J.store = mem(); J.load(); J.clear(); const now = Date.now();
@@ -174,7 +171,7 @@ test('handel: drogi sygnał pomijany, pozycja z limitem czasu zamykana po jego u
     closePosition: async (id, units) => { B.closes.push([id, units]); B.positions = B.positions.filter(p => p.id !== id); } };
   const T = createTrader({ dir: fs.mkdtempSync(path.join(os.tmpdir(), 'sgfx-s-')), broker: B, now: () => clock, confirm: async () => true });
   T.setSettings({ enabled: true, source: 'strat' }); // sygnał strategii (wejścia z sieci są domyślne)
-  const base = { id: 1, sym: 'EUR/USD', side: 'BUY', price: 1.10002, bid: 1.1, ask: 1.10002, conf: 0.7, sl: 1.09942, tp: 1.10092, slPips: 6, tpPips: 9, live: true, passH4: true, trendH4: true, muted: null, closed: false, strat: 'sx', stratName: 'Scalping M5' };
+  const base = { id: 1, sym: 'EUR/USD', side: 'BUY', price: 1.10002, bid: 1.1, ask: 1.10002, conf: 0.7, sl: 1.09942, tp: 1.10092, slPips: 6, tpPips: 9, live: true, passH4: true, trendH4: true, muted: null, closed: false, strat: 'sx', stratName: 'Scalping M1' };
   assert.match((await T.onSignal({ ...base, costly: true, costShare: 0.3 })).skip, /za drogo/);
   const r = await T.onSignal({ ...base, exp: NOW + 3600e3 }); assert.ok(r.ok, JSON.stringify(r));
   await T.poll(); assert.strictEqual(B.closes.length, 0);

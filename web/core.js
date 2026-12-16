@@ -7,7 +7,7 @@
    Sygnał jest sprawdzany tylko na zamkniętej świecy, tym samym kodem co backtest (shared/fx.js).
    Ocena na bieżąco (werdykty, sieć decyzyjna, ślad decyzji) liczona jest dodatkowo co sekundę z formującej się świecy, ale sama nie daje sygnału.
    Strategie (shared/strategies.js): wszystkie liczone są na każdej zamkniętej świecy swojego interwału (Swing H4 i wybicie
-   londyńskie na M15, scalping na M5). Sygnały wybranej strategii idą jako 'signal' (lista, wykres, powiadomienia, handel),
+   londyńskie na M15, scalping na M1). Sygnały wybranej strategii idą jako 'signal' (lista, wykres, powiadomienia, handel),
    sygnały pozostałych jako 'signal-bg' — tylko do dziennika, żeby każda strategia zbierała własne próbne transakcje.
 */
 const C = {
@@ -46,7 +46,7 @@ const SIM = (() => {
   for (const p of FX.PAIRS) {
     S.assets.push({ sym: p.sym, name: p.name, color: p.color, pip: p.pip, digits: p.digits, cost: { pip: p.pip, rate: FX.COMMISSION_RATE },
       bid: p.seed, ask: p.seed + p.spread * p.pip, mid: p.seed, spread: p.spread, spreadHist: [], dayOpen: p.seed,
-      bars: [], cur: null, m5: [], m5cur: null, m5LastT: 0, lastSig: {}, h4: [], h4cur: null, hist: [], ind: {}, score: 0, scoreHist: [], atr: 0, ev: null, trend: null,
+      bars: [], cur: null, m5: [], m5cur: null, m5LastT: 0, m1: [], m1LastT: 0, lastSig: {}, h4: [], h4cur: null, hist: [], ind: {}, score: 0, scoreHist: [], atr: 0, ev: null, trend: null,
       lastSignal: null, lastEvalT: 0, muted: null, open: true, drift: 0, regime: 'range', vol: p.vol, quoteT: 0 });
   }
   for (const a of S.assets) for (const k of INDICATORS) a.ind[k] = 0;
@@ -63,9 +63,9 @@ const SIM = (() => {
   function marketNow() { return Date.now(); }
   // sygnały wszystkich strategii danego interwału na zamkniętej świecy
   function checkTf(a, tf, tClose) {
-    for (const st of STRAT.forTf(tf)) check(a, st.id, tClose, tf === 'M5' ? a.m5 : a.bars, tf);
-    // Scalping M5: dane wyjścia z zamkniętej świecy M5 (macierz wyjścia w dzienniku i w handlu)
-    if (tf === 'M5' && STRAT.SX.syms.includes(a.sym)) { const z = STRAT.sxState(a.m5, { sym: a.sym }); a.sx = z; if (z) S.emit('sx-manage', { sym: a.sym, t: z.t, e: z.exit }); }
+    for (const st of STRAT.forTf(tf)) check(a, st.id, tClose, tf === 'M5' ? a.m5 : tf === 'M1' ? a.m1 : a.bars, tf);
+    // Scalping M1: dane wyjścia z zamkniętej świecy M1 (macierz wyjścia w dzienniku i w handlu)
+    if (tf === 'M1' && STRAT.SX.syms.includes(a.sym)) { const z = STRAT.sxState(a.m1, { sym: a.sym }); a.sx = z; if (z) S.emit('sx-manage', { sym: a.sym, t: z.t, e: z.exit }); }
   }
   function check(a, id, tClose, bars, tf) {
     if (id === 'grid' && tf === S.tf) refreshClosed(a);
@@ -113,6 +113,9 @@ const SIM = (() => {
       // M5 (scalping): osobna historia z mniejszą zmiennością, kończąca się na tej samej cenie
       const d5 = 5 * 60e3, v5 = a.vol / Math.sqrt(3); a.m5 = []; let q = px;
       for (let i = 0; i < 700; i++) { const c = q, o = c - gauss() * v5, h = Math.max(o, c) + Math.abs(gauss()) * v5 * 0.5, l = Math.min(o, c) - Math.abs(gauss()) * v5 * 0.5; a.m5.unshift({ t: simClock + n * d - (i + 1) * d5, o, h, l, c }); q = o; }
+      // M1 (scalping): historia 1500 świec, też kończąca się na tej samej cenie
+      const d1 = 60e3, v1 = a.vol / Math.sqrt(15); a.m1 = []; q = px;
+      for (let i = 0; i < 1500; i++) { const c = q, o = c - gauss() * v1, h = Math.max(o, c) + Math.abs(gauss()) * v1 * 0.5, l = Math.min(o, c) - Math.abs(gauss()) * v1 * 0.5; a.m1.unshift({ t: simClock + n * d - (i + 1) * d1, o, h, l, c }); q = o; }
       refreshClosed(a); preview(a);
     }
     simClock += n * d; simH4n = n % 16;
@@ -133,6 +136,10 @@ const SIM = (() => {
       if (!a.m5cur || a.m5cur.t !== t5) a.m5cur = { t: t5, o: a.bid, h: a.bid, l: a.bid, c: a.bid };
       a.m5cur.h = Math.max(a.m5cur.h, a.bid); a.m5cur.l = Math.min(a.m5cur.l, a.bid); a.m5cur.c = a.bid;
     }
+    // M1 w symulacji: każdy tick zamyka jedną świecę M1 (12 ticków na świecę M15, więc minuty 12–14 każdej M15 są pominięte)
+    { const k = (simTicks - 1) % per, t1 = bt + Math.floor(k * 15 / per) * 60e3;
+      for (const a of S.assets) { const p = a.m1[a.m1.length - 1], o = p ? p.c : a.bid;
+        a.m1.push({ t: t1, o, h: Math.max(o, a.bid), l: Math.min(o, a.bid), c: a.bid }); if (a.m1.length > 1500) a.m1.shift(); checkTf(a, 'M1', t1 + 60e3); } }
     if (simTicks % (per / 3) === 0) for (const a of S.assets) { // zamknięcie świecy M5
       if (!a.m5cur) continue; const t5 = a.m5cur.t; a.m5.push(a.m5cur); if (a.m5.length > 700) a.m5.shift(); a.m5cur = null; checkTf(a, 'M5', t5 + 5 * 60e3);
     }
@@ -173,7 +180,13 @@ const SIM = (() => {
       const a = S.asset(m.sym); if (!a || !Array.isArray(m.bars)) return;
       if (m.tf === 'H4') { a.h4 = m.bars.slice(-300); a.trend = FX.trendH4(a.h4); return; }
       if (m.tf === 'D1') { const b = m.bars[m.bars.length - 1]; if (b) a.dayOpen = b.o; return; }
-      if (m.tf === 'M5' && S.tf !== 'M5') { // scalping: osobny strumień świec M5
+      if (m.tf === 'M1' && S.tf !== 'M1') { // scalping: osobny strumień świec M1
+        const prev1 = a.m1LastT; a.m1 = m.bars.slice(-1500); const l1 = a.m1[a.m1.length - 1]; if (!l1) return;
+        if (!prev1) { a.m1LastT = l1.t; return; }
+        if (l1.t > prev1) { a.m1LastT = l1.t; if (Date.now() - (l1.t + 60e3) < 60e3) checkTf(a, 'M1', l1.t + 60e3); }
+        return;
+      }
+      if (m.tf === 'M5' && S.tf !== 'M5') { // osobny strumień świec M5 (CPR w sieci decyzyjnej)
         const prev5 = a.m5LastT; a.m5 = m.bars.slice(-700); const l5 = a.m5[a.m5.length - 1]; if (!l5) return;
         if (!prev5) { a.m5LastT = l5.t; return; }
         if (l5.t > prev5) { a.m5LastT = l5.t; const d5 = 5 * 60e3; if (Date.now() - (l5.t + d5) < d5) checkTf(a, 'M5', l5.t + d5); }
