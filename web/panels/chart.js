@@ -1,5 +1,7 @@
 /* Panel: Wykres — świece wybranej pary (ceny bid), dwie EMA z okresami zależnymi od interwału (CHART_TF.emaFor), znaczniki sygnałów,
-   linie SL/TP ostatniego sygnału, zlecenia oczekujące z konta (linia z przyciskiem ✕ = skasuj, z potwierdzeniem) i bieżące bid/ask. Zakładki u góry przełączają parę, drugi rząd — interwał wykresu
+   linie SL/TP ostatniego sygnału, zlecenia oczekujące z konta (linia z przyciskiem ✕ = skasuj, z potwierdzeniem) i bieżące bid/ask.
+   Otwarte pozycje z konta (SIM.W z procesu głównego): linia wejścia z wynikiem i przyciskiem ✕ (zamknij po cenie rynkowej, z potwierdzeniem)
+   oraz linie SL i TP, które można przeciągnąć myszą — po puszczeniu okienko potwierdzenia i zmiana u brokera (AmendPositionSLTP). Zakładki u góry przełączają parę, drugi rząd — interwał wykresu
    (1m…1M, shared/charttf.js). Interwał wykresu służy tylko do oglądania: sygnały liczą się dalej na interwałach strategii.
    15m to te same świece, na których działa Swing H4; inne interwały aplikacja pobiera z cTradera osobno
    (3h i 3D sklejone z H1 i D1), a w symulacji są wygenerowane. */
@@ -7,6 +9,12 @@
   let O, ctx, tabs, cwEl, last = 0, tf = CHART_TF.DEFAULT;
   // zlecenia oczekujące z konta cTrader (proces główny → SG_ORDERS); hits = miejsca przycisków ✕ z ostatniego rysowania
   let orders = [], hits = [], hover = null; const busy = new Set();
+  // pozycje: grips = linie SL/TP do przeciągania z ostatniego rysowania; drag = przeciągana linia; pend = wysłane zmiany (do potwierdzenia przez brokera)
+  let grips = [], drag2 = null, geom = null, lock = null; const pend = new Map(), closing = new Set();
+  const pkey = (id, kind) => id + '|' + kind;
+  SIM.on('wallet', W => { const P = (W && W.positions) || [];
+    for (const [k, v] of pend) { const [id, kind] = k.split('|'), p = P.find(x => String(x.id) === id); if (!p || (p[kind] != null && Math.abs(p[kind] - v.price) <= Math.abs(v.price) * 1e-6) || Date.now() - v.t > 15e3) pend.delete(k); }
+    for (const id of closing) if (!P.some(x => x.id === id)) closing.delete(id); });
   window.SG_ORDERS = list => { orders = Array.isArray(list) ? list : []; for (const id of busy) if (!orders.some(o => o.id === id)) busy.delete(id); draw(); };
   const N_MIN = 20, N_MAX = 350, cache = {}; let N = 90; // N: ile świec widać (kółko myszy nad wykresem zmienia)
   try { const v = +localStorage.getItem('sgfx-wykres-n'); if (v >= N_MIN && v <= N_MAX) N = v; } catch (e) {}
@@ -92,13 +100,20 @@
     const sig = SIM.signals.find(s => s.sym === a.sym);
     let lo = Math.min(...bars.map(b => b.l)), hi = Math.max(...bars.map(b => b.h));
     const tEnd = bars[bars.length - 1].t, inView = s => sigAt(s) >= t0 && sigAt(s) <= tEnd;
-    if (sig && inView(sig)) { lo = Math.min(lo, sig.sl, sig.tp); hi = Math.max(hi, sig.sl, sig.tp); }
+    // otwarte pozycje tej pary z konta (tylko na prawdziwych danych); gdy są, linie SL/TP ostatniego sygnału chowamy, żeby się nie myliły
+    const W = SIM.W, poss = SIM.mode === 'live' && W && W.connected ? (W.positions || []).filter(p => p.sym === a.sym && p.price > 0) : [];
+    const lvl = (p, kind) => drag2 && drag2.id === p.id && drag2.kind === kind ? drag2.price : pend.has(pkey(p.id, kind)) ? pend.get(pkey(p.id, kind)).price : p[kind];
+    const sigLines = sig && inView(sig) && !poss.length;
+    if (sigLines) { lo = Math.min(lo, sig.sl, sig.tp); hi = Math.max(hi, sig.sl, sig.tp); }
     if (live0) { lo = Math.min(lo, a.bid); hi = Math.max(hi, a.ask); }
     // zlecenia oczekujące tej pary: bliskie mieszczą się w skali, dalekie rysujemy przy krawędzi ze strzałką
     const mine = SIM.mode === 'live' ? orders.filter(o => o.sym === a.sym && o.price > 0) : [], span0 = hi - lo;
     for (const o of mine) if (o.price >= lo - span0 && o.price <= hi + span0) { lo = Math.min(lo, o.price); hi = Math.max(hi, o.price); }
+    for (const p of poss) for (const v of [p.price, lvl(p, 'sl'), lvl(p, 'tp')]) if (v > 0 && v >= lo - span0 && v <= hi + span0) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+    if (drag2 && lock && lock.key === key) { lo = lock.lo; hi = lock.hi; } else lock = { key, lo, hi }; // skala stoi w miejscu w trakcie przeciągania
     const pad = (hi - lo) * 0.06 || a.pip, R = 64, L = 8, T = 8, B = 18, cw = (w - L - R) / N, HB = h - B;
-    const y = p => T + (hi + pad - p) / (hi - lo + 2 * pad) * (HB - T), x = i => L + (i + 0.5) * cw + (live0 ? N - bars.length : 0) * cw;
+    const y = p => T + (hi + pad - p) / (hi - lo + 2 * pad) * (HB - T);
+    geom = { T, HB, L, R, w, top: hi + pad, span: hi - lo + 2 * pad, digits: a.digits, sym: a.sym }; const x = i => L + (i + 0.5) * cw + (live0 ? N - bars.length : 0) * cw;
     // siatka
     ctx.font = '10px "JetBrains Mono",monospace'; ctx.fillStyle = C.dim; ctx.strokeStyle = C.grid; ctx.lineWidth = 1; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
     for (let k = 0; k <= 4; k++) { const p = lo - pad + (hi - lo + 2 * pad) * k / 4, yy = y(p); ctx.beginPath(); ctx.moveTo(L, yy); ctx.lineTo(w - R, yy); ctx.stroke(); ctx.fillText(p.toFixed(a.digits), w - R + 4, yy); }
@@ -116,30 +131,50 @@
       if (buy) { ctx.moveTo(x(i), yy - 6); ctx.lineTo(x(i) - 5, yy + 3); ctx.lineTo(x(i) + 5, yy + 3); } else { ctx.moveTo(x(i), yy + 6); ctx.lineTo(x(i) - 5, yy - 3); ctx.lineTo(x(i) + 5, yy - 3); }
       ctx.fill(); }
     // SL/TP ostatniego sygnału
-    if (sig && inView(sig)) { for (const [p, col, lab] of [[sig.tp, C.buy, 'TP'], [sig.sl, C.sell, 'SL'], [sig.price, C.ink, 'wejście']]) {
+    if (sigLines) { for (const [p, col, lab] of [[sig.tp, C.buy, 'TP'], [sig.sl, C.sell, 'SL'], [sig.price, C.ink, 'wejście']]) {
       ctx.strokeStyle = col; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(L, y(p)); ctx.lineTo(w - R, y(p)); ctx.stroke(); ctx.setLineDash([]);
       ctx.fillStyle = col; ctx.textAlign = 'left'; ctx.fillText(lab, L + 4, y(p) - 7); } }
-    // zlecenia oczekujące (tylko na prawdziwych danych): przerywana linia, opis i przycisk ✕ (kasowanie z potwierdzeniem)
-    const yTop = T + 8, yBot = HB - 8, bw = 18;
-    // opisy blisko siebie rozsuwamy (min. 17 px), linia zostaje na swojej cenie
-    const ly = new Map(); let prev = -1e9;
-    const ord = [...mine].sort((p, q) => y(p.price) - y(q.price));
-    for (const o of ord) { const v = Math.max(UI.clamp(y(o.price), yTop, yBot), prev + 17); ly.set(o.id, v); prev = v; }
-    prev = 1e9; for (const o of ord.reverse()) { const v = Math.min(ly.get(o.id), prev - 17, yBot); ly.set(o.id, v); prev = v; } // nie wychodź poza dół
+    // etykiety przy prawej krawędzi: zlecenia oczekujące (✕ = skasuj), pozycje (✕ = zamknij) oraz ich SL i TP (przeciągnij linię albo etykietę)
+    const yTop = T + 8, yBot = HB - 8, bw = 18, items = [], fmtU = u => Math.round(u).toLocaleString('pl-PL') + ' j.';
     for (const o of mine) {
-      const raw = y(o.price), yl = UI.clamp(raw, yTop, yBot), yy = ly.get(o.id), off = raw < yTop ? '↑ ' : raw > yBot ? '↓ ' : '', col = o.side === 'BUY' ? C.buy : C.sell, gone = busy.has(o.id);
-      ctx.globalAlpha = gone ? 0.45 : 1;
-      if (!off) { ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.setLineDash([2, 3]); ctx.beginPath(); ctx.moveTo(L, yl); ctx.lineTo(w - R, yl); ctx.stroke(); ctx.setLineDash([]); }
-      const size = o.lots != null ? (+o.lots.toFixed(2)).toLocaleString('pl-PL') + ' lot' : Math.round(o.units).toLocaleString('pl-PL') + ' j.';
-      const txt = `${off}${o.side === 'BUY' ? 'KUP' : 'SPRZEDAJ'} ${o.type === 'STOP_LIMIT' ? 'STOP LIMIT' : o.type} ${size} @ ${UI.px(a, o.price)}${gone ? ' · kasuję…' : ''}`;
-      ctx.font = '600 10px "JetBrains Mono",monospace'; const tw = ctx.measureText(txt).width + 10, bx = w - R - 4 - bw, lx = bx - 2 - tw;
-      ctx.fillStyle = '#0b101a'; ctx.fillRect(lx, yy - 8, tw, 16); ctx.strokeStyle = col; ctx.strokeRect(lx + 0.5, yy - 7.5, tw - 1, 15);
+      const gone = busy.has(o.id), size = o.lots != null ? (+o.lots.toFixed(2)).toLocaleString('pl-PL') + ' lot' : fmtU(o.units);
+      items.push({ raw: y(o.price), col: o.side === 'BUY' ? C.buy : C.sell, dash: [2, 3], dim: gone, btn: gone ? null : { type: 'order', id: o.id }, hov: 'o' + o.id,
+        txt: `${o.side === 'BUY' ? 'KUP' : 'SPRZEDAJ'} ${o.type === 'STOP_LIMIT' ? 'STOP LIMIT' : o.type} ${size} @ ${UI.px(a, o.price)}${gone ? ' · kasuję…' : ''}` });
+    }
+    for (const p of poss) {
+      const buy = p.side === 'BUY', shut = closing.has(p.id), pl = p.pnl == null ? '' : ` · ${p.pnl >= 0 ? '+' : '−'}${Math.abs(p.pnl).toLocaleString('pl-PL', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${W.ccy || ''}`;
+      items.push({ raw: y(p.price), col: buy ? C.buy : C.sell, dash: [], width: 1.4, dim: shut, btn: shut ? null : { type: 'close', id: p.id }, hov: 'p' + p.id,
+        txt: `${buy ? 'KUP' : 'SPRZEDAJ'} ${fmtU(p.units)} @ ${UI.px(a, p.price)}${pl}${shut ? ' · zamykam…' : ''}` });
+      for (const kind of ['sl', 'tp']) {
+        const v = lvl(p, kind); if (!(v > 0)) continue;
+        const dragging = drag2 && drag2.id === p.id && drag2.kind === kind, sent = pend.has(pkey(p.id, kind)), pp = SLTP.pips(p.side, p.price, v, a.pip);
+        const bad = dragging ? drag2.bad : null, K = kind.toUpperCase();
+        items.push({ raw: y(v), col: bad ? C.warn : kind === 'sl' ? C.sell : C.buy, dash: dragging ? [] : [6, 3], width: dragging ? 1.6 : 1, dim: shut, grip: shut || sent ? null : { id: p.id, kind, price: v, side: p.side },
+          txt: `⇕ ${K} ${UI.px(a, v)}${pp == null ? '' : ` · ${pp >= 0 ? '+' : '−'}${Math.abs(pp).toFixed(1).replace('.', ',')} p`}${bad ? ' · ' + bad : sent ? ' · wysyłam…' : dragging && p[kind] != null ? ` (było ${UI.px(a, p[kind])})` : ''}` });
+      }
+    }
+    // opisy blisko siebie rozsuwamy (min. 17 px), linia zostaje na swojej cenie
+    let prev = -1e9; const ord = [...items].sort((p, q) => p.raw - q.raw);
+    for (const it of ord) { it.ly = Math.max(UI.clamp(it.raw, yTop, yBot), prev + 17); prev = it.ly; }
+    prev = 1e9; for (const it of ord.reverse()) { it.ly = Math.min(it.ly, prev - 17, yBot); prev = it.ly; } // nie wychodź poza dół
+    grips = [];
+    for (const it of items) {
+      const out = it.raw < yTop ? '↑ ' : it.raw > yBot ? '↓ ' : '', yl = it.raw, yy = it.ly, col = it.col;
+      ctx.globalAlpha = it.dim ? 0.45 : 1;
+      if (!out) { ctx.strokeStyle = col; ctx.lineWidth = it.width || 1; ctx.setLineDash(it.dash); ctx.beginPath(); ctx.moveTo(L, yl); ctx.lineTo(w - R, yl); ctx.stroke(); ctx.setLineDash([]); ctx.lineWidth = 1; }
+      const txt = out + it.txt;
+      ctx.font = '600 10px "JetBrains Mono",monospace'; const tw = ctx.measureText(txt).width + 10, bx = w - R - 4 - bw, lx = (it.btn ? bx - 2 : w - R - 4) - tw;
+      const hot = it.grip && hover === 'g' + it.grip.id + it.grip.kind;
+      ctx.fillStyle = hot ? '#141c2b' : '#0b101a'; ctx.fillRect(lx, yy - 8, tw, 16); ctx.strokeStyle = col; ctx.strokeRect(lx + 0.5, yy - 7.5, tw - 1, 15);
       ctx.fillStyle = col; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(txt, lx + 5, yy + 0.5);
-      const on = hover === o.id && !gone;
-      ctx.fillStyle = on ? col : '#0b101a'; ctx.fillRect(bx, yy - 8, bw, 16); ctx.strokeStyle = col; ctx.strokeRect(bx + 0.5, yy - 7.5, bw - 1, 15);
-      ctx.fillStyle = on ? '#07090f' : col; ctx.textAlign = 'center'; ctx.fillText('✕', bx + bw / 2, yy + 0.5);
+      if (it.btn) {
+        const on = hover === it.hov;
+        ctx.fillStyle = on ? col : '#0b101a'; ctx.fillRect(bx, yy - 8, bw, 16); ctx.strokeStyle = col; ctx.strokeRect(bx + 0.5, yy - 7.5, bw - 1, 15);
+        ctx.fillStyle = on ? '#07090f' : col; ctx.textAlign = 'center'; ctx.fillText('✕', bx + bw / 2, yy + 0.5);
+        hits.push({ x0: bx, x1: bx + bw, y0: yy - 8, y1: yy + 8, ...it.btn, hov: it.hov });
+      }
+      if (it.grip && !out) grips.push({ ...it.grip, ly: yl, x0: lx, x1: lx + tw, y0: yy - 8, y1: yy + 8 });
       ctx.globalAlpha = 1;
-      if (!gone) hits.push({ x0: bx, x1: bx + bw, y0: yy - 8, y1: yy + 8, id: o.id });
     }
     ctx.font = '10px "JetBrains Mono",monospace'; ctx.textBaseline = 'middle';
     // bid / ask
@@ -152,7 +187,7 @@
       ctx.font = '600 10px "JetBrains Mono",monospace'; const tw = ctx.measureText(txt).width + 12; ctx.fillStyle = '#0b101acc'; ctx.fillRect(L, T, tw, 17);
       ctx.fillStyle = C.warn; ctx.textBaseline = 'middle'; ctx.fillText(txt, L + 6, T + 9); ctx.font = '10px "JetBrains Mono",monospace'; ctx.textBaseline = 'bottom';
     }
-    ctx.fillText(`${a.sym} · ${X.name}${note} · ${bars.length} świec · EMA${pf} ━ EMA${ps} ━ · ▲ KUP ▼ SPRZEDAJ (szare: wyciszone)${mine.length ? ' · ┅ zlecenia oczekujące (✕ = skasuj)' : ''}`, L, h - 2);
+    ctx.fillText(`${a.sym} · ${X.name}${note} · ${bars.length} świec · EMA${pf} ━ EMA${ps} ━ · ▲ KUP ▼ SPRZEDAJ (szare: wyciszone)${mine.length ? ' · ┅ zlecenia oczekujące (✕ = skasuj)' : ''}${poss.length ? ' · ━ pozycja (✕ zamknij · ⇕ SL/TP)' : ''}`, L, h - 2);
   }
   Panels.register('chart', {
     init(body) {
@@ -185,24 +220,44 @@
       }, { passive: false });
       // przycisk ✕ przy zleceniu oczekującym: potwierdzenie i kasowanie robi proces główny (okienko systemowe)
       const hitAt = e => { const r = cwEl.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top; return hits.find(k => px >= k.x0 - 2 && px <= k.x1 + 2 && py >= k.y0 - 2 && py <= k.y1 + 2); };
+      // linia SL/TP pozycji pod kursorem: ±5 px od linii w obszarze świec albo na jej etykiecie
+      const gripAt = e => { if (!geom) return null; const r = cwEl.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top;
+        return grips.find(g => px >= g.x0 && px <= g.x1 && py >= g.y0 && py <= g.y1) || grips.filter(g => px >= geom.L && px <= geom.w - geom.R && Math.abs(py - g.ly) <= 5).sort((p, q) => Math.abs(py - p.ly) - Math.abs(py - q.ly))[0] || null; };
+      const priceAt = py => { const G = geom; return +(G.top - (UI.clamp(py, G.T, G.HB) - G.T) / (G.HB - G.T) * G.span).toFixed(G.digits); };
       // przeciąganie myszą: w prawo = starsze świece, w lewo = nowsze
       let drag = null, moved = false;
-      cwEl.addEventListener('pointerdown', e => { if (e.button !== 0 || hitAt(e)) return; drag = { x: e.clientX, off }; moved = false; cwEl.setPointerCapture(e.pointerId); });
-      cwEl.addEventListener('pointermove', e => { if (!drag) return; const dx = e.clientX - drag.x; if (Math.abs(dx) > 3) moved = true; if (!moved) return;
+      cwEl.addEventListener('pointerdown', e => { if (e.button !== 0 || hitAt(e)) return; moved = false;
+        const g = gripAt(e); if (g && window.fx) { drag2 = { ...g, y0: e.clientY, sym: geom.sym, price: g.price, from: g.price, bad: null, moved: false }; cwEl.setPointerCapture(e.pointerId); draw(); return; }
+        drag = { x: e.clientX, off }; cwEl.setPointerCapture(e.pointerId); });
+      cwEl.addEventListener('pointermove', e => {
+        if (drag2) { if (Math.abs(e.clientY - drag2.y0) > 3) drag2.moved = moved = true; if (!drag2.moved) return;
+          const r = cwEl.getBoundingClientRect(), a = SIM.asset(drag2.sym); drag2.price = priceAt(e.clientY - r.top);
+          drag2.bad = a ? SLTP.check({ side: drag2.side, kind: drag2.kind, price: drag2.price, bid: a.bid, ask: a.ask, pip: a.pip }) : 'brak ceny'; draw(); return; }
+        if (!drag) return; const dx = e.clientX - drag.x; if (Math.abs(dx) > 3) moved = true; if (!moved) return;
         cwEl.style.cursor = 'grabbing'; const n = Math.max(0, drag.off + Math.round(dx / barPx())); if (n !== off) { off = n; draw(); } });
       const endDrag = () => { if (drag) { drag = null; cwEl.style.cursor = ''; } };
-      cwEl.addEventListener('pointerup', endDrag); cwEl.addEventListener('pointercancel', endDrag);
-      cwEl.addEventListener('mousemove', e => { if (drag) return; const k = hitAt(e), id = k ? k.id : null; cwEl.style.cursor = k ? 'pointer' : 'grab'; if (id !== hover) { hover = id; draw(); } });
+      // puszczenie linii SL/TP: niedozwolony albo niezmieniony poziom wraca na miejsce; inaczej potwierdzenie i zmiana robi proces główny
+      const endGrip = async (e, cancel) => { const g = drag2; drag2 = null; if (!g) return;
+        const a = SIM.asset(g.sym), tick = a ? 10 ** -a.digits : 1e-5;
+        if (cancel || !g.moved || g.bad || Math.abs(g.price - g.from) < tick / 2) { draw(); return; }
+        const k = pkey(g.id, g.kind); pend.set(k, { price: g.price, t: Date.now() }); draw();
+        let r = null; try { r = await window.fx.cmd('amend-position', { id: g.id, kind: g.kind, price: g.price }); } catch (err) { r = { error: err && err.message }; }
+        if (!r || !r.ok) pend.delete(k); draw(); }; // anulowane albo błąd: linia wraca (komunikat pokazuje pasek u góry)
+      cwEl.addEventListener('pointerup', e => { endDrag(); endGrip(e, false); }); cwEl.addEventListener('pointercancel', e => { endDrag(); endGrip(e, true); });
+      document.addEventListener('keydown', e => { if (e.key === 'Escape' && drag2) { drag2.bad = 'anulowano'; draw(); } }); // Esc w trakcie: puszczenie nic nie zmieni
+      cwEl.addEventListener('mousemove', e => { if (drag) return; if (drag2) { cwEl.style.cursor = 'ns-resize'; return; }
+        const k = hitAt(e), g = k ? null : gripAt(e), id = k ? k.hov : g ? 'g' + g.id + g.kind : null; cwEl.style.cursor = k ? 'pointer' : g ? 'ns-resize' : 'grab'; if (id !== hover) { hover = id; draw(); } });
       cwEl.addEventListener('mouseleave', () => { if (hover != null) { hover = null; cwEl.style.cursor = ''; draw(); } });
       cwEl.addEventListener('click', async e => {
         if (moved) { moved = false; return; } // koniec przeciągania to nie kliknięcie
-        const k = hitAt(e); if (!k || busy.has(k.id) || !window.fx) return;
-        e.stopPropagation(); busy.add(k.id); draw();
-        let r = null; try { r = await window.fx.cmd('cancel-order', { id: k.id }); } catch (err) { r = { error: err && err.message }; }
-        if (!r || !r.ok) { busy.delete(k.id); draw(); } // anulowane albo błąd (komunikat pokazuje pasek u góry); po sukcesie linia znika z listą zleceń
+        const k = hitAt(e); if (!k || !window.fx) return;
+        const set = k.type === 'close' ? closing : busy; if (set.has(k.id)) return;
+        e.stopPropagation(); set.add(k.id); draw();
+        let r = null; try { r = await window.fx.cmd(k.type === 'close' ? 'close-position' : 'cancel-order', { id: k.id }); } catch (err) { r = { error: err && err.message }; }
+        if (!r || !r.ok) { set.delete(k.id); draw(); } // anulowane albo błąd (komunikat pokazuje pasek u góry); po sukcesie linia znika z listą zleceń / pozycji
       });
-      cwEl.addEventListener('dblclick', e => { if (hitAt(e)) return; if (off) off = 0; else N = 90; draw(); try { localStorage.setItem('sgfx-wykres-n', N); } catch (err) {} });
-      cwEl.title = 'Kółko myszy: przybliż / oddal · przeciągnij albo Shift + kółko (gest w poziomie): przewiń w czasie · dwuklik: wróć do teraz, drugi dwuklik: domyślna wielkość · ✕ przy zleceniu oczekującym: skasuj';
+      cwEl.addEventListener('dblclick', e => { if (hitAt(e) || gripAt(e)) return; if (off) off = 0; else N = 90; draw(); try { localStorage.setItem('sgfx-wykres-n', N); } catch (err) {} });
+      cwEl.title = 'Kółko myszy: przybliż / oddal · przeciągnij albo Shift + kółko (gest w poziomie): przewiń w czasie · dwuklik: wróć do teraz, drugi dwuklik: domyślna wielkość · ✕ przy zleceniu oczekującym: skasuj · pozycja: przeciągnij linię SL albo TP, ✕ = zamknij (zawsze z potwierdzeniem)';
       mark(); UI.onFocus(() => { off = 0; mark(); draw(); });
     },
     frame(now) { if (now - last > 250) { last = now; draw(); } }

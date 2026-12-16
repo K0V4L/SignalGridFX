@@ -138,3 +138,18 @@ test('EMA wg interwału (tabela użytkownika): sieć i wykres mają te same okre
   assert.ok(FX.trendEma(up.map(b => ({ ...b, c: 2 - b.c, o: 2 - b.o, h: 2 - b.l, l: 2 - b.h })), 'M15').v < -0.5);
   assert.strictEqual(FX.trendEma(up.slice(0, 20), 'M15'), null);
 });
+
+test('SL/TP z wykresu: strona ceny i zapas 0,2 pipsa; pipsy od wejścia', () => {
+  const SLTP = require('../shared/sltp.js'), q = { bid: 1.1, ask: 1.10002, pip: 0.0001 };
+  assert.strictEqual(SLTP.check({ side: 'BUY', kind: 'sl', price: 1.0990, ...q }), null);
+  assert.match(SLTP.check({ side: 'BUY', kind: 'sl', price: 1.09999, ...q }), /poniżej ceny bid/);
+  assert.strictEqual(SLTP.check({ side: 'BUY', kind: 'tp', price: 1.1003, ...q }), null);
+  assert.match(SLTP.check({ side: 'BUY', kind: 'tp', price: 1.09990, ...q }), /powyżej ceny bid/);
+  assert.strictEqual(SLTP.check({ side: 'SELL', kind: 'sl', price: 1.1003, ...q }), null);
+  assert.match(SLTP.check({ side: 'SELL', kind: 'sl', price: 1.10003, ...q }), /powyżej ceny ask/);
+  assert.strictEqual(SLTP.check({ side: 'SELL', kind: 'tp', price: 1.0990, ...q }), null);
+  assert.match(SLTP.check({ side: 'SELL', kind: 'tp', price: 1.1001, ...q }), /poniżej ceny ask/);
+  assert.match(SLTP.check({ side: 'BUY', kind: 'sl', price: 1.09, bid: 0, ask: 0, pip: 0.0001 }), /brak bieżącej ceny/);
+  assert.strictEqual(+SLTP.pips('BUY', 1.1, 1.0985, 0.0001).toFixed(1), -15); assert.strictEqual(+SLTP.pips('SELL', 150, 149.7, 0.01).toFixed(1), 30);
+  assert.strictEqual(SLTP.round(1.123456, 5), 1.12346);
+});

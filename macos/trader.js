@@ -206,7 +206,7 @@ function createTrader({ dir, broker, confirm = async () => false, notify = () =>
   const rt = new Map(); // stan w pamięci: trwające wysyłki i błędy (nie zapisywany)
   function trailTick({ sym, bid, ask }) {
     const c = trailCfg(); if (!c.on || !(bid > 0 && ask > 0) || !broker.connected()) return;
-    for (const p of appPositions()) { if (p.sym !== sym) continue; const T = st.trail[p.id]; if (!T) continue;
+    for (const p of appPositions()) { if (p.sym !== sym) continue; const T = st.trail[p.id]; if (!T || T.manual) continue;
       TRAIL.update(T, p.side === 'BUY' ? bid : ask, c); amendTrail(p, T, bid, ask).catch(() => {}); }
   }
   async function amendTrail(p, T, bid, ask) {
@@ -228,6 +228,21 @@ function createTrader({ dir, broker, confirm = async () => false, notify = () =>
     } finally { R.busy = false; }
   }
   broker.on('tick', trailTick);
+
+  // ręczna zmiana SL/TP z wykresu (dowolna pozycja na koncie, także otwarta ręcznie). Przesunięcie SL pozycji aplikacji
+  // wyłącza dla niej trailing stop (T.manual), żeby nie cofnął ustawienia użytkownika przy następnym ticku. TP nie rusza trailingu.
+  async function amendManual(id, sl, tp) {
+    const p = (broker.positions || []).find(x => x.id === Number(id)); if (!p) throw new Error('Tej pozycji już nie ma');
+    await broker.amendSLTP(p.id, sl == null ? undefined : sl, tp == null ? undefined : tp);
+    const T = st.trail[p.id], slMoved = sl !== p.sl, paused = !!(T && slMoved && !T.manual && trailCfg().on);
+    if (T && slMoved) { T.manual = true; T.sent = sl; }
+    const what = [slMoved ? `SL ${p.sl == null ? 'brak' : p.sl} → ${sl}` : '', tp !== p.tp ? `TP ${p.tp == null ? 'brak' : p.tp} → ${tp}` : ''].filter(Boolean).join(', ');
+    p.sl = sl; p.tp = tp;
+    hist('ręcznie', `${p.sym}: ${what || 'bez zmian'} (z wykresu)${paused ? '. Trailing stop tej pozycji wyłączony.' : ''}`, { sym: p.sym });
+    changed(); return { ok: true, paused };
+  }
+  // czy trailing stop prowadzi tę pozycję (do opisu w okienku potwierdzenia)
+  const trailActive = id => { const T = st.trail[Number(id)]; return !!(T && !T.manual && trailCfg().on); };
 
   function setSettings(patch = {}) {
     const s = st.settings, a = acct();
@@ -272,7 +287,7 @@ function createTrader({ dir, broker, confirm = async () => false, notify = () =>
   function status() {
     rollDay(); const d = dayPnl(), a = acct();
     return { settings: { ...st.settings }, gates: gates(), asking, account: a ? { id: a.id, login: a.login, isLive: a.isLive, ccy: broker.ccy, balance: broker.balance } : null,
-      positions: appPositions().map(p => { const T = st.trail[p.id]; return { ...p, upnl: upnl(p), trail: T ? { be: T.be, stop: T.stop } : null }; }), trail: trailCfg(), others: (broker.positions || []).filter(p => p.label !== LABEL).length,
+      positions: appPositions().map(p => { const T = st.trail[p.id]; return { ...p, upnl: upnl(p), trail: T ? { be: T.be, stop: T.stop, manual: !!T.manual } : null }; }), trail: trailCfg(), others: (broker.positions || []).filter(p => p.label !== LABEL).length,
       day: { ...d, limit: (st.day.startBalance || broker.balance || 0) * st.settings.dailyLossPct / 100, halted: st.day.halted }, history: st.history.slice(0, 120), connected: broker.connected() };
   }
   // Portfel: stan całego konta (także pozycje otwarte ręcznie). Kapitał = saldo + wynik otwartych pozycji (z prowizją i swapem).
@@ -297,7 +312,7 @@ function createTrader({ dir, broker, confirm = async () => false, notify = () =>
       free: equity == null ? null : equity - margin, level: margin > 0 && equity != null ? equity / margin * 100 : null, leverage: broker.leverage || null,
       positions, missing, day: { pnl: d.pnl, limit: (st.day.startBalance || balance || 0) * st.settings.dailyLossPct / 100, halted: st.day.halted }, t: now() };
   }
-  return { onSignal, setSettings, kill, poll, expire, status, wallet, size, trailCfg, trailTick, _st: () => st, LABEL, GATE };
+  return { onSignal, setSettings, kill, poll, expire, status, wallet, size, trailCfg, trailTick, amendManual, trailActive, _st: () => st, LABEL, GATE };
 }
 
 module.exports = { createTrader, DEF, CAP, GATE, LABEL, ROT, SOURCES, LIVE_LEV };

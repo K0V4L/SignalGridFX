@@ -118,3 +118,24 @@ test('handel: SL u brokera przesuwany przez AmendPositionSLTP (z TP), tylko w st
   // pozycja zamknięta → stan trailingu sprzątany
   B.positions = []; await T.expire(); assert.deepStrictEqual(T._st().trail, {});
 });
+
+test('wykres: ręczne przesunięcie SL wyłącza trailing tej pozycji, TP z wykresu go nie rusza', async () => {
+  const B = stub(), T = createTrader({ dir: fs.mkdtempSync(path.join(os.tmpdir(), 'sgfx-tr-')), broker: B, now: () => B.clock.get(), confirm: async () => true });
+  T.setSettings({ enabled: true });
+  await T.onSignal({ id: 1, src: 'net', sym: 'EUR/USD', side: 'BUY', price: 1.10002, conf: 0.7, sl: 1.09852, tp: 1.10452, atr: 0.001, live: true, passH4: true, trendH4: true });
+  assert.ok(T.trailActive(77));
+  // TP z wykresu: SL bez zmian, trailing dalej działa
+  let r = await T.amendManual(77, 1.09852, 1.106); assert.deepStrictEqual(r, { ok: true, paused: false });
+  assert.deepStrictEqual(B.amends.at(-1), [77, 1.09852, 1.106]); assert.ok(T.trailActive(77));
+  // SL z wykresu (luźniej niż trailing by chciał): trailing wyłączony, kolejne ticki nie cofają ustawienia
+  r = await T.amendManual(77, 1.0975, 1.106); assert.deepStrictEqual(r, { ok: true, paused: true });
+  assert.ok(!T.trailActive(77)); const n = B.amends.length;
+  B.clock.add(6000); await tick(B, T, 1.1040); B.clock.add(6000); await tick(B, T, 1.1050);
+  assert.strictEqual(B.amends.length, n, 'trailing nie wysyła nowych SL');
+  assert.ok(T.status().history.some(h => h.kind === 'ręcznie' && /Trailing stop tej pozycji wyłączony/.test(h.text)));
+  assert.strictEqual(T.status().positions[0].trail.manual, true);
+  // pozycja otwarta ręcznie (bez etykiety aplikacji) też da się zmienić
+  B.positions.push({ id: 88, sym: 'EUR/USD', side: 'SELL', units: 1000, price: 1.1, sl: 1.102, tp: null, label: '' });
+  r = await T.amendManual(88, 1.1015, null); assert.ok(r.ok); assert.deepStrictEqual(B.amends.at(-1), [88, 1.1015, undefined]);
+  await assert.rejects(T.amendManual(99, 1, 2), /już nie ma/);
+});
