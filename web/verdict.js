@@ -207,7 +207,15 @@ const VERD = (() => {
     if (Z && (o.paStructT !== Z.t)) { o.paStructT = Z.t; S.emit('pa-manage', { sym: a.sym, t: Date.now(), struct: Z.struct, h1trend: Z.h1trend }); }
     return o;
   }
+  // instrumenty dodatkowe (inne pary, surowce, indeksy) tylko w profilach Swing H4 i Price Action (prośba użytkownika 16.12.2026)
+  const EXTRA_PROF = ['swing', 'pa'];
+  V.extraOk = () => EXTRA_PROF.includes(prof.id);
   function evalAsset(S, a) {
+    if (a.extra && !EXTRA_PROF.includes(prof.id)) { const o = st(a.sym);
+      o.verdict = 0; o.decision = 'POMIŃ'; o.agents = Object.fromEntries(AG.map(g => [g.id, 0]).concat([['router', 0]])); o.parts = {}; o.offProfile = true; o.probs = { tp: 0, sl: 0, none: 1 }; o.armed = false; o.grade = null;
+      o.inputs = { sprR: 0, score: a.score, vscore: 0, x: {}, xTxt: {}, vwapVol: false, prof: prof.id };
+      o.reason = `${a.sym}: instrument dodatkowy — tylko w strategiach Swing H4 i Price Action`; return o; }
+    st(a.sym).offProfile = false;
     if (prof.id === 'pa') return evalPA(S, a, st(a.sym));
     if (prof.id === 'sx') return evalSx(S, a, st(a.sym));
     const o = st(a.sym), P = prof, I = P.trend ? { ...a.ind, Trend: m15Trend(a) } : a.ind, now = Date.now();
@@ -370,7 +378,7 @@ const VERD = (() => {
   V.NET = NET;
   V.strengths = () => { const m = {}; for (const k in V.by) m[k] = { v: V.by[k].verdict, dir: V.by[k].dir, dec: V.by[k].decision }; return m; };
   function push(S, e) { e.time = new Date(); V.log.unshift(e); if (V.log.length > 150) V.log.pop(); S.emit('vlog', e); }
-  V.list = () => Object.values(V.by).sort((x, y) => y.verdict - x.verdict);
+  V.list = () => Object.values(V.by).filter(o => !o.offProfile && SIM.asset(o.sym)).sort((x, y) => y.verdict - x.verdict); // bez instrumentów dodatkowych poza Swing H4 / PA
   SIM.on('strategy', id => setProfile(id));
   setProfile(SIM.strategy);
   SIM.on('tick', S => { if (S.t - V.lastT < 1 && V.lastT >= 0) return; V.lastT = S.t; for (const a of S.assets) evalAsset(S, a); S.emit('verdict', V); });

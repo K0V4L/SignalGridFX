@@ -26,13 +26,17 @@
   function at(tz, y, m, d, hh, mm) { let t = Date.UTC(y, m, d, hh, mm); for (let i = 0; i < 2; i++) t = Date.UTC(y, m, d, hh, mm) - tzOffset(tz, t) * 60000; return t; }
 
   const NY = 'America/New_York';
+  // Metale, surowce i indeksy (CFD) mają codzienną przerwę 17:00–18:00 NY — założenie dla instrumentów dodatkowych (16.12.2026).
+  // Indeksy europejskie i azjatyckie mają u brokera dłuższe przerwy; wtedy po prostu nie przychodzą ceny ani świece, a zlecenie odrzuci broker.
+  const NON_FX = /^(XAU|XAG|XTI|XBR|XNG)\/|^[A-Z]{2,3}\d{2,3}$|^USTEC$/;
+  const DAILY_BREAK = sym => NON_FX.test(String(sym));
   // Czy rynek jest otwarty dla pary w chwili t
   function isOpen(sym, t) {
     const L = local(NY, t);
     if (L.dow === 6) return false;                            // sobota
     if (L.dow === 5 && L.min >= 17 * 60) return false;        // piątek od 17:00 NY
     if (L.dow === 0 && L.min < 17 * 60) return false;         // niedziela do 17:00 NY
-    if (sym === 'XAU/USD' && L.min >= 17 * 60 && L.min < 18 * 60) return false; // codzienna przerwa złota
+    if (DAILY_BREAK(sym) && L.min >= 17 * 60 && L.min < 18 * 60) return false; // codzienna przerwa złota, srebra, ropy, gazu i indeksów
     return true;
   }
   // najbliższe otwarcie rynku (dla tekstu „otwarcie za …”)
@@ -83,7 +87,9 @@
     }
     return out;
   }
-  const ccysOf = sym => { const [a, b] = sym.split('/'); return [a, b].filter(c => c !== 'XAU'); };
+  // waluty, których dane makro wyciszają instrument: para walutowa → obie waluty; metal/surowiec → waluta kwotowania; indeks → waluta indeksu
+  const INDEX_CCY = { US500: 'USD', US30: 'USD', USTEC: 'USD', DE40: 'EUR', UK100: 'GBP', JP225: 'JPY' };
+  const ccysOf = sym => { const [a, b] = String(sym).split('/'); if (!b) return [INDEX_CCY[a] || 'USD']; return [a, b].filter(c => !/^X(AU|AG|TI|BR|NG)$/.test(c)); };
   // Czy sygnał pary jest wyciszony w chwili t. Zwraca wydarzenie albo null.
   function mutedBy(sym, t, events, before = 15, after = 15) {
     const cs = ccysOf(sym);

@@ -14,7 +14,12 @@ const C = {
   bg: '#07090f', panel: '#0c1019', grid: '#1a2130', line: '#243047', ink: '#d7e0ef', dim: '#6c7a93',
   buy: '#37e2a6', sell: '#ff5d73', accent: '#8f7bff', warn: '#ffcc4d', cyan: '#4cc9f0', asset: {}
 };
-for (const p of FX.PAIRS) C.asset[p.sym] = p.color;
+for (const p of FX.PAIRS.concat(FX.EXTRA)) C.asset[p.sym] = p.color;
+// Instrumenty dodatkowe wybrane przez użytkownika (FX.EXTRA, tylko Swing H4 i Price Action). W aplikacji listę podaje proces główny
+// w adresie strony (?x=US500,XTI/USD), poza aplikacją zapamiętuje ją przeglądarka. Zmiana listy przeładowuje stronę.
+const SG_EXTRAS = (() => { let v = null;
+  try { const q = new URLSearchParams(location.search); if (q.has('x')) v = q.get('x'); else if (!window.fx) v = localStorage.getItem('sgfx-instrumenty'); } catch (e) {}
+  return FX.extrasFrom(v); })();
 const rnd = (a = 0, b = 1) => a + Math.random() * (b - a);
 const gauss = () => { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -43,8 +48,10 @@ const SIM = (() => {
   S.schedTick = schedTick;
   const dur = () => FX.TF_MIN[S.tf] * 60e3; // czas świecy (w symulacji tylko na osi wykresu)
   let sid = 1000;
-  for (const p of FX.PAIRS) {
-    S.assets.push({ sym: p.sym, name: p.name, color: p.color, pip: p.pip, digits: p.digits, cost: { pip: p.pip, rate: FX.COMMISSION_RATE },
+  S.extras = SG_EXTRAS.slice(); S.missing = [];
+  for (const p of FX.PAIRS.concat(SG_EXTRAS.map(FX.pair))) {
+    S.assets.push({ sym: p.sym, name: p.name, color: p.color, pip: p.pip, digits: p.digits, cost: { pip: p.pip, rate: p.rate != null ? p.rate : FX.COMMISSION_RATE },
+      extra: !!p.extra, kind: p.kind || 'fx', label: p.label || '',
       bid: p.seed, ask: p.seed + p.spread * p.pip, mid: p.seed, spread: p.spread, spreadHist: [], dayOpen: p.seed,
       bars: [], cur: null, m5: [], m5cur: null, m5LastT: 0, m1: [], m1LastT: 0, lastSig: {}, h4: [], h4cur: null, hist: [], ind: {}, score: 0, scoreHist: [], atr: 0, ev: null, trend: null,
       lastSignal: null, lastEvalT: 0, muted: null, open: true, drift: 0, regime: 'range', vol: p.vol, quoteT: 0 });
@@ -63,7 +70,7 @@ const SIM = (() => {
   function marketNow() { return Date.now(); }
   // sygnały wszystkich strategii danego interwału na zamkniętej świecy
   function checkTf(a, tf, tClose) {
-    for (const st of STRAT.forTf(tf)) check(a, st.id, tClose, tf === 'M5' ? a.m5 : tf === 'M1' ? a.m1 : a.bars, tf);
+    for (const st of STRAT.forTf(tf)) if (STRAT.allows(st.id, a.sym)) check(a, st.id, tClose, tf === 'M5' ? a.m5 : tf === 'M1' ? a.m1 : a.bars, tf);
     // Scalping M1: dane wyjścia z zamkniętej świecy M1 (macierz wyjścia w dzienniku i w handlu)
     if (tf === 'M1' && STRAT.SX.syms.includes(a.sym)) { const z = STRAT.sxState(a.m1, { sym: a.sym }); a.sx = z; if (z) S.emit('sx-manage', { sym: a.sym, t: z.t, e: z.exit }); }
   }
@@ -165,7 +172,15 @@ const SIM = (() => {
     if (!m || !m.type) return;
     if (m.type === 'status') { S.conn = m; S.account = m.account || null; S.emit('status', m); return; }
     if (m.type === 'calendar') { setEvents(m.events || [], m.src || 'kalendarz', m.updated || Date.now()); return; }
-    if (m.type === 'symbols') { for (const x of m.list || []) { const a = S.asset(x.sym); if (a) { a.cost = { pip: x.pip || a.pip, rate: x.rate != null ? x.rate : FX.COMMISSION_RATE, commissionPipsRT: x.commissionPipsRT != null ? x.commissionPipsRT : undefined, src: x.src }; if (x.digits) a.digits = x.digits; if (x.pip) a.pip = x.pip; } } return; }
+    if (m.type === 'symbols') {
+      for (const x of m.list || []) { const a = S.asset(x.sym); if (!a) continue; const P = FX.pair(a.sym);
+        a.cost = { pip: x.pip || a.pip, rate: x.rate != null ? x.rate : P.rate != null ? P.rate : FX.COMMISSION_RATE, commissionPipsRT: x.commissionPipsRT != null ? x.commissionPipsRT : undefined, src: x.src };
+        if (x.digits) a.digits = x.digits; if (x.pip) a.pip = x.pip;
+        if (a.extra) { if (x.pip) P.pip = x.pip; if (x.digits) P.digits = x.digits; } } // instrumenty dodatkowe: pip i cyfry z cTradera
+      // instrumenty dodatkowe, których broker nie ma na koncie: usunięte z listy (bez nich strona nie przeszłaby na dane na żywo)
+      if (Array.isArray(m.list) && m.list.length && !m.partial) { const have = new Set(m.list.map(x => x.sym)), gone = S.assets.filter(a => a.extra && !have.has(a.sym)).map(a => a.sym);
+        if (gone.length && S.mode === 'init') { S.assets = S.assets.filter(a => !gone.includes(a.sym)); S.missing = gone; S.emit('instruments', S); } }
+      return; }
     if (S.mode === 'sim') return;
     if (m.type === 'tick') {
       const a = S.asset(m.sym); if (!a) return;

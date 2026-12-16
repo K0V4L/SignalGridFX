@@ -22,7 +22,19 @@ const log = (...a) => { if (!app.isPackaged || process.env.SG_DEBUG) console.log
 let win, broker, trader, calendar, tradeWin, tokenWin, lastBacktest = null, btRunning = false;
 const page = js => win && !win.isDestroyed() && win.webContents.executeJavaScript(js).catch(() => {});
 const toPage = m => { if (win && !win.isDestroyed()) win.webContents.send('fx:event', m); };
-function load() { win.loadFile(path.join(__dirname, 'app', 'index.html'), { hash: cfg.source }); }
+const FX = require('./shared/fx.js');
+// instrumenty dodatkowe (prośba użytkownika 16.12.2026): lista w ustawieniach, strona dostaje ją w adresie (?x=…), broker subskrybuje te symbole
+const extras = () => FX.extrasFrom(cfg.extras || []);
+function load() { win.loadFile(path.join(__dirname, 'app', 'index.html'), { hash: cfg.source, query: { x: extras().join(',') } }); }
+// zmiana listy instrumentów: zapis, ponowne połączenie z cTraderem (nowe subskrypcje) i przeładowanie strony. Otwarte pozycje zostają u brokera z SL/TP.
+function setExtras(list) {
+  const next = FX.extrasFrom(Array.isArray(list) ? list : []), prev = extras();
+  if (next.join(',') === prev.join(',')) return { ok: true, list: next, same: true };
+  cfg.extras = next; save(); log('instrumenty dodatkowe', next.join(', ') || 'brak');
+  if (broker && broker.state !== 'off' && broker.state !== 'need-app' && broker.state !== 'need-login') broker.start();
+  setTimeout(load, 150);
+  return { ok: true, list: next };
+}
 function setSource(id) { cfg.source = id; save(); load(); buildMenu(); }
 
 // ===== cTrader, kalendarz, handel =====
@@ -30,7 +42,7 @@ function initServices() {
   if (process.env.SG_PLAINTEXT_KEYCHAIN && safeStorage.setUsePlainTextEncryption) safeStorage.setUsePlainTextEncryption(true); // tylko testy w CI (Linux bez pęku kluczy)
   const crypt = { available: () => safeStorage.isEncryptionAvailable(), encrypt: s => safeStorage.encryptString(s), decrypt: b => safeStorage.decryptString(b) };
   let WS = globalThis.WebSocket; if (!WS) { try { WS = require('ws'); } catch {} }
-  broker = createBroker({ dir: app.getPath('userData'), crypt, openExternal: url => shell.openExternal(url), WebSocketImpl: WS, log });
+  broker = createBroker({ dir: app.getPath('userData'), crypt, openExternal: url => shell.openExternal(url), WebSocketImpl: WS, log, extras });
   broker.on('status', s => { toPage({ type: 'status', ...s }); pushTrade(); buildMenuSoon(); });
   broker.on('tick', t => toPage({ type: 'tick', ...t }));
   broker.on('bars', b => toPage({ type: 'bars', ...b }));
@@ -64,7 +76,7 @@ let lastNote = 0;
 function notifySignal(s) {
   if (!cfg.notify || s.muted || s.closed || s.costly || s.conf < cfg.minConf || !Notification.isSupported() || Date.now() - lastNote < 20000) return;
   lastNote = Date.now();
-  const buy = s.side === 'BUY', d = s.sym.includes('JPY') ? 3 : s.sym.startsWith('XAU') ? 2 : 5;
+  const buy = s.side === 'BUY', P = FX.pair(s.sym), d = P ? P.digits : s.sym.includes('JPY') ? 3 : 5;
   const n = new Notification({ title: `${buy ? '▲ KUP' : '▼ SPRZEDAJ'} ${s.sym}${s.live ? '' : ' (symulacja)'}`,
     body: `${s.stratName ? s.stratName + ' · ' : ''}Cena ${s.price.toFixed(d)} · SL ${s.slPips.toFixed(1)} / TP ${s.tpPips.toFixed(1)} pips · pewność ${Math.round(s.conf * 100)}%${s.passH4 ? '' : ' · przeciw H4'}` });
   n.on('click', () => { win.show(); win.focus(); }); n.show();
@@ -303,6 +315,7 @@ ipcMain.handle('fx:cmd', async (e, name, args) => {
     const r = await trader.onSignal({ ...args, src: 'manual' }).catch(e => ({ error: e.message }));
     return { ok: !!(r && r.ok), skip: r && r.skip || null, error: r && r.error || null, pos: r && r.pos ? { price: r.pos.price, units: r.pos.units, sl: r.pos.sl, tp: r.pos.tp } : null };
   }
+  if (name === 'set-extras') return setExtras(args && args.list);
   if (name === 'pa-manage') { if (trader) trader.paManage(args); return; }
   if (name === 'sx-manage') { if (trader) trader.sxManage(args).catch(() => {}); return; }
   if (name === 'backtest-open') { const d = lastBacktest && lastBacktest.dir; if (d) shell.openPath(d); return; }

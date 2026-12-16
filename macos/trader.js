@@ -73,7 +73,7 @@ function createTrader({ dir, broker, confirm = async () => false, notify = () =>
     if (st.day.startBalance == null && broker.balance) st.day.startBalance = broker.balance;
   }
   // wartość 1 jednostki ruchu ceny w walucie konta (dla pary QUOTE: 1 jednostka ceny = 1 QUOTE na jednostkę wolumenu)
-  const quoteCcy = sym => sym.split('/')[1];
+  const quoteCcy = sym => FX.quoteOf(sym); // para: druga waluta; surowiec/indeks: waluta kwotowania z katalogu (FX.EXTRA)
   const toAcc = (amount, ccy) => FX.convert(amount, ccy, broker.ccy, broker.mids());
   function upnl(p) { const q = broker.quotes[p.sym]; if (!q || !(q.bid > 0)) return 0; const px = p.side === 'BUY' ? q.bid : q.ask, v = (px - p.price) * (p.side === 'BUY' ? 1 : -1) * p.units; return toAcc(v, quoteCcy(p.sym)) || 0; }
   const appPositions = () => (broker.positions || []).filter(p => p.label === LABEL && p.sym);
@@ -126,6 +126,8 @@ function createTrader({ dir, broker, confirm = async () => false, notify = () =>
     if (!manual && src !== s.source) return { skip: `źródło wejść: ${SOURCES[s.source]}` }; // bez wpisu w dzienniku — to normalne
     const a = acct(), skip = why => { hist('pominięto', `${sig.side === 'BUY' ? 'KUP' : 'SPRZEDAJ'} ${sig.sym}: ${why}`); return { skip: why }; };
     if (!sig.live) return skip('sygnał z symulacji');
+    // instrumenty dodatkowe (inne pary, surowce, indeksy): tylko Swing H4 i Price Action; zlecenie ręczne zawsze dozwolone
+    if (!manual && FX.isExtra(sig.sym) && !(src === 'net' ? ['swing', 'pa'].includes(sig.profile) : STRAT.allows(sig.strat, sig.sym))) return skip('instrument dodatkowy: tylko strategie Swing H4 i Price Action');
     if (!broker.connected() || !a) return skip('brak połączenia z cTraderem');
     if (s.accountId !== a.id) return skip('zmieniono konto: włącz handel ponownie');
     if (sig.closed || !MARKET.isOpen(sig.sym, now())) return skip('rynek zamknięty');

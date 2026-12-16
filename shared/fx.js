@@ -17,7 +17,49 @@
     { sym: 'EUR/JPY', name: 'EURJPY', base: 'EUR', quote: 'JPY', pip: 0.01, digits: 3, spread: 0.4, seed: 163.90, vol: 0.090, color: '#b8f2e6' },
     { sym: 'XAU/USD', name: 'XAUUSD', base: 'XAU', quote: 'USD', pip: 0.1, digits: 2, spread: 1.2, seed: 2620.0, vol: 2.6, color: '#f7a93b' }
   ];
+  // Instrumenty dodatkowe (prośba użytkownika 16.12.2026): inne pary walutowe, ropa, gaz, srebro i indeksy — tylko dla strategii
+  // Swing H4 i Price Action (STRAT.allows). Domyślnie żaden nie jest włączony; użytkownik wybiera je w panelu Kwotowania (＋ instrumenty).
+  // name/alt: nazwy symbolu w cTraderze (porównanie bez znaków innych niż litery i cyfry). pip/digits/spread/seed/vol to wartości do symulacji
+  // i zapas — na żywo pip i liczba miejsc po przecinku przychodzą z cTradera (broker nadpisuje je dla instrumentów dodatkowych).
+  // rate: prowizja jako ułamek wartości za stronę (0 = bez prowizji, jak CFD na indeksy i ropę w IC Markets Raw — założenie; cTrader ma pierwszeństwo).
+  const X = (sym, name, kind, base, quote, pip, digits, spread, seed, vol, color, extra = {}) => ({ sym, name, kind, base, quote, pip, digits, spread, seed, vol, color, extra: true, ...extra });
+  const EXTRA = [
+    X('NZD/USD', 'NZDUSD', 'fx', 'NZD', 'USD', 0.0001, 5, 0.3, 0.5800, 0.00040, '#7bdff2'),
+    X('EUR/GBP', 'EURGBP', 'fx', 'EUR', 'GBP', 0.0001, 5, 0.3, 0.8500, 0.00030, '#a0c4ff'),
+    X('EUR/CHF', 'EURCHF', 'fx', 'EUR', 'CHF', 0.0001, 5, 0.4, 0.9400, 0.00030, '#bdb2ff'),
+    X('EUR/AUD', 'EURAUD', 'fx', 'EUR', 'AUD', 0.0001, 5, 0.6, 1.6500, 0.00070, '#caffbf'),
+    X('EUR/CAD', 'EURCAD', 'fx', 'EUR', 'CAD', 0.0001, 5, 0.6, 1.5000, 0.00060, '#fdffb6'),
+    X('GBP/JPY', 'GBPJPY', 'fx', 'GBP', 'JPY', 0.01, 3, 0.8, 195.00, 0.110, '#ffadad'),
+    X('GBP/CHF', 'GBPCHF', 'fx', 'GBP', 'CHF', 0.0001, 5, 0.7, 1.0700, 0.00055, '#ffd6a5'),
+    X('GBP/AUD', 'GBPAUD', 'fx', 'GBP', 'AUD', 0.0001, 5, 0.9, 1.9500, 0.00085, '#e4c1f9'),
+    X('AUD/JPY', 'AUDJPY', 'fx', 'AUD', 'JPY', 0.01, 3, 0.4, 97.00, 0.060, '#f1c0e8'),
+    X('AUD/CAD', 'AUDCAD', 'fx', 'AUD', 'CAD', 0.0001, 5, 0.6, 0.9100, 0.00040, '#cfbaf0'),
+    X('CAD/JPY', 'CADJPY', 'fx', 'CAD', 'JPY', 0.01, 3, 0.6, 108.00, 0.065, '#98f5e1'),
+    X('CHF/JPY', 'CHFJPY', 'fx', 'CHF', 'JPY', 0.01, 3, 0.8, 180.00, 0.090, '#8eecf5'),
+    X('NZD/JPY', 'NZDJPY', 'fx', 'NZD', 'JPY', 0.01, 3, 0.8, 88.00, 0.060, '#90dbf4'),
+    X('XAG/USD', 'XAGUSD', 'metal', 'XAG', 'USD', 0.01, 3, 2.5, 30.00, 0.060, '#c0c7d4', { label: 'Srebro' }),
+    X('XTI/USD', 'XTIUSD', 'energy', 'XTI', 'USD', 0.01, 2, 3, 70.00, 0.120, '#c98b5a', { label: 'Ropa WTI', alt: ['WTI', 'USOIL', 'XTI', 'WTIUSD', 'SPOTCRUDE'], rate: 0 }),
+    X('XBR/USD', 'XBRUSD', 'energy', 'XBR', 'USD', 0.01, 2, 3, 74.00, 0.120, '#a86f43', { label: 'Ropa Brent', alt: ['BRENT', 'UKOIL', 'XBR', 'BRENTUSD', 'SPOTBRENT'], rate: 0 }),
+    X('XNG/USD', 'XNGUSD', 'energy', 'XNG', 'USD', 0.001, 3, 4, 3.500, 0.012, '#7ec4cf', { label: 'Gaz ziemny', alt: ['NATGAS', 'NGAS', 'XNG', 'NGUSD'], rate: 0 }),
+    X('US500', 'US500', 'index', 'US500', 'USD', 1, 2, 0.5, 6000, 3, '#9bf6ff', { label: 'S&P 500', alt: ['SPX500', 'USA500', 'US500CASH', 'SP500'], rate: 0 }),
+    X('US30', 'US30', 'index', 'US30', 'USD', 1, 2, 1.5, 44000, 25, '#b9fbc0', { label: 'Dow Jones 30', alt: ['DJ30', 'WS30', 'US30CASH', 'DOW30'], rate: 0 }),
+    X('USTEC', 'USTEC', 'index', 'USTEC', 'USD', 1, 2, 1.2, 21000, 15, '#ffc6ff', { label: 'Nasdaq 100', alt: ['NAS100', 'US100', 'NDX100', 'USTECH', 'US100CASH'], rate: 0 }),
+    X('DE40', 'DE40', 'index', 'DE40', 'EUR', 1, 2, 1.0, 20000, 15, '#fbf8cc', { label: 'DAX 40', alt: ['GER40', 'DE30', 'GER30', 'DAX40', 'GER40CASH'], rate: 0 }),
+    X('UK100', 'UK100', 'index', 'UK100', 'GBP', 1, 2, 1.0, 8300, 6, '#fde4cf', { label: 'FTSE 100', alt: ['FTSE100', 'UK100CASH'], rate: 0 }),
+    X('JP225', 'JP225', 'index', 'JP225', 'JPY', 1, 2, 7, 39000, 60, '#ffcfd2', { label: 'Nikkei 225', alt: ['JPN225', 'NIKKEI225', 'JP225CASH'], rate: 0 })
+  ];
+  const GROUPS = [{ id: 'fx', name: 'Pary walutowe' }, { id: 'commodity', name: 'Surowce (ropa, gaz, srebro)', kinds: ['metal', 'energy'] }, { id: 'index', name: 'Indeksy' }];
   const BY = {}; for (const p of PAIRS) { BY[p.sym] = p; BY[p.name] = p; }
+  for (const p of EXTRA) { BY[p.sym] = p; BY[p.name] = p; }
+  const isExtra = sym => !!(BY[sym] && BY[sym].extra);
+  // wybór użytkownika (tablica albo tekst „US500,XTI/USD”) → poprawne symbole instrumentów dodatkowych w kolejności katalogu
+  const extrasFrom = v => { const want = new Set((Array.isArray(v) ? v : String(v || '').split(',')).map(x => String(x).trim()).filter(Boolean));
+    return EXTRA.filter(p => want.has(p.sym)).map(p => p.sym); };
+  // waluta kwotowania (w niej liczony jest zysk/strata ruchu ceny)
+  const quoteOf = sym => (BY[sym] && BY[sym].quote) || String(sym).split('/')[1] || 'USD';
+  // nazwy symbolu w cTraderze do porównania (bez znaków innych niż litery i cyfry)
+  const symKey = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const brokerNames = p => [p.name, ...(p.alt || [])].map(symKey);
 
   // Prowizja IC Markets Raw (cTrader): 3 USD za stronę od 100 000 USD obrotu = 0,003% wartości transakcji za stronę.
   // Jako ułamek wartości nie zależy od waluty, więc w pipsach: stawka × cena / pips. Gdy cTrader poda własną stawkę symbolu, ma pierwszeństwo.
@@ -46,7 +88,7 @@
   function commissionPips(sym, price, cost) {
     const p = pair(sym), pip = (cost && cost.pip) || p.pip;
     if (cost && cost.commissionPipsRT != null) return cost.commissionPipsRT;
-    const rate = cost && cost.rate != null ? cost.rate : COMMISSION_RATE;
+    const rate = cost && cost.rate != null ? cost.rate : p.rate != null ? p.rate : COMMISSION_RATE;
     return 2 * rate * price / pip;
   }
 
@@ -141,7 +183,7 @@
   }
   function convert(amount, from, to, mids) { if (from === to) return amount; const a = usdPer(from, mids), b = usdPer(to, mids); return a && b ? amount * a / b : null; }
 
-  const FX = { PAIRS, BY, pair, CFG, INDICATORS, TF_MIN, COMMISSION_RATE, MIN_TRADES, clamp, round, toPips, fromPips, commissionPips,
+  const FX = { PAIRS, EXTRA, GROUPS, BY, pair, isExtra, extrasFrom, quoteOf, symKey, brokerNames, CFG, INDICATORS, TF_MIN, COMMISSION_RATE, MIN_TRADES, clamp, round, toPips, fromPips, commissionPips,
     ema, sma, rsi, atr, series, evaluate, trendH4, EMA_TF, emaFor, trendEma, passH4, levels, confidence, topReasons, breakeven, wilson, edgeVerdict, usdPer, convert };
   if (typeof module !== 'undefined' && module.exports) module.exports = FX; else root.FX = FX;
 })(typeof window !== 'undefined' ? window : globalThis);
