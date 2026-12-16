@@ -1,5 +1,5 @@
 /* Panel: Taśma transakcji — lista transakcji z czasem, parą, kierunkiem, wejściem, SL, TP i wynikiem, a na dole kafelki dnia.
-   Dwa źródła do wyboru: „Konto” = tylko OTWARTE zlecenia aplikacji na koncie cTrader (z procesu głównego),
+   Dwa źródła do wyboru: „Konto” = tylko OTWARTE zlecenia aplikacji na koncie cTrader (z procesu głównego), przycisk ✕ zamknij = close-position z potwierdzeniem,
    „Dziennik” = zamknięte zlecenia konta (prawdziwe, osobna tabela) + próbne transakcje (bez pieniędzy) wszystkich strategii na prawdziwych cenach. Symulacja nie trafia ani tu, ani tu. */
 {
   UI.css('tp-css', `.tpe{position:absolute;inset:0;display:flex;flex-direction:column;font:11px/1.4 var(--mono);overflow:hidden}
@@ -16,8 +16,9 @@
 .tpe .tiles{flex:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:6px;padding:6px 10px 8px;border-top:1px solid #141b29}
 .tpe .t{border:1px solid #1d2840;border-radius:7px;padding:4px 8px;background:#0b101a}.tpe .t>span{display:block;color:var(--dim);font-size:9.5px}.tpe .t b{font:700 13px var(--mono)}
 .tpe .e{color:var(--dim);padding:10px 0}
+.tpe .x{font:600 10px var(--mono);color:var(--sell);background:#2a1119;border:1px solid #5a2030;border-radius:5px;padding:2px 7px;cursor:pointer}.tpe .x:hover{background:#3a1520}.tpe .x:disabled{opacity:.5;cursor:default}.tpe .x:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 .tpe .sh{color:var(--dim);font-size:10px;padding:8px 0 3px;position:sticky;left:0}`);
-  let root, el = {}, src = null, auto = true, W = null, need = true, last = 0;
+  let root, el = {}, closing = new Set(), src = null, auto = true, W = null, need = true, last = 0;
   const today = t => new Date(t).toDateString() === new Date().toDateString();
   const hm = t => { const d = new Date(t); return (today(t) ? '' : d.toLocaleDateString('pl-PL', { day: '2-digit', month: '2-digit' }) + ' ') + d.toTimeString().slice(0, 8); };
   const fpx = (sym, v) => v == null ? '–' : (+v).toFixed(FX.pair(sym) ? FX.pair(sym).digits : 5);
@@ -36,9 +37,9 @@
     if (!window.fx) return { note: 'Zlecenia konta widać tylko w aplikacji na Macu.', html: '', tiles: '' };
     if (!W || !W.connected) return { note: 'Konto cTrader nie jest połączone (⌥⌘L).', html: '', tiles: '' };
     const open = (W.positions || []).filter(p => p.app), ccy = W.ccy, sum = open.reduce((s, p) => s + (p.pnl || 0), 0);
-    const rows = open.map(p => `<tr><td>${hm(p.openT || Date.now())}</td><td>${UI.esc(p.sym || '?')}</td>${sd(p.side)}<td>${(+p.units).toLocaleString('pl-PL')}</td><td>${fpx(p.sym, p.price)}</td><td>${p.sl ? fpx(p.sym, p.sl) : '<span class="d">brak</span>'}</td><td>${p.tp ? fpx(p.sym, p.tp) : '–'}</td><td class="o">${fpx(p.sym, p.now)}</td><td class="${p.pnl >= 0 ? 'u' : 'd'}">${money(p.pnl)}</td><td>${p.openT ? dur(p.openT) : '–'}</td></tr>`);
+    const rows = open.map(p => `<tr><td>${hm(p.openT || Date.now())}</td><td>${UI.esc(p.sym || '?')}</td>${sd(p.side)}<td>${(+p.units).toLocaleString('pl-PL')}</td><td>${fpx(p.sym, p.price)}</td><td>${p.sl ? fpx(p.sym, p.sl) : '<span class="d">brak</span>'}</td><td>${p.tp ? fpx(p.sym, p.tp) : '–'}</td><td class="o">${fpx(p.sym, p.now)}</td><td class="${p.pnl >= 0 ? 'u' : 'd'}">${money(p.pnl)}</td><td>${p.openT ? dur(p.openT) : '–'}</td><td><button class="x" data-id="${UI.esc(String(p.id))}" ${closing.has(String(p.id)) ? 'disabled' : ''} title="Zamknij całą pozycję po cenie rynkowej (zapyta o potwierdzenie)" aria-label="Zamknij pozycję ${UI.esc(p.sym || '')}">${closing.has(String(p.id)) ? '…' : '✕ zamknij'}</button></td></tr>`);
     return { note: `${W.account.isLive ? '<b class="d">LIVE</b>' : '<b style="color:var(--warn)">DEMO</b>'} ${UI.esc(String(W.account.login))} · tylko OTWARTE zlecenia aplikacji (zamknięte są w zakładce Dziennik, ręczne pozycje w Portfelu)`,
-      html: rows.length ? `<table><thead><tr><th>czas</th><th>para</th><th>kier.</th><th>jedn.</th><th>wejście</th><th>SL</th><th>TP</th><th>teraz</th><th>wynik</th><th>trwa</th></tr></thead><tbody>${rows.join('')}</tbody></table>` : '',
+      html: rows.length ? `<table><thead><tr><th>czas</th><th>para</th><th>kier.</th><th>jedn.</th><th>wejście</th><th>SL</th><th>TP</th><th>teraz</th><th>wynik</th><th>trwa</th><th></th></tr></thead><tbody>${rows.join('')}</tbody></table>` : '',
       tiles: tile('Otwarte', open.length) + tile('Wynik otwartych', open.length ? `<span class="${sum >= 0 ? 'u' : 'd'}">${money(sum, ccy)}</span>` : '–', 'niezrealizowany wynik z prowizją i swapem'),
       empty: 'Brak otwartych transakcji aplikacji na tym koncie. Zamknięte znajdziesz w zakładce Dziennik.' };
   }
@@ -69,6 +70,9 @@
       body.appendChild(root);
       el = { seg: [...root.querySelectorAll('.seg button')], note: root.querySelector('.nt'), ls: root.querySelector('.ls'), tiles: root.querySelector('.tiles') };
       root.querySelector('.seg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { src = b.dataset.s; auto = false; need = true; } });
+      el.ls.addEventListener('click', async e => { const b = e.target.closest('button.x'); if (!b || !window.fx) return; const id = b.dataset.id; if (closing.has(id)) return;
+        closing.add(id); need = true; let r = null; try { r = await window.fx.cmd('close-position', { id: isNaN(+id) ? id : +id }); } catch (err) { r = { error: err && err.message }; }
+        closing.delete(id); need = true; }); // anulowane albo błąd: komunikat w pasku u góry; po sukcesie wiersz znika z listą pozycji
       SIM.on('wallet', w => { W = w; need = true; });
       const prev = JOURNAL.onchange; JOURNAL.onchange = j => { need = true; prev && prev(j); };
       W = SIM.W || null; render();
