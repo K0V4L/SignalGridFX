@@ -29,7 +29,7 @@ const SIM = (() => {
     _h: {}, on(e, f) { (this._h[e] = this._h[e] || []).push(f); }, emit(e, d) { (this._h[e] || []).forEach(f => { try { f(d); } catch (err) { console.error(err); } }); },
     asset(sym) { return this.assets.find(a => a.sym === sym); }
   };
-  try { const v = localStorage.getItem('sgfx-strategia'); if (v && STRAT.BY[v]) S.strategy = v; } catch (e) {}
+  try { const v = localStorage.getItem('sgfx-strategia'); if (v && (STRAT.BY[v] || STRAT.get(v).id !== STRAT.DEFAULT)) S.strategy = STRAT.get(v).id; } catch (e) {}
   S.setStrategy = (id, by) => { if (!STRAT.BY[id] || id === S.strategy) return; S.strategy = id; S.strategyBy = by || 'ręcznie'; try { localStorage.setItem('sgfx-strategia', id); } catch (e) {} S.emit('strategy', id); };
   // harmonogram strategii (shared/schedule.js): domyślnie włączony; ręczny wybór obowiązuje do najbliższego przełączenia
   S.sched = { on: true, applied: null, slot: null };
@@ -62,20 +62,24 @@ const SIM = (() => {
   }
   function marketNow() { return Date.now(); }
   // sygnały wszystkich strategii danego interwału na zamkniętej świecy
-  function checkTf(a, tf, tClose) { for (const st of STRAT.forTf(tf)) check(a, st.id, tClose, tf === 'M5' ? a.m5 : a.bars, tf); }
+  function checkTf(a, tf, tClose) {
+    for (const st of STRAT.forTf(tf)) check(a, st.id, tClose, tf === 'M5' ? a.m5 : a.bars, tf);
+    // Scalping M5: dane wyjścia z zamkniętej świecy M5 (macierz wyjścia w dzienniku i w handlu)
+    if (tf === 'M5' && STRAT.SX.syms.includes(a.sym)) { const z = STRAT.sxState(a.m5, { sym: a.sym }); a.sx = z; if (z) S.emit('sx-manage', { sym: a.sym, t: z.t, e: z.exit }); }
+  }
   function check(a, id, tClose, bars, tf) {
     if (id === 'grid' && tf === S.tf) refreshClosed(a);
-    const e = STRAT.evaluateLast(id, bars, tf, { h4: a.h4 }); if (!e) return null;
+    const e = STRAT.evaluateLast(id, bars, tf, { h4: a.h4, sym: a.sym }); if (!e) return null;
     const now = marketNow(), prev = a.lastSig[id];
     if (prev && (now - prev.ts) / 1000 < FX.CFG.cooldownSec) return null;
     const st = STRAT.get(id), side = e.side, entry = side === 'BUY' ? a.ask : a.bid, d = side === 'BUY' ? 1 : -1, L = { sl: entry - d * e.slDist, tp: entry + d * e.tpDist };
     const muted = MARKET.mutedBy(a.sym, now, S.events, FX.CFG.muteBeforeMin, FX.CFG.muteAfterMin);
     const closed = S.mode === 'live' && !MARKET.isOpen(a.sym, now);
     const tr = a.trend, pass = STRAT.h4Pass(id, side, tr), pip = a.cost.pip || a.pip, comm = FX.commissionPips(a.sym, entry, a.cost), slPips = e.slDist / pip;
-    const costly = !STRAT.costOk(id, slPips, a.spread + comm), active = id === S.strategy;
+    const costly = !STRAT.costOk(id, slPips, a.spread + comm) || (st.maxSpread != null && a.spread > st.maxSpread), active = id === S.strategy;
     const sig = { id: ++sid, strat: id, stratName: st.short, active, sym: a.sym, side, score: e.score, conf: FX.confidence(e.score), price: entry, bid: a.bid, ask: a.ask, spread: a.spread,
       atr: e.atr, sl: L.sl, tp: L.tp, slPips, tpPips: e.tpDist / pip, comm, exp: e.exp || null, costShare: STRAT.costShare(slPips, a.spread + comm), costly,
-      reasons: e.reasons, setup: e.setup || null, pa: e.pa || null, trendH4: tr ? tr.up : null, passH4: pass, muted: muted ? muted.title + ' (' + muted.ccy + ')' : null, closed,
+      reasons: e.reasons, setup: e.setup || null, pa: e.pa || null, ...(e.sx ? { sx: true, grade: e.grade, riskMult: e.riskMult } : {}), trendH4: tr ? tr.up : null, passH4: pass, muted: muted ? muted.title + ' (' + muted.ccy + ')' : null, closed,
       live: S.mode === 'live', tf, barT: tClose, ts: now, t: S.t, time: new Date(now), sessions: MARKET.activeSessions(now).map(s => s.name) };
     a.lastSig[id] = sig;
     if (!active) { S.emit('signal-bg', sig); return sig; }

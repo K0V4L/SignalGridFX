@@ -70,6 +70,8 @@
     SIM.on('net-signal', s => fx.signal({ ...s, time: undefined, strengths: VERD.strengths() }));
     // Price Action: struktura H1 i formacje przeciwne → zarządzanie wyjściem w procesie głównym (trader.paManage)
     SIM.on('pa-manage', m => { if (SIM.mode === 'live') fx.cmd('pa-manage', m); });
+    // Scalping M5: dane wyjścia z każdej zamkniętej świecy M5 → macierz wyjścia w procesie głównym (trader.sxManage)
+    SIM.on('sx-manage', m => { if (SIM.mode === 'live') fx.cmd('sx-manage', m); });
   }
   function maybeLive() { // na żywo, gdy każda para ma historię świec (sygnałowych i H4)
     if (started || !SIM.assets.every(a => a.bars.length > 60 && a.h4.length > 0)) return;

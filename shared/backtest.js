@@ -30,7 +30,9 @@
   function run({ sym, tf, bars, h4 = [], spreadPips, cost = {}, events = [], from = null, strat = STRAT.DEFAULT, trail = TRAIL.DEF }) {
     const P = FX.pair(sym), pip = cost.pip || P.pip, dur = FX.TF_MIN[tf] * 60e3;
     const sp = (spreadPips != null ? spreadPips : P.spread) * pip;
-    const sigAt = STRAT.prepare(strat, bars, tf, { h4 });
+    const sigAt = STRAT.prepare(strat, bars, tf, { h4, sym }), SD = STRAT.get(strat);
+    // Scalping M5: macierz wyjścia na każdej zamkniętej świecy (≥ 75 całość, 50–74 połowa + stop na wejście)
+    const sxE = SD.id === 'sx' ? STRAT.sxExits(bars, tf, { sym }) : null;
     const hc = h4.map(b => b.c), he20 = FX.ema(hc, 20), he50 = FX.ema(hc, 50);
     const h4state = t => { const k = lastClosed(h4, t); return k >= 59 ? { up: he20[k] > he50[k] } : null; };
     const tc = TRAIL.cfg(trail), variants = {};
@@ -44,13 +46,18 @@
       const T = o.T, stop = T ? T.stop : o.sl, slRes = T ? TRAIL.result(T) : 'SL'; // stop z poprzednich świec
       if (o.side === 'BUY') { if (b.l <= stop) { res = slRes; px = stop; } else if (b.h >= o.tp) { res = 'TP'; px = o.tp; } }
       else { if (b.h + sp >= stop) { res = slRes; px = stop; } else if (b.l + sp <= o.tp) { res = 'TP'; px = o.tp; } }
+      if (!res && o.sx && o.sx.lastI !== i) { const e = sxE(i); o.sx.lastI = i;
+        if (e) { STRAT.sxTrack(o.sx, o.side, e); const X = STRAT.sxExit(e, o.side, o.sx), pc = o.side === 'BUY' ? b.c : b.c + sp;
+          if (X.act === 'close') { res = 'WYJŚCIE'; px = pc; }
+          else if (X.act === 'half' && o.sx.half == null) { o.sx.half = pc; if ((o.side === 'BUY' ? 1 : -1) * (o.entry - o.sl) > 0) o.sl = o.entry; } } }
       if (!res && o.exp != null && b.t + dur >= o.exp) { res = 'CZAS'; px = o.side === 'BUY' ? b.c : b.c + sp; } // wyjście po czasie na zamknięciu świecy
       if (res) close(v, res, px, b.t + dur);
       else if (T) TRAIL.update(T, o.side === 'BUY' ? b.h : b.l + sp, tc); // stop przesuwany dopiero po świecy (ostrożnie)
     }
     function close(v, res, px, t) {
       const o = v.open, d = o.side === 'BUY' ? 1 : -1, c = commPips(o.entry);
-      const gross = (px - o.entry) * d / pip;
+      let gross = (px - o.entry) * d / pip;
+      if (o.sx && o.sx.half != null) gross = 0.5 * (o.sx.half - o.entry) * d / pip + 0.5 * gross; // połowa zamknięta wcześniej
       v.trades.push({ strat, sym, tf, side: o.side, t: o.t, entry: o.entry, sl: o.sl, tp: o.tp, exitT: t, exit: px, res, gross, comm: c, pips: gross - c, spread: sp / pip, score: o.score, h4: o.h4,
         trail: !!o.T, stop: o.T ? o.T.stop : o.sl, be: o.T ? o.T.be : false });
       v.open = null;
@@ -67,16 +74,16 @@
       if (MARKET.mutedBy(sym, tClose, events, FX.CFG.muteBeforeMin, FX.CFG.muteAfterMin)) { muted++; continue; }
       const tr = h4state(tClose), nb = bars[i + 1];
       if (nb.t - tClose > 3 * dur) continue;                   // przerwa w danych (weekend, luka) — bez wejścia „po luce”
-      if (!STRAT.costOk(strat, s.slDist / pip, sp / pip + commPips(nb.o))) { costly++; continue; }
+      if (!STRAT.costOk(strat, s.slDist / pip, sp / pip + commPips(nb.o)) || (SD.maxSpread != null && sp / pip > SD.maxSpread + 1e-9)) { costly++; continue; }
       const entry = side === 'BUY' ? nb.o + sp : nb.o, d = side === 'BUY' ? 1 : -1, L = { sl: entry - d * s.slDist, tp: entry + d * s.tpDist };
       for (const k in variants) {
         const v = variants[k]; if (v.open) continue;
         if ((tClose - v.lastSig) / 1000 < FX.CFG.cooldownSec) continue;
         if (k[0] === 'B' && !STRAT.h4Pass(strat, side, tr)) continue;
-        if (v.trail && !tc.on) continue;
+        if (v.trail && (!tc.on || SD.noTrail)) continue;
         v.lastSig = tClose;
         v.open = { side, t: nb.t, i0: i + 1, entry, sl: L.sl, tp: L.tp, exp: s.exp, score: s.score, h4: tr ? (tr.up ? 'wzrost' : 'spadek') : 'brak',
-          T: v.trail ? TRAIL.init({ side, entry, sl: L.sl, atr: s.atr }) : null };
+          T: v.trail ? TRAIL.init({ side, entry, sl: L.sl, atr: s.atr }) : null, sx: sxE ? { bars: 0, stale: 0, best: entry, half: null, lastI: -1 } : null };
         settle(v, i + 1); // świeca wejścia też może dotknąć SL/TP
       }
     }

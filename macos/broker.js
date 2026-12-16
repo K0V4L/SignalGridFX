@@ -10,7 +10,7 @@ const CHART_TF = require('./shared/charttf.js');
 
 const TF_MS = { M1: 60e3, M5: 5 * 60e3, M15: 15 * 60e3, M30: 30 * 60e3, H1: 3600e3, H4: 4 * 3600e3, H12: 12 * 3600e3, D1: 86400e3, W1: 7 * 86400e3, MN1: 30 * 86400e3 };
 // bezpieczne okna jednego zapytania o świece (cTrader ogranicza zakres czasu zależnie od interwału)
-// M5: ~2,4 dnia świec, żeby scalping v2 miał pełny poprzedni dzień (CPR) i VWAP od początku dnia
+// M5: ~2,4 dnia świec, żeby scalping miał VWAP od początku dnia handlowego, a sieć CPR z pełnego poprzedniego dnia
 const M5_KEEP = 700;
 const CHUNK = { M1: 3 * 86400e3, M5: 10 * 86400e3, M15: 28 * 86400e3, M30: 56 * 86400e3, H1: 100 * 86400e3, H4: 300 * 86400e3, H12: 900 * 86400e3, D1: 1000 * 86400e3, W1: 5000 * 86400e3, MN1: 10000 * 86400e3 };
 const COMMISSION_TYPE = { USD_PER_MILLION_USD: 1, USD_PER_LOT: 2, PERCENTAGE_OF_VALUE: 3, QUOTE_CCY_PER_LOT: 4 };

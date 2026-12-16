@@ -206,8 +206,8 @@ function buildMenu() {
     ] },
     { label: 'Sygnały', submenu: [
       { label: 'Powiadomienia systemowe', type: 'checkbox', checked: cfg.notify, click: m => { cfg.notify = m.checked; save(); } },
-      { label: 'Strategia', submenu: STRAT.LIST.map(s => ({ label: s.name, type: 'radio', checked: (cfg.strategy || STRAT.DEFAULT) === s.id, click: () => { cfg.strategy = s.id; save(); page(`SG_STRATEGY(${JSON.stringify(s.id)})`); } })) },
-      { label: 'Harmonogram strategii (06:55 London breakout · 10:05 Scalping v2 · po zamknięciu NY Swing H4)', type: 'checkbox', checked: cfg.schedule !== false, click: m => { cfg.schedule = m.checked; cfg.schedApplied = null; save(); page(`SG_SCHEDULE(${m.checked})`); schedTick(); } },
+      { label: 'Strategia', submenu: STRAT.LIST.map(s => ({ label: s.name, type: 'radio', checked: STRAT.get(cfg.strategy || STRAT.DEFAULT).id === s.id, click: () => { cfg.strategy = s.id; save(); page(`SG_STRATEGY(${JSON.stringify(s.id)})`); } })) },
+      { label: 'Harmonogram strategii (06:55 London breakout · 10:05 Scalping M5 · po zamknięciu NY Swing H4)', type: 'checkbox', checked: cfg.schedule !== false, click: m => { cfg.schedule = m.checked; cfg.schedApplied = null; save(); page(`SG_SCHEDULE(${m.checked})`); schedTick(); } },
       { label: 'Minimalna pewność powiadomień', submenu: [0.5, 0.6, 0.7, 0.8].map(v => ({ label: Math.round(v * 100) + '%', type: 'radio', checked: cfg.minConf === v, click: () => { cfg.minConf = v; save(); } })) }
     ] },
     { label: 'Handel', submenu: [
@@ -303,6 +303,7 @@ ipcMain.handle('fx:cmd', async (e, name, args) => {
     return { ok: !!(r && r.ok), skip: r && r.skip || null, error: r && r.error || null, pos: r && r.pos ? { price: r.pos.price, units: r.pos.units, sl: r.pos.sl, tp: r.pos.tp } : null };
   }
   if (name === 'pa-manage') { if (trader) trader.paManage(args); return; }
+  if (name === 'sx-manage') { if (trader) trader.sxManage(args).catch(() => {}); return; }
   if (name === 'backtest-open') { const d = lastBacktest && lastBacktest.dir; if (d) shell.openPath(d); return; }
   return null;
 });
