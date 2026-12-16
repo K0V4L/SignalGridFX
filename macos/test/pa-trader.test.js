@@ -1,0 +1,57 @@
+'use strict';
+const test = require('node:test'), assert = require('node:assert');
+// Price Action z sieci decyzyjnej w handlu: połowa ryzyka dla setupu B, TP1 z częściowym zamknięciem, trailing po strukturze, wyjście na formacji przeciwnej
+const fs = require('fs'), os = require('os'), path = require('path');
+const { createTrader } = require('../trader');
+const NOW = Date.UTC(2026, 11, 16, 12, 0);
+function stub() {
+  const ls = {}; let t = NOW;
+  const B = { account: { id: 1, login: 9, isLive: false }, ccy: 'USD', balance: 10000, positions: [], amends: [], closes: [],
+    symbols: { 'EUR/USD': { id: 1, digits: 5, pip: 0.0001, minVolume: 1000, stepVolume: 1000, maxVolume: 1e10 } }, bySymId: { 1: 'EUR/USD' },
+    quotes: { 'EUR/USD': { bid: 1.1, ask: 1.10002 } }, on(e, f) { (ls[e] = ls[e] || []).push(f); }, emit(e, d) { (ls[e] || []).forEach(f => f(d)); },
+    connected: () => true, mids: () => ({ 'EUR/USD': 1.10001 }), reconcile: async () => B.positions,
+    placeMarket: async x => { const price = 1.10002, p = { id: 5, sym: x.sym, side: x.side, units: x.units, price, sl: +(price - x.slDist).toFixed(5), tp: +(price + x.tpDist).toFixed(5), label: x.label }; B.positions.push(p); return p; },
+    amendSLTP: async (id, sl, tp) => { B.amends.push([id, sl, tp]); },
+    closePosition: async (id, units) => { B.closes.push([id, units]); const p = B.positions.find(x => x.id === id); if (p) { p.units -= units; if (p.units <= 0) B.positions = B.positions.filter(x => x !== p); } },
+    clock: { get: () => t, add: ms => { t += ms; } } };
+  return B;
+}
+const tick = async (B, bid) => { B.quotes['EUR/USD'] = { bid, ask: +(bid + 0.00002).toFixed(5) }; B.emit('tick', { sym: 'EUR/USD', bid, ask: bid + 0.00002 }); await new Promise(r => setImmediate(r)); };
+const paSig = (o = {}) => ({ id: 1, src: 'net', sym: 'EUR/USD', side: 'BUY', price: 1.10002, conf: 0.75, sl: 1.09802, tp: 1.10802, atr: 0.001, live: true, passH4: true, trendH4: true,
+  riskMult: 0.5, pa: { key: 'k', pattern: 'pin', name: 'Pin Bar', grade: 'B', score: 75, tp1: 1.10502, tp2: 1.10802, partial: 0.5 }, ...o });
+const mk = B => { const T = createTrader({ dir: fs.mkdtempSync(path.join(os.tmpdir(), 'sgfx-pa-')), broker: B, now: () => B.clock.get(), confirm: async () => true }); T.setSettings({ enabled: true }); return T; };
+
+test('PA: setup B = połowa ryzyka, A+ = pełne', () => {
+  const B = stub(), T = mk(B);
+  const b = T.size(paSig()), a = T.size(paSig({ riskMult: 1 })), x = T.size(paSig({ riskMult: 7 }));
+  assert.ok(Math.abs(a.riskAmt - 100) < 1, String(a.riskAmt)); assert.ok(Math.abs(b.riskAmt - 50) < 1, String(b.riskAmt)); assert.strictEqual(x.units, a.units, 'zły mnożnik = pełne ryzyko, nigdy więcej');
+});
+
+test('PA: break-even po 1 × SL, TP1 → zamknięcie 50% i stop na wejście, potem trailing po strukturze H1', async () => {
+  const B = stub(), T = mk(B), r = await T.onSignal(paSig());
+  assert.ok(r.ok); const u0 = B.positions[0].units; assert.ok(T._st().pa[5]);
+  await tick(B, 1.1020); assert.strictEqual(B.amends.length, 0);
+  await tick(B, 1.10202); assert.deepStrictEqual(B.amends[0], [5, 1.10002, 1.10802], 'BE po 1 × SL');
+  T.paManage({ sym: 'EUR/USD', struct: { low: 1.1010, high: 1.1100 } }); B.clock.add(6000); await tick(B, 1.1030);
+  assert.strictEqual(B.amends.length, 1, 'przed TP1 bez trailingu po strukturze');
+  await tick(B, 1.10505); assert.deepStrictEqual(B.closes[0], [5, Math.floor(u0 / 2 / 10) * 10], 'połowa pozycji na TP1');
+  assert.ok(T.status().history.some(h => h.kind === 'wyjście' && /pierwszej strefy H4/.test(h.text)));
+  B.clock.add(6000); T.paManage({ sym: 'EUR/USD', struct: { low: 1.1030, high: 1.1100 } }); await new Promise(r => setImmediate(r));
+  assert.deepStrictEqual(B.amends.at(-1), [5, 1.103, 1.10802], 'stop pod dołek H1');
+  B.clock.add(6000); T.paManage({ sym: 'EUR/USD', struct: { low: 1.1020, high: 1.1100 } }); await new Promise(r => setImmediate(r));
+  assert.deepStrictEqual(B.amends.at(-1), [5, 1.103, 1.10802], 'nigdy wstecz');
+  await tick(B, 1.1060); assert.strictEqual(B.closes.length, 1, 'TP1 tylko raz');
+});
+
+test('PA: formacja przeciwna na H1 przed TP1 zamyka całość; zwykłe pozycje bez zmian', async () => {
+  const B = stub(), T = mk(B); await T.onSignal(paSig()); const u0 = B.positions[0].units;
+  T.paManage({ sym: 'EUR/USD', oppT: NOW - 3600e3, exitBuy: 'Outside Bar (objęcie)' }); await new Promise(r => setImmediate(r));
+  assert.strictEqual(B.closes.length, 0, 'formacja sprzed wejścia nie liczy się');
+  B.clock.add(3600e3); T.paManage({ sym: 'EUR/USD', oppT: NOW, exitSell: 'Fakey' }); await new Promise(r => setImmediate(r));
+  assert.strictEqual(B.closes.length, 0, 'formacja w kierunku pozycji nie zamyka');
+  T.paManage({ sym: 'EUR/USD', oppT: NOW, exitBuy: 'Outside Bar (objęcie)' }); await new Promise(r => setImmediate(r));
+  assert.deepStrictEqual(B.closes[0], [5, u0]); assert.ok(T.status().history.some(h => /w przeciwną stronę/.test(h.text)));
+  // pozycja z innego źródła: brak zarządzania PA
+  const B2 = stub(), T2 = mk(B2); await T2.onSignal(paSig({ pa: undefined, riskMult: undefined }));
+  T2.paManage({ sym: 'EUR/USD', oppT: NOW, exitBuy: 'Fakey' }); await new Promise(r => setImmediate(r)); assert.strictEqual(B2.closes.length, 0);
+});

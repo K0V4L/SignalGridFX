@@ -297,6 +297,7 @@ ipcMain.handle('fx:cmd', async (e, name, args) => {
   if (name === 'cancel-order') return cancelOrder(args && args.id);
   if (name === 'amend-position') return amendPosition(args && args.id, args && args.kind, args && args.price);
   if (name === 'close-position') return closePositionFromChart(args && args.id);
+  if (name === 'pa-manage') { if (trader) trader.paManage(args); return; }
   if (name === 'backtest-open') { const d = lastBacktest && lastBacktest.dir; if (d) shell.openPath(d); return; }
   return null;
 });

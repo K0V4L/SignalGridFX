@@ -68,6 +68,8 @@
       atr: s.atr, trendH4: s.trendH4, passH4: s.passH4, muted: s.muted, closed: s.closed, live: s.live, ts: s.ts, decision: VERD.by[s.sym] ? VERD.by[s.sym].decision : null, verdict: VERD.by[s.sym] && VERD.by[s.sym].dir === (s.side === 'BUY' ? 1 : -1) ? VERD.by[s.sym].verdict : VERD.by[s.sym] ? Math.min(50, 100 - VERD.by[s.sym].verdict) : null, reasons: s.reasons.map(r => r.name), strengths: VERD.strengths() }));
     // wejście z sieci decyzyjnej (ALERT) → handel składa zlecenie rynkowe (verdict.js: netEntry)
     SIM.on('net-signal', s => fx.signal({ ...s, time: undefined, strengths: VERD.strengths() }));
+    // Price Action: struktura H1 i formacje przeciwne → zarządzanie wyjściem w procesie głównym (trader.paManage)
+    SIM.on('pa-manage', m => { if (SIM.mode === 'live') fx.cmd('pa-manage', m); });
   }
   function maybeLive() { // na żywo, gdy każda para ma historię świec (sygnałowych i H4)
     if (started || !SIM.assets.every(a => a.bars.length > 60 && a.h4.length > 0)) return;
