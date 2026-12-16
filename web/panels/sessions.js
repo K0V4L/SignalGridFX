@@ -4,7 +4,7 @@
   UI.css('ss-css', `.ss{position:absolute;inset:0;overflow:auto;padding:8px 12px;font:11px/1.4 var(--mono);display:grid;gap:8px;align-content:start}
 .ss .st{font:700 13px var(--sans)}.ss .st.o{color:var(--buy)}.ss .st.c{color:var(--sell)}
 .ss .tl{position:relative;height:${3 * 18 + 18}px;border-radius:8px;background:#0b101a;border:1px solid #141b29;overflow:hidden}
-.ss .ln{position:absolute;left:0;right:0;height:12px}.ss .ln b{position:absolute;top:0;bottom:0;border-radius:4px;opacity:.85}
+.ss .ln{position:absolute;left:0;right:0;height:6px}.ss .ln b{position:absolute;top:0;bottom:0;border-radius:4px;opacity:.85}
 .ss .now{position:absolute;top:0;bottom:0;width:2px;background:#fff;box-shadow:0 0 6px #fff}
 .ss .hr{position:absolute;bottom:0;font-size:9.5px;color:var(--dim);transform:translateX(-50%)}
 .ss .we{position:absolute;top:0;bottom:14px;background:repeating-linear-gradient(45deg,#ff5d7314 0 6px,transparent 6px 12px)}
