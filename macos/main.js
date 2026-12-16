@@ -297,6 +297,11 @@ ipcMain.handle('fx:cmd', async (e, name, args) => {
   if (name === 'cancel-order') return cancelOrder(args && args.id);
   if (name === 'amend-position') return amendPosition(args && args.id, args && args.kind, args && args.price);
   if (name === 'close-position') return closePositionFromChart(args && args.id);
+  if (name === 'manual-trade') { // kliknięcie KUP/SPRZEDAJ w Kwotowaniach (zawsze z okienkiem potwierdzenia w trader.onSignal)
+    if (!trader || !args || typeof args.sym !== 'string') return { error: 'Handel niedostępny.' };
+    const r = await trader.onSignal({ ...args, src: 'manual' }).catch(e => ({ error: e.message }));
+    return { ok: !!(r && r.ok), skip: r && r.skip || null, error: r && r.error || null, pos: r && r.pos ? { price: r.pos.price, units: r.pos.units, sl: r.pos.sl, tp: r.pos.tp } : null };
+  }
   if (name === 'pa-manage') { if (trader) trader.paManage(args); return; }
   if (name === 'backtest-open') { const d = lastBacktest && lastBacktest.dir; if (d) shell.openPath(d); return; }
   return null;

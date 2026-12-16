@@ -55,3 +55,20 @@ test('PA: formacja przeciwna na H1 przed TP1 zamyka całość; zwykłe pozycje b
   const B2 = stub(), T2 = mk(B2); await T2.onSignal(paSig({ pa: undefined, riskMult: undefined }));
   T2.paManage({ sym: 'EUR/USD', oppT: NOW, exitBuy: 'Fakey' }); await new Promise(r => setImmediate(r)); assert.strictEqual(B2.closes.length, 0);
 });
+
+test('ręcznie z Kwotowań: zawsze z potwierdzeniem (także w automacie), bez filtra źródła i pewności', async () => {
+  const B = stub(); let asked = 0;
+  const T = createTrader({ dir: fs.mkdtempSync(path.join(os.tmpdir(), 'sgfx-man-')), broker: B, now: () => B.clock.get(), confirm: async () => { asked++; return true; } });
+  T.setSettings({ enabled: true, source: 'strat', exec: 'auto', minConf: 0.9 });
+  const r = await T.onSignal(paSig({ src: 'manual', conf: 0.3, passH4: false, pa: undefined, riskMult: undefined, stratName: 'Ręcznie (Kwotowania) · Swing H4' }));
+  assert.ok(r.ok, JSON.stringify(r)); assert.strictEqual(asked, 1, 'okienko potwierdzenia mimo automatu');
+  assert.ok(T.status().history.some(h => /ręcznie z Kwotowań/.test(h.text)));
+  // sygnał z sieci przy źródle „strategie” dalej pomijany
+  assert.match((await T.onSignal(paSig({ sym: 'EUR/USD' }))).skip, /źródło/);
+  // odmowa w okienku = brak zlecenia
+  const B2 = stub(), T2 = createTrader({ dir: fs.mkdtempSync(path.join(os.tmpdir(), 'sgfx-man-')), broker: B2, now: () => B2.clock.get(), confirm: async () => false });
+  T2.setSettings({ enabled: true }); assert.strictEqual((await T2.onSignal(paSig({ src: 'manual' }))).skip, 'nie potwierdzono'); assert.strictEqual(B2.positions.length, 0);
+  // handel wyłączony: brak zlecenia
+  const B3 = stub(), T3 = createTrader({ dir: fs.mkdtempSync(path.join(os.tmpdir(), 'sgfx-man-')), broker: B3, now: () => B3.clock.get(), confirm: async () => true });
+  assert.strictEqual((await T3.onSignal(paSig({ src: 'manual' }))).skip, 'handel wyłączony');
+});

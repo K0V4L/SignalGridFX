@@ -116,8 +116,9 @@ function createTrader({ dir, broker, confirm = async () => false, notify = () =>
 
   async function onSignal(sig) {
     const s = st.settings; if (!s.enabled) return { skip: 'handel wyłączony' };
+    const manual = sig.src === 'manual'; // kliknięcie w Kwotowaniach: zawsze z okienkiem potwierdzenia, bez filtrów źródła, pewności i H4
     const src = sig.src === 'net' ? 'net' : 'strat';
-    if (src !== s.source) return { skip: `źródło wejść: ${SOURCES[s.source]}` }; // bez wpisu w dzienniku — to normalne
+    if (!manual && src !== s.source) return { skip: `źródło wejść: ${SOURCES[s.source]}` }; // bez wpisu w dzienniku — to normalne
     const a = acct(), skip = why => { hist('pominięto', `${sig.side === 'BUY' ? 'KUP' : 'SPRZEDAJ'} ${sig.sym}: ${why}`); return { skip: why }; };
     if (!sig.live) return skip('sygnał z symulacji');
     if (!broker.connected() || !a) return skip('brak połączenia z cTraderem');
@@ -128,8 +129,8 @@ function createTrader({ dir, broker, confirm = async () => false, notify = () =>
     if (SCHED.isScalp(sig) && SCHED.inScalpCutoff(now())) return skip('scalping: 5 min przed zamknięciem sesji NY nie otwieram nowych pozycji');
     if (SCHED.isScalp(sig)) { const cut = SCHED.scalpCutoff(now()); if (!sig.exp || cut < sig.exp) sig = { ...sig, exp: cut, nyCut: true }; }
     if (sig.exp && sig.exp <= now() + 60e3) return skip('za mało czasu do wyjścia po czasie');
-    if (s.useH4 && !sig.passH4) return skip(sig.trendH4 == null ? 'brak danych trendu H4' : 'kierunek przeciw trendowi H4');
-    if (sig.conf < s.minConf) return skip(`pewność ${Math.round(sig.conf * 100)}% < ${Math.round(s.minConf * 100)}%`);
+    if (!manual && s.useH4 && !sig.passH4) return skip(sig.trendH4 == null ? 'brak danych trendu H4' : 'kierunek przeciw trendowi H4');
+    if (!manual && sig.conf < s.minConf) return skip(`pewność ${Math.round(sig.conf * 100)}% < ${Math.round(s.minConf * 100)}%`);
     if (a.isLive && !gates().liveUnlocked) return skip('konto live jeszcze zablokowane');
     if (s.exec === 'auto' && !gates().autoUnlocked) { s.exec = 'confirm'; changed(); }
     if (checkDailyLoss()) return skip('dzienny limit straty — blokada do północy');
@@ -140,6 +141,7 @@ function createTrader({ dir, broker, confirm = async () => false, notify = () =>
       const open = appPositions();
       if (open.some(p => p.sym === sig.sym)) return skip('para ma już otwartą pozycję');
       let rot = null;
+      if (manual && open.length >= s.maxOpen) return skip(`otwartych pozycji ${open.length}/${s.maxOpen} — zamknij którąś ręcznie`);
       if (open.length >= s.maxOpen) {
         if (open.length > s.maxOpen) return skip(`otwartych pozycji ${open.length}/${s.maxOpen}`);
         const r = pickRotation(sig, open); if (!r.pick) return skip(`otwartych pozycji ${open.length}/${s.maxOpen}; ${r.why}`);
@@ -150,7 +152,7 @@ function createTrader({ dir, broker, confirm = async () => false, notify = () =>
       const z = size(sig, rot ? rot.pick.p.id : null); if (z.error) return skip(z.error);
       const rotTxt = rot ? `${rot.pick.p.sym} ${rot.pick.p.side === 'BUY' ? 'KUP' : 'SPRZEDAJ'} (siła ${rot.pick.s}, wynik ${rot.pick.u >= 0 ? '+' : ''}${rot.pick.u.toFixed(2)} ${broker.ccy}${rot.tie ? ', najbardziej stratna z równie słabych' : ''}) → nowy sygnał siła ${rot.nv}` : '';
       const text = `${sig.side === 'BUY' ? 'Kupić' : 'Sprzedać'} ${sig.sym}: ${z.units.toLocaleString('pl-PL')} jedn. (ryzyko ok. ${z.riskAmt.toFixed(2)} ${broker.ccy}${sig.pa ? `, Price Action ${sig.pa.grade} ${sig.pa.score} pkt${sig.riskMult < 1 ? ' — połowa ryzyka' : ''}` : ''}, dźwignia ${z.lev.toFixed(1)}:1)?${rot ? ` Najpierw zamknę ${rotTxt}.` : ''}`;
-      if (s.exec !== 'auto') {
+      if (s.exec !== 'auto' || manual) {
         asking = true; changed();
         let ok = false; try { ok = await confirm(sig, text, { ...s, isLive: a.isLive, units: z.units, ccy: broker.ccy, riskAmt: z.riskAmt }); } finally { asking = false; changed(); }
         if (!ok) return skip('nie potwierdzono');
@@ -169,7 +171,7 @@ function createTrader({ dir, broker, confirm = async () => false, notify = () =>
       let pos;
       try { pos = await broker.placeMarket({ sym: sig.sym, side: sig.side, units: z.units, slDist, tpDist, label: LABEL, comment: `SGFX ${sig.id}` }); }
       catch (e) { hist('błąd', `Zlecenie ${sig.sym} nie przeszło: ${e.message}`); notify('Zlecenie odrzucone', `${sig.sym}: ${e.message}`); return { error: e.message }; }
-      if (s.exec !== 'auto') { st.counters.confirmed[a.id] = (st.counters.confirmed[a.id] || 0) + 1; }
+      if (s.exec !== 'auto' || manual) { st.counters.confirmed[a.id] = (st.counters.confirmed[a.id] || 0) + 1; }
       // kontrola SL/TP u brokera
       if (!pos.sl || !pos.tp) {
         const d = sig.side === 'BUY' ? 1 : -1, sl = +(pos.price - d * slDist).toFixed(broker.symbols[sig.sym].digits), tp = +(pos.price + d * tpDist).toFixed(broker.symbols[sig.sym].digits);
@@ -182,7 +184,7 @@ function createTrader({ dir, broker, confirm = async () => false, notify = () =>
         st.trail[pos.id] = { sym: sig.sym, ...TRAIL.init({ side: sig.side, entry: pos.price, sl: pos.sl, atr: 0 }), sent: pos.sl, tp: pos.tp || null, pa: true };
         st.pa[pos.id] = { sym: sig.sym, side: sig.side, entry: pos.price, tp1: sig.pa.tp1, partial: sig.pa.partial || 0.5, done: false, openT: now(), units0: pos.units, name: sig.pa.name, grade: sig.pa.grade };
       } else if (sig.atr > 0 && pos.sl) st.trail[pos.id] = { sym: sig.sym, ...TRAIL.init({ side: sig.side, entry: pos.price, sl: pos.sl, atr: sig.atr }), sent: pos.sl, tp: pos.tp || null };
-      hist('zlecenie', `${sig.stratName ? sig.stratName + ': ' : ''}${sig.side === 'BUY' ? 'KUP' : 'SPRZEDAJ'} ${sig.sym} ${pos.units} jedn. @ ${pos.price} · SL ${pos.sl} · TP ${pos.tp}${sig.exp ? ' · wyjście najpóźniej ' + new Date(sig.exp).toTimeString().slice(0, 5) : ''} (${a.isLive ? 'LIVE' : 'demo'}, ${s.exec === 'auto' ? 'automat' : 'potwierdzone'})`, { sym: sig.sym });
+      hist('zlecenie', `${sig.stratName ? sig.stratName + ': ' : ''}${sig.side === 'BUY' ? 'KUP' : 'SPRZEDAJ'} ${sig.sym} ${pos.units} jedn. @ ${pos.price} · SL ${pos.sl} · TP ${pos.tp}${sig.exp ? ' · wyjście najpóźniej ' + new Date(sig.exp).toTimeString().slice(0, 5) : ''} (${a.isLive ? 'LIVE' : 'demo'}, ${manual ? 'ręcznie z Kwotowań' : s.exec === 'auto' ? 'automat' : 'potwierdzone'})`, { sym: sig.sym });
       notify(`Zlecenie: ${sig.side === 'BUY' ? 'KUP' : 'SPRZEDAJ'} ${sig.sym}`, `${pos.units} jedn. @ ${pos.price} · SL ${pos.sl} · TP ${pos.tp}`);
       await broker.reconcile().catch(() => {});
       return { ok: true, pos, rotated: rot ? rot.pick.p.id : null };
