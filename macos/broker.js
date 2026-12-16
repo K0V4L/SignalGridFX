@@ -34,7 +34,7 @@ function costFromSymbol(s, pip, price) {
   return null; // inne przypadki: domyślna stawka IC Markets Raw
 }
 
-function createBroker({ dir, crypt, openExternal = () => {}, WebSocketImpl, fetchImpl = (...a) => fetch(...a), log = () => {}, now = () => Date.now(), tf = 'M15' }) {
+function createBroker({ dir, crypt, openExternal = () => {}, WebSocketImpl, fetchImpl = (...a) => fetch(...a), log = () => {}, now = () => Date.now(), tf = 'M15', extras = () => [] }) {
   const cfgFile = path.join(dir, 'ctrader.json'), appFile = path.join(dir, 'ctrader-app.bin'), tokFile = path.join(dir, 'ctrader-token.bin');
   let cfg = { accountId: null, clientId: '' }; try { Object.assign(cfg, JSON.parse(fs.readFileSync(cfgFile, 'utf8'))); } catch {}
   const saveCfg = () => { try { fs.writeFileSync(cfgFile, JSON.stringify(cfg, null, 2)); } catch {} };
@@ -43,14 +43,14 @@ function createBroker({ dir, crypt, openExternal = () => {}, WebSocketImpl, fetc
 
   const listeners = {};
   const B = {
-    state: 'off', text: '', accounts: [], account: null, symbols: {}, bySymId: {}, quotes: {}, bars: {}, positions: [], orders: [], ccy: null, moneyDigits: 2,
+    state: 'off', text: '', missing: [], accounts: [], account: null, symbols: {}, bySymId: {}, quotes: {}, bars: {}, positions: [], orders: [], ccy: null, moneyDigits: 2,
     on(e, f) { (listeners[e] = listeners[e] || []).push(f); },
     emit(e, d) { for (const f of listeners[e] || []) { try { f(d); } catch (err) { log('emit', e, err); } } }
   };
   let client = null, retry = 0, retryT = null, barT = null, stopped = false, lastBarFetch = {};
   const setState = (state, text = '') => { B.state = state; B.text = text; B.emit('status', B.status()); };
   B.status = () => ({ state: B.state, text: B.text, account: B.account ? { id: B.account.id, login: B.account.login, isLive: B.account.isLive, broker: B.account.broker, ccy: B.ccy, balance: B.balance } : null,
-    accounts: B.accounts.map(a => ({ id: a.id, login: a.login, isLive: a.isLive, broker: a.broker })), hasApp: !!B.app(), hasToken: !!readEnc(tokFile), clientId: cfg.clientId || '', redirect: oauth.REDIRECT });
+    accounts: B.accounts.map(a => ({ id: a.id, login: a.login, isLive: a.isLive, broker: a.broker })), extras: FX.extrasFrom(extras()), missing: B.missing.slice(), hasApp: !!B.app(), hasToken: !!readEnc(tokFile), clientId: cfg.clientId || '', redirect: oauth.REDIRECT });
   B.app = () => readEnc(appFile);
   B.setApp = (clientId, clientSecret) => { clientId = String(clientId || '').trim(); clientSecret = String(clientSecret || '').trim();
     if (!clientId || !clientSecret) return { error: 'Podaj Client ID i Client Secret.' };
@@ -120,23 +120,30 @@ function createBroker({ dir, crypt, openExternal = () => {}, WebSocketImpl, fetc
     const tr = (await c.send(PT.TRADER_REQ, { ctidTraderAccountId: pick.id })).payload.trader || {};
     const assets = (await c.send(PT.ASSET_LIST_REQ, { ctidTraderAccountId: pick.id })).payload.asset || [];
     const dep = assets.find(a => num(a.assetId) === num(tr.depositAssetId)); B.ccy = dep ? (dep.displayName || dep.name) : null; setTrader(tr);
-    // 3) symbole: nasze 8 par po nazwie
+    // 3) symbole: nasze 8 par po nazwie + instrumenty dodatkowe wybrane przez użytkownika (inne pary, surowce, indeksy — tylko Swing H4 i PA)
     const list = (await c.send(PT.SYMBOLS_LIST_REQ, { ctidTraderAccountId: pick.id })).payload.symbol || [];
-    const ids = []; B.symbols = {}; B.bySymId = {};
-    for (const p of FX.PAIRS) {
-      const s = list.find(x => String(x.symbolName || '').toUpperCase().replace(/[^A-Z]/g, '') === p.name) || list.find(x => String(x.symbolName || '').toUpperCase().startsWith(p.name));
-      if (s) { B.symbols[p.sym] = { id: num(s.symbolId), name: s.symbolName, sym: p.sym }; B.bySymId[num(s.symbolId)] = p.sym; ids.push(num(s.symbolId)); }
+    const ids = []; B.symbols = {}; B.bySymId = {}; B.missing = [];
+    const keyOf = x => FX.symKey(x.symbolName);
+    for (const p of FX.PAIRS.concat(FX.extrasFrom(extras()).map(FX.pair))) {
+      const names = FX.brokerNames(p);
+      // instrumenty dodatkowe: tylko dokładna nazwa (albo alternatywna z katalogu), żeby np. US30 nie trafił na inny symbol
+      const s = names.map(n => list.find(x => keyOf(x) === n)).find(Boolean) || (p.extra ? null : list.find(x => String(x.symbolName || '').toUpperCase().startsWith(p.name)));
+      if (s) { B.symbols[p.sym] = { id: num(s.symbolId), name: s.symbolName, sym: p.sym, extra: !!p.extra }; B.bySymId[num(s.symbolId)] = p.sym; ids.push(num(s.symbolId)); }
+      else if (p.extra) B.missing.push(p.sym);
     }
+    if (B.missing.length) log('brak symboli u brokera', B.missing.join(', '));
     if (!ids.length) throw new Error('Na koncie nie znaleziono par EURUSD, GBPUSD itd.');
     const det = (await c.send(PT.SYMBOL_BY_ID_REQ, { ctidTraderAccountId: pick.id, symbolId: ids })).payload.symbol || [];
     for (const d of det) { const sym = B.bySymId[num(d.symbolId)]; if (!sym) continue; const S = B.symbols[sym];
       S.digits = num(d.digits); S.pip = 10 ** -num(d.pipPosition); S.lotSize = num(d.lotSize); S.minVolume = num(d.minVolume); S.maxVolume = num(d.maxVolume); S.stepVolume = num(d.stepVolume) || num(d.minVolume);
-      d._name = S.name; S.cost = costFromSymbol(d, S.pip, FX.pair(sym).seed); }
+      d._name = S.name; S.cost = costFromSymbol(d, S.pip, FX.pair(sym).seed);
+      if (S.extra) { const P = FX.pair(sym); if (S.pip > 0) P.pip = S.pip; if (S.digits >= 0) P.digits = S.digits; } } // instrumenty dodatkowe: pip i cyfry z cTradera
     B.emit('symbols', Object.values(B.symbols).map(S => ({ sym: S.sym, pip: S.pip, digits: S.digits, rate: S.cost && S.cost.rate != null ? S.cost.rate : undefined, commissionPipsRT: S.cost && S.cost.commissionPipsRT != null ? S.cost.commissionPipsRT : undefined, src: S.cost ? 'ctrader' : undefined })));
     // 4) kwotowania na żywo
     await c.send(PT.SUBSCRIBE_SPOTS_REQ, { ctidTraderAccountId: pick.id, symbolId: ids });
     // 5) historia świec: interwał sygnałów, M1 (scalping), M5 (CPR w sieci), H4 (filtr) i D1 (otwarcie dnia)
-    for (const sym of Object.keys(B.symbols)) for (const [k, cnt] of [...new Set([tf, 'M1', 'M5'])].map(k => [k, KEEP(k)]).concat([['H4', 300], ['D1', 3]])) {
+    // instrumenty dodatkowe: bez M1 i M5 (używają ich tylko scalping i CPR; mniej zapytań do cTradera)
+    for (const sym of Object.keys(B.symbols)) for (const [k, cnt] of [...new Set([tf, ...(B.symbols[sym].extra ? [] : ['M1', 'M5'])])].map(k => [k, KEEP(k)]).concat([['H4', 300], ['D1', 3]])) {
       const bars = await B.history(sym, k, now() - TF_MS[k] * (k === 'D1' ? 5 : cnt * 1.6), now()); B.bars[sym + k] = closedOnly(bars, k).slice(-cnt); B.emit('bars', { sym, tf: k, bars: B.bars[sym + k] });
     }
     await B.reconcile().catch(() => {});
@@ -163,6 +170,7 @@ function createBroker({ dir, crypt, openExternal = () => {}, WebSocketImpl, fetc
       if (lastBarFetch[k] === boundary || now() - boundary < 2500) continue;
       lastBarFetch[k] = boundary;
       for (const sym of Object.keys(B.symbols)) {
+        if (B.symbols[sym].extra && k !== tf && (k === 'M1' || k === 'M5')) continue;
         const fresh = closedOnly(await B.history(sym, k, boundary - TF_MS[k] * 4, now()), k), old = B.bars[sym + k] || [];
         const m = new Map(old.map(b => [b.t, b])); for (const b of fresh) m.set(b.t, b);
         B.bars[sym + k] = [...m.values()].sort((a, b) => a.t - b.t).slice(-KEEP(k));

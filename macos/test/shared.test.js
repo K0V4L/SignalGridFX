@@ -153,3 +153,23 @@ test('SL/TP z wykresu: strona ceny i zapas 0,2 pipsa; pipsy od wejścia', () => 
   assert.strictEqual(+SLTP.pips('BUY', 1.1, 1.0985, 0.0001).toFixed(1), -15); assert.strictEqual(+SLTP.pips('SELL', 150, 149.7, 0.01).toFixed(1), 30);
   assert.strictEqual(SLTP.round(1.123456, 5), 1.12346);
 });
+
+test('instrumenty dodatkowe: katalog, waluta kwotowania, godziny, wyciszanie, strategie', () => {
+  const STRAT = require('../shared/strategies.js');
+  assert.deepStrictEqual(FX.extrasFrom('US500, XTI/USD,zły,EUR/USD'), ['XTI/USD', 'US500'], 'tylko z katalogu, w jego kolejności, bez 8 podstawowych');
+  assert.deepStrictEqual(FX.extrasFrom(['XNG/USD', 'XAG/USD']), ['XAG/USD', 'XNG/USD']);
+  for (const s of ['XTI/USD', 'XBR/USD', 'XNG/USD', 'XAG/USD', 'US500', 'US30', 'USTEC', 'DE40', 'UK100', 'JP225', 'NZD/USD', 'GBP/JPY']) assert.ok(FX.isExtra(s), s);
+  assert.ok(!FX.isExtra('EUR/USD') && !FX.isExtra('XAU/USD'));
+  assert.strictEqual(FX.quoteOf('DE40'), 'EUR'); assert.strictEqual(FX.quoteOf('JP225'), 'JPY'); assert.strictEqual(FX.quoteOf('XTI/USD'), 'USD'); assert.strictEqual(FX.quoteOf('EUR/GBP'), 'GBP');
+  assert.ok(FX.brokerNames(FX.pair('USTEC')).includes('NAS100')); assert.ok(FX.brokerNames(FX.pair('DE40')).includes('GER40'));
+  assert.strictEqual(FX.commissionPips('US500', 6000), 0, 'indeksy bez prowizji (zał.)'); assert.ok(FX.commissionPips('XAG/USD', 30) > 0);
+  const brk = Date.UTC(2026, 11, 15, 22, 30), day = Date.UTC(2026, 11, 15, 14, 0); // 17:30 i 09:00 NY, poniedziałek
+  for (const s of ['US500', 'DE40', 'XTI/USD', 'XNG/USD', 'XAG/USD']) { assert.strictEqual(MARKET.isOpen(s, brk), false, s); assert.strictEqual(MARKET.isOpen(s, day), true, s); }
+  assert.strictEqual(MARKET.isOpen('EUR/GBP', brk), true);
+  const ev = [{ t: day, ccy: 'EUR', title: 'ECB', impact: 'High' }];
+  assert.ok(MARKET.mutedBy('DE40', day, ev)); assert.strictEqual(MARKET.mutedBy('US500', day, ev), null); assert.deepStrictEqual(MARKET.ccysOf('XTI/USD'), ['USD']);
+  assert.ok(STRAT.allows('grid', 'US500') && STRAT.allows('pa', 'XTI/USD'));
+  assert.ok(!STRAT.allows('sx', 'NZD/USD') && !STRAT.allows('london', 'DE40'));
+  assert.ok(STRAT.allows('sx', 'EUR/USD') && STRAT.allows('london', 'XAU/USD'), '8 par podstawowych bez zmian');
+  assert.deepStrictEqual(STRAT.EXTRA_IDS, ['grid', 'pa']);
+});

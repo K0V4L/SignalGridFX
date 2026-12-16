@@ -148,7 +148,7 @@ test('portfel: wynik transakcji aplikacji dziś i od początku, osobno dla konta
 });
 
 // ===== limit 5, wejścia z sieci, zamiana najsłabszej pozycji =====
-const PAIRS5 = { 'EUR/USD': 1.1, 'USD/JPY': 150, 'GBP/USD': 1.25, 'AUD/USD': 0.66, 'NZD/USD': 0.6, 'USD/CAD': 1.36 };
+const PAIRS5 = { 'EUR/USD': 1.1, 'USD/JPY': 150, 'GBP/USD': 1.25, 'AUD/USD': 0.66, 'USD/CHF': 0.88, 'USD/CAD': 1.36 };
 function broker6(o) { const B = stubBroker(o); B.riskPip = {};
   for (const [sym, px] of Object.entries(PAIRS5)) { const id = Object.keys(B.symbols).length + 10, pip = sym.includes('JPY') ? 0.01 : 0.0001;
     if (!B.symbols[sym]) { B.symbols[sym] = { id, digits: sym.includes('JPY') ? 3 : 5, pip, minVolume: 100000, stepVolume: 100000, maxVolume: 1e10 }; B.bySymId[id] = sym; B.quotes[sym] = { bid: px, ask: px + 2 * pip / 10 }; } }
@@ -177,7 +177,7 @@ test('sygnał strategii nie otwiera pozycji, gdy źródłem jest sieć (i odwrot
 
 test('pełny limit: silniejszy sygnał zamyka najsłabszą pozycję i otwiera nową', async () => {
   const B = broker6(), T = mk(B); const syms = await fill5(B, T);
-  const st = { 'EUR/USD': { v: 72, dir: 1 }, 'USD/JPY': { v: 60, dir: 1 }, 'GBP/USD': { v: 80, dir: -1 } /* przeciw: min(50, 20) = 20 */, 'AUD/USD': { v: 55, dir: 1 } }; // NZD/USD bez danych = 50
+  const st = { 'EUR/USD': { v: 72, dir: 1 }, 'USD/JPY': { v: 60, dir: 1 }, 'GBP/USD': { v: 80, dir: -1 } /* przeciw: min(50, 20) = 20 */, 'AUD/USD': { v: 55, dir: 1 } }; // USD/CHF bez danych = 50
   const victim = B.positions.find(p => p.sym === 'GBP/USD');
   const r = await T.onSignal(sigFor(B, 'USD/CAD', { verdict: 78, strengths: st }));
   assert.ok(r.ok, JSON.stringify(r)); assert.strictEqual(r.rotated, victim.id);
@@ -189,7 +189,7 @@ test('pełny limit: silniejszy sygnał zamyka najsłabszą pozycję i otwiera no
 
 test('zamiana: za mała przewaga siły albo za krótko trzymana pozycja — bez zmian', async () => {
   const B = broker6(), T = mk(B); await fill5(B, T);
-  const st = { 'EUR/USD': { v: 70, dir: 1 }, 'USD/JPY': { v: 70, dir: 1 }, 'GBP/USD': { v: 70, dir: 1 }, 'AUD/USD': { v: 70, dir: 1 }, 'NZD/USD': { v: 70, dir: 1 } };
+  const st = { 'EUR/USD': { v: 70, dir: 1 }, 'USD/JPY': { v: 70, dir: 1 }, 'GBP/USD': { v: 70, dir: 1 }, 'AUD/USD': { v: 70, dir: 1 }, 'USD/CHF': { v: 70, dir: 1 } };
   assert.match((await T.onSignal(sigFor(B, 'USD/CAD', { verdict: 79, strengths: st }))).skip, /nie jest o 10 pkt silniejszy/);
   for (const p of B.positions) p.openT = NOW - 2 * 60e3; // 2 min
   assert.match((await T.onSignal(sigFor(B, 'USD/CAD', { verdict: 95, strengths: st }))).skip, /trzymanej ≥ 5 min/);
@@ -198,13 +198,13 @@ test('zamiana: za mała przewaga siły albo za krótko trzymana pozycja — bez 
 
 test('zamiana: przy równie słabych zamykana najbardziej stratna; najwyżej 1 zamiana na minutę', async () => {
   const B = broker6(), T = mk(B); await fill5(B, T);
-  const st = { 'EUR/USD': { v: 52, dir: 1 }, 'USD/JPY': { v: 50, dir: 1 }, 'GBP/USD': { v: 51, dir: 1 }, 'AUD/USD': { v: 80, dir: 1 }, 'NZD/USD': { v: 80, dir: 1 } };
+  const st = { 'EUR/USD': { v: 52, dir: 1 }, 'USD/JPY': { v: 50, dir: 1 }, 'GBP/USD': { v: 51, dir: 1 }, 'AUD/USD': { v: 80, dir: 1 }, 'USD/CHF': { v: 80, dir: 1 } };
   B.quotes['GBP/USD'].bid -= 0.0030; // GBP/USD najbardziej na minusie
   const loser = B.positions.find(p => p.sym === 'GBP/USD');
   const r = await T.onSignal(sigFor(B, 'USD/CAD', { verdict: 75, strengths: st })); assert.strictEqual(r.rotated, loser.id, JSON.stringify(r));
   const st2 = { ...st, 'USD/CAD': { v: 75, dir: 1 } };
-  B.symbols['EUR/GBP'] = { id: 99, digits: 5, pip: 0.0001, minVolume: 100000, stepVolume: 100000 }; B.bySymId[99] = 'EUR/GBP'; B.quotes['EUR/GBP'] = { bid: 0.83, ask: 0.83002 };
-  assert.match((await T.onSignal(sigFor(B, 'EUR/GBP', { verdict: 90, strengths: st2 }))).skip, /mniej niż 60 s temu/);
+  B.symbols['EUR/JPY'] = { id: 99, digits: 3, pip: 0.01, minVolume: 100000, stepVolume: 100000 }; B.bySymId[99] = 'EUR/JPY'; B.quotes['EUR/JPY'] = { bid: 163, ask: 163.002 };
+  assert.match((await T.onSignal(sigFor(B, 'EUR/JPY', { verdict: 90, strengths: st2 }))).skip, /mniej niż 60 s temu/);
 });
 
 test('zamiana: błąd zamknięcia — nowej pozycji nie otwieramy', async () => {
@@ -238,4 +238,22 @@ test('scalping: pozycje zamykane o 16:55 NY (5 min przed zamknięciem sesji), od
   assert.match(T.status().history[0].text, /5 min przed zamknięciem sesji NY/);
   const r3 = await T.onSignal(sig({ id: 3, sym: 'AUD/USD', bid: 0.66, ask: 0.66002, price: 0.66002, sl: 0.65852, tp: 0.66452, strat: 'scalp2', src: 'net', exp: t + 60 * 60e3 }));
   assert.match(r3.skip, /5 min przed zamknięciem sesji NY/);
+});
+
+// ===== instrumenty dodatkowe (inne pary, surowce, indeksy): tylko Swing H4 i Price Action (16.12.2026) =====
+function brokerX() { const B = stubBroker();
+  B.symbols['DE40'] = { id: 60, digits: 2, pip: 1, minVolume: 100, stepVolume: 100, maxVolume: 1e9 }; B.bySymId[60] = 'DE40'; B.quotes['DE40'] = { bid: 20000, ask: 20001 };
+  B.symbols['XTI/USD'] = { id: 61, digits: 2, pip: 0.01, minVolume: 100, stepVolume: 100, maxVolume: 1e9 }; B.bySymId[61] = 'XTI/USD'; B.quotes['XTI/USD'] = { bid: 70, ask: 70.03 };
+  return B; }
+const sigX = (B, sym, o = {}) => { const q = B.quotes[sym], pip = B.symbols[sym].pip; return sig({ sym, price: q.ask, bid: q.bid, ask: q.ask, sl: q.ask - 50 * pip, tp: q.ask + 150 * pip, slPips: 50, tpPips: 150, ...o }); };
+test('instrumenty dodatkowe: sieć tylko w profilu Swing H4 / PA, sygnały strategii tylko grid / pa, ręcznie zawsze', async () => {
+  const B = brokerX(), T = mk(B); T.setSettings({ enabled: true, exec: 'auto' });
+  assert.match((await T.onSignal(sigX(B, 'DE40', { profile: 'sx' }))).skip, /tylko strategie Swing H4 i Price Action/);
+  assert.match((await T.onSignal(sigX(B, 'DE40', { profile: 'london' }))).skip, /tylko strategie Swing H4/);
+  const r = await T.onSignal(sigX(B, 'DE40', { profile: 'swing' })); assert.ok(r.ok, JSON.stringify(r));
+  // DAX kwotowany w EUR: ryzyko 1% z 10 000 USD = 100 USD; SL 50 pkt × 1 EUR/pkt × kurs EUR/USD
+  const eur = 1.10001, units = B.orders[0].units; assert.ok(Math.abs(units * 50 * eur - 100) <= 50 * eur, 'wielkość z ryzyka w walucie konta: ' + units);
+  T.setSettings({ source: 'strat' });
+  assert.match((await T.onSignal(sigX(B, 'XTI/USD', { src: undefined, strat: 'sx' }))).skip, /tylko strategie Swing H4/);
+  assert.ok((await T.onSignal(sigX(B, 'XTI/USD', { src: undefined, strat: 'pa' }))).ok);
 });

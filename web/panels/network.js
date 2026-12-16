@@ -217,7 +217,9 @@
         if (two) spark(8, y + 1, r.x - 16, Math.min(12, r.rowH - 14), (spk[UI.focus] || {})[n.id], hexA(v.col === C.dim ? '#7d8aa3' : v.col === C.ink ? '#7d8aa3' : v.col, 0.85));
         ctx.fillStyle = '#0c1019'; ctx.strokeStyle = hexA(v.col === C.dim || v.col === C.ink ? '#7d8aa3' : v.col, 0.8); ctx.lineWidth = 1.3; ctx.beginPath(); ctx.arc(r.x + 6, y, 3.5, 0, 6.283); ctx.fill(); ctx.stroke(); }
       // werdykty wszystkich par po prawej + linia z torusa do wybranej
-      const L = VERD.list(), cw = w - G.xOut - 10, chh = Math.min(34, (G.H - 6) / L.length - 4); cards = [];
+      // najwyżej 12 kart (z instrumentami dodatkowymi lista bywa długa): najwyższe werdykty + zawsze wybrana para
+      let L = VERD.list(); if (L.length > 12) { const f = L.find(q => q.sym === UI.focus); L = L.slice(0, 12); if (f && !L.includes(f)) L[11] = f; }
+      const cw = w - G.xOut - 10, chh = Math.min(34, (G.H - 6) / L.length - 4); cards = [];
       L.forEach((q, i) => { const x = G.xOut + 2, y = G.top + 4 + i * (chh + 4), foc = q.sym === UI.focus, col = vc(q.verdict), hv = hover === 'card:' + q.sym;
         cards.push({ sym: q.sym, x, y, w: cw, h: chh });
         ctx.fillStyle = foc ? hexA(col, 0.14) : hv ? '#141b29' : '#0f1522'; ctx.strokeStyle = foc ? col : '#1c2537'; ctx.lineWidth = foc ? 1.4 : 1;

@@ -6,7 +6,7 @@ function makeFake(opts = {}) {
   const S = {
     sockets: [], sent: [], orders: [], positions: [], pending: opts.pending || [], nextPos: 500, failSLTP: !!opts.failSLTP, rejectOrder: !!opts.rejectOrder,
     accounts: opts.accounts || [{ ctidTraderAccountId: 111, isLive: false, traderLogin: 9001, brokerTitleShort: 'IC Markets' }, { ctidTraderAccountId: 222, isLive: true, traderLogin: 7001, brokerTitleShort: 'IC Markets' }],
-    symbols: [['EURUSD', 1, 5, 4], ['GBPUSD', 2, 5, 4], ['USDJPY', 3, 3, 2], ['USDCHF', 4, 5, 4], ['AUDUSD', 5, 5, 4], ['USDCAD', 6, 5, 4], ['EURJPY', 7, 3, 2], ['XAUUSD', 41, 2, 1]],
+    symbols: opts.symbols || [['EURUSD', 1, 5, 4], ['GBPUSD', 2, 5, 4], ['USDJPY', 3, 3, 2], ['USDCHF', 4, 5, 4], ['AUDUSD', 5, 5, 4], ['USDCAD', 6, 5, 4], ['EURJPY', 7, 3, 2], ['XAUUSD', 41, 2, 1]],
     balance: opts.balance || 1000000, // w centach (moneyDigits 2) = 10 000,00
     barsFor: opts.barsFor || ((symbolId, period, from, to) => {
       const dur = { 1: 60e3, 5: 5 * 60e3, 7: 15 * 60e3, 8: 30 * 60e3, 9: 3600e3, 10: 4 * 3600e3, 11: 12 * 3600e3, 12: 86400e3, 13: 7 * 86400e3, 14: 30 * 86400e3 }[period], out = [];
