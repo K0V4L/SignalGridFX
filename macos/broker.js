@@ -258,7 +258,7 @@ function createBroker({ dir, crypt, openExternal = () => {}, WebSocketImpl, fetc
       const off = client.on(PT.EXECUTION_EVENT, p => { const pos = p.position, et = num(p.executionType);
         if (!pos || !pos.tradeData || pos.tradeData.label !== label || num(pos.tradeData.symbolId) !== S.id) return;
         if (et === EXEC.FILLED || et === EXEC.PARTIAL) { off(); clearTimeout(t); res(B.mapPosition(pos)); }
-        else if (et === EXEC.REJECTED || et === EXEC.CANCELLED || et === EXEC.EXPIRED) { off(); clearTimeout(t); rej(new Error('Zlecenie odrzucone: ' + (p.errorCode || et))); } });
+        else if (et === EXEC.REJECTED || et === EXEC.CANCELLED || et === EXEC.EXPIRED) { off(); clearTimeout(t); const e = new Error('Zlecenie odrzucone: ' + (p.errorCode || et)); e.definitive = true; rej(e); } });
       const t = setTimeout(() => { off(); rej(new Error('Brak potwierdzenia wykonania w 15 s')); }, 15000);
     });
     waitFill.catch(() => {});

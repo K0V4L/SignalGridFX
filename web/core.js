@@ -82,7 +82,7 @@ const SIM = (() => {
     const now = marketNow(), prev = a.lastSig[id];
     if (prev && (now - prev.ts) / 1000 < FX.CFG.cooldownSec) return null;
     const st = STRAT.get(id), side = e.side, entry = side === 'BUY' ? a.ask : a.bid, d = side === 'BUY' ? 1 : -1, L = { sl: entry - d * e.slDist, tp: entry + d * e.tpDist };
-    const muted = MARKET.mutedBy(a.sym, now, S.events, FX.CFG.muteBeforeMin, FX.CFG.muteAfterMin);
+    const muted = MARKET.mutedBy(a.sym, now, S.events, id === 'dt' ? STRAT.DT.calMin : FX.CFG.muteBeforeMin, FX.CFG.muteAfterMin);
     const closed = S.mode === 'live' && !MARKET.isOpen(a.sym, now);
     const tr = a.trend, pass = STRAT.h4Pass(id, side, tr), pip = a.cost.pip || a.pip, comm = FX.commissionPips(a.sym, entry, a.cost), slPips = e.slDist / pip;
     const costly = !STRAT.costOk(id, slPips, a.spread + comm) || (st.maxSpread != null && a.spread > st.maxSpread), active = id === S.strategy;

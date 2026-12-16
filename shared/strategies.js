@@ -104,8 +104,8 @@
 
   // ===== wspólne narzędzia M5: dzień handlowy, VWAP, Stochastic, CPR =====
   const NY = 'America/New_York';
-  // dzień handlowy FX zaczyna się o 17:00 czasu nowojorskiego (przesunięcie o 7 h daje datę dnia handlowego)
-  function tradingDay(t) { const L = MARKET.local(NY, t + 7 * 3600e3); return L.y * 10000 + L.m * 100 + L.d; }
+  // dzień handlowy FX zaczyna się o 17:00 czasu nowojorskiego
+  function tradingDay(t) { const L = MARKET.local(NY, t), d = new Date(Date.UTC(L.y, L.m, L.d + (L.min >= 17 * 60 ? 1 : 0))); return d.getUTCFullYear() * 10000 + d.getUTCMonth() * 100 + d.getUTCDate(); }
   // VWAP od początku dnia handlowego; typowa cena (H+L+C)/3 × wolumen tickowy. Bez wolumenu (symulacja) każda świeca waży 1.
   function vwapDaily(bars, day) {
     const out = new Array(bars.length), n = new Array(bars.length); let pv = 0, vs = 0, k = 0;
@@ -661,11 +661,12 @@
       const S = setups(i, d).sort((x, y) => y.pts - x.pts)[0] || null;
       const { t1, t4 } = dirOf(i), mr = !!(S && S.mr);
       // kierunek dnia
-      if (mr) { pts.dir = t4 === d ? 15 : t4 === 0 ? 10 : 5; txt.dir = `powrót do średniej: H4 ${t4 === d ? 'zgodny' : t4 ? 'przeciwny' : 'brak danych'} (bez weta)`; }
-      else if (t1 === d && t4 === d) { pts.dir = K.W.dir; txt.dir = `H1 i H4 ${d > 0 ? 'wzrostowe' : 'spadkowe'} (EMA20/50)`; }
-      else if (t1 === d && t4 === 0) { pts.dir = 15; txt.dir = `H1 ${d > 0 ? 'wzrostowe' : 'spadkowe'}, brak danych H4`; }
-      else if (t1 === d) { pts.dir = 10; txt.dir = 'H1 zgodne, H4 przeciw'; veto.push('pod prąd H4'); }
-      else { pts.dir = 0; txt.dir = t1 ? 'H1 przeciw kierunkowi' : 'brak danych H1'; if (t1) veto.push('pod prąd H1'); }
+      if (t1 === d && t4 === d) { pts.dir = K.W.dir; txt.dir = `H1 i H4 ${d > 0 ? 'wzrostowe' : 'spadkowe'} (EMA20/50)`; }
+      else {
+        if (t1 !== d) veto.push(t1 ? 'pod prąd H1' : 'brak danych H1');
+        if (t4 !== d) veto.push(t4 ? 'pod prąd H4' : 'brak danych H4');
+        txt.dir = veto.join('; ');
+      }
       // setup
       pts.setup = S ? S.pts : 0; txt.setup = S ? S.name : 'brak setupu (wybicie, cofnięcie, impet, powrót do średniej)';
       // wolumen / zmienność

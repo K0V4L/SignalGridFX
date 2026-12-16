@@ -45,7 +45,7 @@ function createClient({ host, WebSocketImpl = globalThis.WebSocket, timeoutMs = 
     if (m.clientMsgId && pending.has(m.clientMsgId)) {
       const q = pending.get(m.clientMsgId); pending.delete(m.clientMsgId); clearTimeout(q.t);
       if (type === PT.ERROR_RES || type === PT.OA_ERROR_RES || (type === PT.ORDER_ERROR_EVENT && !q.allowOrderError)) {
-        const e = new Error(p.description || p.errorCode || 'błąd cTrader'); e.code = p.errorCode; e.payload = p; q.rej(e);
+        const e = new Error(p.description || p.errorCode || 'błąd cTrader'); e.code = p.errorCode; e.payload = p; e.definitive = true; q.rej(e);
       } else q.res({ type, payload: p });
       if (type !== PT.ERROR_RES && type !== PT.OA_ERROR_RES) emit(type, p); // zdarzenia wykonania (2126) też idą do słuchaczy
       return;

@@ -45,6 +45,40 @@ test('daytrading: H4 przeciw → weto (bez sygnału); słaby wolumen → mniej p
   assert.strictEqual(STRAT.prepare('dt', w.bars, 'M15', { sym: 'EUR/USD', h4: h4of(true, T) })(w.bars.length - 1).riskMult, 0.5);
 });
 
+test('daytrading: każdy kierunek wymaga danych i zgodności H1 oraz H4, także powrót do średniej', () => {
+  const end = Date.UTC(2026, 11, 16, 8), bars = [];
+  for (let i = 399; i >= 0; i--) {
+    const c = 1.1 + (399 - i) * 0.00005 + Math.sin(i / 4) * 0.00002;
+    bars.push({ t: end - i * M15, o: c - 0.00002, c, h: c + 0.00015, l: c - 0.00015, v: 100 });
+  }
+  const prev = bars.at(-2), last = bars.at(-1), c = bars.at(-3).c;
+  Object.assign(prev, { o: c, c: c - 0.002, h: c + 0.0001, l: c - 0.0021 });
+  Object.assign(last, { o: prev.c, c: prev.c + 0.0003, h: prev.c + 0.0004, l: prev.c - 0.0001 });
+  const score = (b, h4, d) => STRAT.dtModel(b, 'M15', { sym: 'EUR/USD', h4 }).score(b.length - 1, d);
+  const good = score(bars, h4of(true, end), 1);
+  assert.equal(good.setup.id, 'mr'); assert.equal(good.t1, 1); assert.equal(good.t4, 1); assert.equal(good.pts.dir, 25);
+  const opposite = score(bars, h4of(false, end), 1);
+  assert.equal(opposite.setup.id, 'mr'); assert.ok(opposite.veto.includes('pod prąd H4')); assert.equal(opposite.grade, null);
+  const missing = score(bars, [], 1);
+  assert.ok(missing.veto.includes('brak danych H4')); assert.equal(missing.grade, null);
+  const short = bars.slice(-120), noH1 = score(short, h4of(true, end), 1);
+  assert.ok(noH1.veto.includes('brak danych H1')); assert.equal(noH1.grade, null);
+  const sell = score(bars, h4of(true, end), -1);
+  assert.ok(sell.veto.includes('pod prąd H1')); assert.ok(sell.veto.includes('pod prąd H4'));
+  const mirrored = bars.map(b => ({ ...b, o: 2.4 - b.o, c: 2.4 - b.c, h: 2.4 - b.l, l: 2.4 - b.h }));
+  const mrSell = score(mirrored, h4of(false, end), -1);
+  assert.equal(mrSell.setup.id, 'mr'); assert.equal(mrSell.t1, -1); assert.equal(mrSell.t4, -1);
+  const againstSell = score(mirrored, h4of(true, end), -1);
+  assert.equal(againstSell.setup.id, 'mr'); assert.ok(againstSell.veto.includes('pod prąd H4')); assert.equal(againstSell.grade, null);
+});
+
+test('dzień handlowy NY nie przeskakuje przed 17:00 przy zmianie czasu', () => {
+  for (const t of [Date.UTC(2026, 2, 8, 20, 59), Date.UTC(2026, 10, 1, 21, 59)]) {
+    assert.equal(STRAT.tradingDay(t), STRAT.tradingDay(t - 60e3));
+    assert.notEqual(STRAT.tradingDay(t), STRAT.tradingDay(t + 60e3));
+  }
+});
+
 test('daytrading: poza oknem sesji bramka zamknięta (0 pkt); okna w czasie lokalnym Londynu i Nowego Jorku', () => {
   const { bars } = scen({ up: true, end: Date.UTC(2026, 11, 16, 13, 0) }), z = STRAT.dtState(bars, { sym: 'EUR/USD' });
   assert.strictEqual(z.s.total, 0); assert.ok(z.s.gates[0].startsWith('poza oknem sesji'));
