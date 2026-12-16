@@ -1,6 +1,6 @@
 /* ===== INTERWAŁY WYKRESU: tylko do wyświetlania (sygnały i strategie liczą się dalej na swoich interwałach) =====
    base: interwał świec pobieranych z cTradera; n: ile świec bazowych składa się na jedną świecę wykresu.
-   cTrader nie ma 3h ani 3D, więc 3h składamy z 3 świec H1, a 3D z 3 świec D1.
+   cTrader nie ma 3h ani 3D, więc 3h składamy z 3 świec H1, a 3D z 3 świec D1; 4h jest natywne.
    Świeca: {t (ms, otwarcie), o, h, l, c} — ceny bid.
    ema: okresy szybkiej i wolnej EMA rysowanych na wykresie, dobrane do interwału wg tabeli użytkownika
    (5m/15m 9/21, 30m 12/26, 1h–1W 20/50, 1M 12/24). 1m nie było w tabeli — przyjęte jak 5m (9/21).
@@ -14,6 +14,7 @@
     { id: '30m', label: '30m', name: '30 min', base: 'M30', n: 1, ms: 30 * 60e3, ema: [12, 26] },
     { id: '1h', label: '1h', name: '1 godz.', base: 'H1', n: 1, ms: H, ema: [20, 50] },
     { id: '3h', label: '3h', name: '3 godz.', base: 'H1', n: 3, ms: 3 * H, ema: [20, 50] },
+    { id: '4h', label: '4h', name: '4 godz.', base: 'H4', n: 1, ms: 4 * H, ema: [20, 50] },
     { id: '12h', label: '12h', name: '12 godz.', base: 'H12', n: 1, ms: 12 * H, ema: [20, 50] },
     { id: '1D', label: '1D', name: '1 dzień', base: 'D1', n: 1, ms: D, ema: [20, 50] },
     { id: '3D', label: '3D', name: '3 dni', base: 'D1', n: 3, ms: 3 * D, ema: [20, 50] },
