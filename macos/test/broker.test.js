@@ -132,6 +132,8 @@ test('broker: instrumenty dodatkowe — subskrypcja po nazwie (też alternatywne
   await b.start(); assert.strictEqual(b.state, 'live', b.text);
   assert.strictEqual(b.symbols['USTEC'].name, 'NAS100'); assert.strictEqual(b.symbols['US30'].id, 52); assert.strictEqual(b.symbols['XTI/USD'].pip, 0.01);
   assert.deepStrictEqual(b.missing, ['JP225']); assert.deepStrictEqual(b.status().missing, ['JP225']);
+  // nowe połączenie: do czasu sprawdzenia symboli lista brakujących jest nieznana (null), a nie stara
+  const again = b.start(); assert.strictEqual(b.status().missing, null); await again; assert.deepStrictEqual(b.status().missing, ['JP225']);
   assert.strictEqual(S.sent.find(m => m.payloadType === PT.SUBSCRIBE_SPOTS_REQ).payload.symbolId.length, 11);
   const bars = S.sent.filter(m => m.payloadType === PT.GET_TRENDBARS_REQ && [50, 51, 52].includes(m.payload.symbolId)).map(m => m.payload.period);
   assert.ok(bars.length && !bars.includes(1) && !bars.includes(5), 'bez M1 i M5 dla instrumentów dodatkowych');
