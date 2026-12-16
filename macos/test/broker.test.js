@@ -48,7 +48,7 @@ test('broker: bez danych aplikacji → prośba o Client ID; z tokenem → konto 
   assert.deepStrictEqual(b.symbols['EUR/USD'].cost, { rate: 30 / 1e6 });
   assert.ok(bars.some(x => x.sym === 'EUR/USD' && x.tf === 'M15' && x.bars.length > 300));
   assert.ok(bars.some(x => x.tf === 'H4' && x.bars.length >= 60));
-  for (const x of bars) for (const bar of x.bars) assert.ok(bar.t + { M5: 5 * 60e3, M15: 15 * 60e3, H4: 4 * 3600e3, D1: 86400e3 }[x.tf] <= Date.now(), 'tylko zamknięte świece');
+  for (const x of bars) for (const bar of x.bars) assert.ok(bar.t + { M1: 60e3, M5: 5 * 60e3, M15: 15 * 60e3, H4: 4 * 3600e3, D1: 86400e3 }[x.tf] <= Date.now(), 'tylko zamknięte świece');
   assert.ok(S.sent.some(m => m.payloadType === PT.SUBSCRIBE_SPOTS_REQ && m.payload.symbolId.length === 8));
   S.push(PT.SPOT_EVENT, { symbolId: 1, bid: 108012, ask: 108014 });
   await wait(() => ticks.length);

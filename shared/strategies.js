@@ -5,20 +5,7 @@
      { side:'BUY'|'SELL', score:−1…+1, atr, slDist, tpDist (w cenie, od ceny wejścia), exp (ms: wyjście po czasie albo null), reasons:[{name,value}] }
 
    1) grid    — Swing H4 (obecna, domyślna; dawniej „Signal Grid”): 6 wskaźników → ocena, próg ±0,38 na M15, SL 1,5×ATR, TP 3×SL.
-   2) scalp   — Scalping M5: trend EMA20/EMA50 na M5, cofnięcie do EMA20 i powrót, RSI(7) bez skrajności,
-                tylko w sesji Londynu albo Nowego Jorku; SL 1,2×ATR(14), TP 1,5×SL, wyjście po czasie po 60 min.
-   2b) scalp2 — Scalping M5 v2 (wg zestawu „najlepsze wskaźniki scalpingowe”): trzy układy wejścia, jeden sygnał na świecę,
-                tylko w sesji Londynu albo Nowego Jorku; SL 1,2×ATR(14), wyjście po czasie po 60 min, koszt ≤20% SL.
-                a) VWAP: zamknięcie przebija VWAP dnia (reset 17:00 NY, wolumen tickowy z cTradera; min. 1 h od początku dnia),
-                   świeca w kierunku przebicia, potwierdzenie MACD(8,21,5): linia MACD po właściwej stronie linii sygnałowej (wymagane); rosnący histogram,
-                   MACD daleko od zera oraz Stochastic(5,3,3) %K za %D i jeszcze nie w strefie 80/20 podnoszą ocenę (nie blokują). TP 1,5×SL.
-                b) Keltner(7) + RSI(7) 80/20: cena dotknęła górnej (dolnej) wstęgi Keltnera, RSI(7) był w strefie wykupu (wyprzedaży)
-                   i zawraca, świeca spadkowa (wzrostowa) albo doji, zamknięcie wraca do środka wstęgi. TP 1,5×SL.
-                c) CPR z poprzedniego dnia (P, BC, TC, R1, S1): odbicie od S1/R1 w rynku bocznym (TP na P),
-                   przebicie P z potwierdzeniem MACD (TP na R1/S1), wybicie R1/S1 w trendzie z rosnącym wolumenem tickowym (TP 1,5×SL).
-                   TP z poziomu tylko, gdy wypada w 1–3×SL; inaczej brak sygnału.
-                Stochastic i MACD służą tylko jako potwierdzenie (sam sygnał z nich nie powstaje). Dywergencje pominięte (za wolne do scalpingu).
-                SL 3–4 pipsów z opisu nie jest używany: przy koszcie ~0,7–1 pipsa to 20–30% SL, więc filtr kosztów i tak by go odrzucał.
+   2) sx      — Scalping M1 (specyfikacja użytkownika 16.12.2026; zastępuje Scalping M5 i M5 v2). Szczegóły przy prepSx niżej.
    3) london  — Poranne wybicie z sesji londyńskiej (M15): zakres cen z nocy 00:00–07:00 czasu Londynu,
                 pierwsze zamknięcie świecy nad/pod zakresem między 07:00 a 10:00 = sygnał (najwyżej jeden na parę dziennie);
                 SL w środku zakresu (co najmniej 1×ATR), TP 2×SL, wyjście po czasie o 16:00 czasu Londynu.
@@ -45,11 +32,24 @@
   const FX = isNode ? require('./fx.js') : root.FX;
   const MARKET = isNode ? require('./market.js') : root.MARKET;
   const LON = 'Europe/London';
+  // ===== Scalping M1 (id sx): parametry ze specyfikacji użytkownika (16.12.2026); oznaczone „zał.” = moje założenia =====
+  const SX = {
+    syms: ['EUR/USD', 'GBP/USD', 'USD/JPY', 'USD/CHF', 'AUD/USD', 'USD/CAD', 'NZD/USD'], // tylko główne pary (bez krzyżowych i złota)
+    maxSpread: 0.2, minAtrPips: 1.2, newsMin: 5,     // bramki M1: spread ≤ 0,2 pips, ATR(14) ≥ 1,2 pips, dane makro ±5 min (bez limitu godzin — decyzje użytkownika 16.12.2026)
+    ema: [21, 200], stoch: [5, 3, 3], stLo: 20, stHi: 80, stMid: [30, 60], bb: [20, 2], atrN: 14,
+    W: { ctx: 25, str: 35, mom: 20, vol: 20 }, entry: 70, aplus: 85, riskB: 0.5,                     // macierz wejścia M1 (użytkownik 16.12.2026: struktura 35, kontekst 25, wolumen/zmienność 20, momentum 20; części wag jak w pierwszej macierzy, zaokrąglone) i progi: 70–84 połowa ryzyka (0,5%), ≥ 85 A+ pełne (1%)
+    slopeN: 3, flatAtr: 0.15,          // zał.: nachylenie EMA = zmiana z 3 świec; „płaskie”, gdy |zmiana EMA21| < 0,15 × ATR
+    touchAtr: 0.25, pinWick: 0.6,      // zał.: odbicie = dołek świecy ≤ 0,25 × ATR od wsparcia/EMA21; pin bar: knot ≥ 60% świecy
+    swingK: 2, swingLook: 30, roundPips: 50, minRoomAtr: 1.5, // lokalne szczyty/dołki z ostatnich 30 świec M1 (fraktale 2+2), poziomy okrągłe co 50 pips; opór < 1,5 × ATR = brak miejsca
+    sqLook: 100, sqPct: 0.2, sqRecent: 3, volN: 20, volUp: 1.3, volLow: 0.7, // zał.: squeeze = szerokość wstęg w dolnych 20% ze 100 świec; wolumen „rośnie” ≥ 1,3 × średnia z 20
+    slBufAtr: 0.1, minSlAtr: 1.2, minSlPips: 2.5, maxSlPips: 5, minRr: 1.5, maxRr: 3, openTpAtr: 2, // SL M1: pod świecą sygnalną (+0,1 ATR zał.), min. 1,2 × ATR i 2,5 pips, ponad 5 pips = brak wejścia; TP lokalny szczyt min. 1,5R (maks. 3R zał.), bez szczytu 2 × ATR
+    X: { hard: 100, wick: 45, stoch: 30, decay: 25 }, exitFull: 75, exitHalf: 50, stExit: 85, wickPct: 0.6, wickLook: 5, decayBars: 4, // macierz wyjścia; brak ruchu: 4 świece M1 (użytkownik: 3–5 min)
+    holdMin: 60, minVwapMin: 60, maxCostShare: null, lookback: 1500 // zał.: awaryjne wyjście po 60 min; VWAP od 1 h dnia handlowego; bramka kosztów = tylko spread i ATR (spec. użytkownika; prowizja ~0,7 pips to 14–28% SL); 1500 × M1 = 25 h (cały dzień dla VWAP)
+  };
+  const SX_DESC = 'Interwał M1. Tylko główne pary, o każdej porze (bez limitu godzin), spread ≤ 0,2 pips, ATR(14) ≥ 1,2 pips, bez wejść ±5 min od ważnych danych. Macierz wejścia na zamkniętej świecy M1: struktura Price Action: odbicie od wsparcia/EMA21 z objęciem lub pin barem (35), kontekst VWAP + EMA21/200 (25), wolumen tickowy + Bollinger squeeze (20), Stochastic(5,3,3) z wyprzedania (20). Wejście od 70 pkt (połowa ryzyka), A+ od 85 (pełne). SL pod świecą sygnalną (min. 1,2 × ATR i 2,5 pips, maks. 5 pips), TP na lokalnym szczycie (min. 1,5R). Wyjście z macierzy: zamknięcie za EMA21/VWAP, knot odrzucenia, Stochastic > 85 w dół, brak ruchu 4 świece; ≥ 75 całość, 50–74 połowa + stop na wejście.';
 
   const CFG = {
-    scalp: { emaFast: 20, emaSlow: 50, rsiN: 7, rsiBuy: [45, 75], rsiSell: [25, 55], minGapAtr: 0.1, slAtr: 1.2, rr: 1.5, maxBars: 12, sessions: ['londyn', 'nowyjork'], maxCostShare: 0.2 },
-    scalp2: { rsiN: 7, rsiHi: 80, rsiLo: 20, kcN: 7, kcMult: 1.5, stoch: [5, 3, 3], stHi: 80, stLo: 20, macd: [8, 21, 5], minVwapBars: 12,
-      dojiBody: 0.15, flatAtr: 0.3, volMult: 1.5, minPrevDayBars: 150, slAtr: 1.2, rr: 1.5, lvlRr: [1, 3], maxBars: 12, sessions: ['londyn', 'nowyjork'], maxCostShare: 0.2, lookback: 700 },
+    sx: SX,
     pa: { patternMin: 60, swingK: 2, h4Look: 120, zoneAtr: 0.35, nearAtr: 0.3, minTouches: 2, pinWick: 2 / 3, minRangeAtr: 0.5, bufAtr: 0.1,
       validBars: 4, chaseSl: 0.5, minRr: 2, maxRr: 5, openRr: 3, ibMult: 2, ibAggrAtr: 2.5, engMaxSlAtr: 2.5, rank: ['fakey', 'pin', 'engulf', 'inside'], maxCostShare: 0.15, lookback: 400 },
     london: { rangeFrom: 0, rangeTo: 7 * 60, tradeTo: 10 * 60, exitAt: 16 * 60, minRangeBars: 20, minRangeAtr: 2, maxRangeAtr: 12, minSlAtr: 1, rr: 2, maxCostShare: 0.15 }
@@ -58,10 +58,8 @@
   const LIST = [
     { id: 'grid', name: 'Swing H4 (ocena wskaźników)', short: 'Swing H4', tf: 'M15', btTfs: ['M15', 'H1', 'H4'], rr: FX.CFG.rr, maxCostShare: null,
       desc: `6 wskaźników → ocena −1…+1, sygnał po przekroczeniu ±${String(FX.CFG.threshold).replace('.', ',')} na zamkniętej świecy M15. SL ${String(FX.CFG.slAtr).replace('.', ',')}×ATR, TP ${FX.CFG.rr}×SL.` },
-    { id: 'scalp', name: 'Scalping M5', short: 'Scalping M5', tf: 'M5', h4: false, btTfs: ['M5'], rr: CFG.scalp.rr, maxCostShare: CFG.scalp.maxCostShare,
-      desc: 'Trend EMA20/EMA50 na M5, cofnięcie do EMA20 i powrót w kierunku trendu, RSI(7) bez skrajności, tylko w sesji Londynu lub Nowego Jorku. SL 1,2×ATR, TP 1,5×SL, wyjście po 60 min. Pomija sygnał, gdy spread + prowizja > 20% SL. Bez filtra trendu H4.' },
-    { id: 'scalp2', name: 'Scalping M5 v2 (VWAP, Keltner+RSI, CPR)', short: 'Scalping M5 v2', tf: 'M5', h4: false, btTfs: ['M5'], rr: CFG.scalp2.rr, maxCostShare: CFG.scalp2.maxCostShare, lookback: CFG.scalp2.lookback,
-      desc: 'Trzy układy na M5 w sesji Londynu lub Nowego Jorku: przebicie VWAP dnia z potwierdzeniem MACD(8,21,5) i Stochastic(5,3,3); odbicie od wstęgi Keltnera(7) z RSI(7) wychodzącym ze strefy 80/20; poziomy CPR z poprzedniego dnia (odbicie od S1/R1, przebicie P, wybicie R1/S1). SL 1,2×ATR, TP 1,5×SL albo do poziomu CPR, wyjście po 60 min. Pomija sygnał, gdy spread + prowizja > 20% SL. Bez filtra trendu H4.' },
+    { id: 'sx', name: 'Scalping M1 (VWAP, EMA, Stochastic, BB, Price Action)', short: 'Scalping M1', tf: 'M1', h4: false, noTrail: true, btTfs: ['M1'], btDays: 90, rr: SX.minRr, maxCostShare: SX.maxCostShare, maxSpread: SX.maxSpread, syms: SX.syms, lookback: SX.lookback,
+      desc: SX_DESC },
     { id: 'london', name: 'Wybicie sesji londyńskiej (rano)', short: 'London breakout', tf: 'M15', btTfs: ['M15'], rr: CFG.london.rr, maxCostShare: CFG.london.maxCostShare,
       desc: 'Zakres z nocy 00:00–07:00 czasu Londynu. Pierwsze zamknięcie świecy M15 nad zakresem (KUP) albo pod nim (SPRZEDAJ) między 07:00 a 10:00, najwyżej raz dziennie na parę. SL w środku zakresu, TP 2×SL, wyjście o 16:00 czasu Londynu. Pomija sygnał, gdy spread + prowizja > 15% SL.' },
     { id: 'pa', name: 'Price Action (Pin Bar, Inside Bar, objęcie, Fakey)', short: 'Price Action', tf: 'M15', h4: false, btTfs: ['M15'], rr: CFG.pa.openRr, maxCostShare: CFG.pa.maxCostShare, lookback: CFG.pa.lookback,
@@ -69,7 +67,9 @@
   ];
   const BY = {}; for (const s of LIST) BY[s.id] = s;
   const DEFAULT = 'grid';
-  const get = id => BY[id] || BY[DEFAULT];
+  // stare identyfikatory (usunięte Scalping M5 i M5 v2, 16.12.2026) → nowy scalping; zapisane ustawienia i harmonogram przechodzą same
+  const ALIAS = { scalp: 'sx', scalp2: 'sx' };
+  const get = id => BY[id] || BY[ALIAS[id]] || BY[DEFAULT];
   const forTf = tf => LIST.filter(s => s.tf === tf);
 
   // ===== 1) Swing H4 (id grid) =====
@@ -82,27 +82,7 @@
     };
   }
 
-  // ===== 2) Scalping M5 =====
-  function prepScalp(bars, tf = 'M5') {
-    const K = CFG.scalp, dur = FX.TF_MIN[tf] * 60e3, c = bars.map(b => b.c);
-    const ef = FX.ema(c, K.emaFast), es = FX.ema(c, K.emaSlow), r = FX.rsi(c, K.rsiN), A = FX.atr(bars, 14);
-    const sess = MARKET.SESSIONS.filter(s => K.sessions.includes(s.id));
-    return i => {
-      if (i < 60 || !(A[i] > 0)) return null;
-      const b = bars[i], p = bars[i - 1], tClose = b.t + dur, gap = ef[i] - es[i];
-      if (Math.abs(gap) < K.minGapAtr * A[i]) return null;                        // brak wyraźnego trendu
-      let side = null;
-      if (gap > 0 && p.l <= ef[i - 1] && b.c > ef[i] && b.c > b.o && r[i] >= K.rsiBuy[0] && r[i] <= K.rsiBuy[1]) side = 'BUY';
-      else if (gap < 0 && p.h >= ef[i - 1] && b.c < ef[i] && b.c < b.o && r[i] >= K.rsiSell[0] && r[i] <= K.rsiSell[1]) side = 'SELL';
-      if (!side) return null;
-      if (!sess.some(s => MARKET.sessionOpen(s, tClose - 1))) return null;         // tylko płynne godziny (węższy spread)
-      const d = side === 'BUY' ? 1 : -1, str = Math.tanh(Math.abs(gap) / A[i]), sl = K.slAtr * A[i];
-      return { side, score: d * (0.45 + 0.4 * str), atr: A[i], slDist: sl, tpDist: sl * K.rr, exp: tClose + K.maxBars * dur,
-        reasons: [{ name: 'Trend EMA20/EMA50 (M5)', value: d * str }, { name: 'Cofnięcie do EMA20', value: d * 0.5 }, { name: `RSI(7) ${Math.round(r[i])}`, value: d * 0.3 }] };
-    };
-  }
-
-  // ===== 2b) Scalping M5 v2: VWAP, Keltner+RSI, CPR; MACD i Stochastic jako potwierdzenie =====
+  // ===== wspólne narzędzia M5: dzień handlowy, VWAP, Stochastic, CPR =====
   const NY = 'America/New_York';
   // dzień handlowy FX zaczyna się o 17:00 czasu nowojorskiego (przesunięcie o 7 h daje datę dnia handlowego)
   function tradingDay(t) { const L = MARKET.local(NY, t + 7 * 3600e3); return L.y * 10000 + L.m * 100 + L.d; }
@@ -130,72 +110,131 @@
       lv.set(order[j], { p: P, tc: Math.max(tc, bc), bc: Math.min(tc, bc), r1: 2 * P - P0.l, s1: 2 * P - P0.h }); }
     return lv;
   }
-  // stan wskaźników Scalping M5 v2 na ostatniej zamkniętej świecy (dla werdyktu i panelu Sieć decyzyjna)
-  function scalpState(bars) {
-    const K = CFG.scalp2, n = bars.length, i = n - 1; if (n < 60) return null;
-    const c = bars.map(b => b.c), A = FX.atr(bars, 14), A7 = FX.atr(bars, K.kcN), day = bars.map(b => tradingDay(b.t)), V = vwapDaily(bars, day);
-    const r = FX.rsi(c, K.rsiN), kc = FX.ema(c, K.kcN), ST = stochastic(bars, ...K.stoch), cpr = cprLevels(bars, day, K.minPrevDayBars);
-    return { t: bars[i].t, atr: A[i], vwap: V.n[i] >= K.minVwapBars ? V.vw[i] : null, vwapVol: bars.some(b => b.v > 0), rsi: r[i],
-      kcMid: kc[i], kcUp: kc[i] + K.kcMult * A7[i], kcDn: kc[i] - K.kcMult * A7[i], stK: ST.k[i], stD: ST.d[i], cpr: cpr.get(day[i]) || null };
+  // ===== 2) Scalping M1 (sx; do 16.12.2026 na M5) — specyfikacja użytkownika 16.12.2026 =====
+  // Bramki 0/1 (G): główna para, ATR(14) ≥ 1,2 pips; na żywo także spread ≤ 0,2 pips i dane makro ±5 min (sieć/handel). Bez limitu godzin (decyzja użytkownika).
+  // Ocena = G × (kontekst 25 + struktura 35 + momentum 20 + zmienność 20) — wagi M1 (pierwotnie 30/30/25/15 dla M5).
+  // Wybór: wszystko liczone na samym M1 (kontekst = VWAP + EMA200 na M1 ≈ EMA40 na M5), bez wersji wieloprzedziałowej. Kierunek wyznacza strona VWAP (cena po przeciwnej stronie = blokada).
+  //   Kontekst (M1): nad VWAP, EMA21 > EMA200, obie rosną, cena nad EMA200 → 25; nad VWAP, średnie płaskie → 13; inaczej 0.
+  //   Struktura: odbicie od lokalnego wsparcia / EMA21 / poziomu okrągłego z objęciem albo pin barem → 35; zwykła świeca kierunkowa → 18;
+  //     najbliższy opór (lokalny szczyt) bliżej niż 1,5 × ATR → 0 i weto (brak miejsca na ruch).
+  //   Momentum: Stochastic(5,3,3) był < 20 w ostatnich 3 świecach i %K przecina %D w górę → 20; %K 30–60 i rośnie → 8; > 80 → 0 (spóźnione).
+  //   Zmienność: wolumen tickowy ≥ 1,3 × średnia + wybicie ze zwężenia wstęg Bollingera → 20; tylko jedno z nich → 13 (zał.); przeciętny wolumen → 7.
+  // Wyjście (sxExit): zamknięcie za EMA21 albo VWAP 100, knot > 60% na lokalnym ekstremum 45, Stochastic > 85 i przecięcie w dół 30,
+  //   brak nowego ekstremum w kierunku pozycji przez 4 świece M1 25. ≥ 75 → zamknij całość; 50–74 → zamknij 50% i stop na wejście (raz).
+  function sxModel(bars, tf = 'M1', ctx = {}) {
+    const K = SX, n = bars.length; if (n < 60) return null;
+    const P = ctx.sym ? FX.pair(ctx.sym) : null, pip = P ? P.pip : (bars[n - 1].c < 20 ? 1e-4 : 1e-2);
+    const c = bars.map(b => b.c), A = FX.atr(bars, K.atrN), e21 = FX.ema(c, K.ema[0]), e50 = FX.ema(c, K.ema[1]); // e50 = wolna EMA kontekstu (na M1: EMA200)
+    const day = bars.map(b => tradingDay(b.t)), V = vwapDaily(bars, day), ST = stochastic(bars, ...K.stoch), hasVol = bars.some(b => b.v > 0);
+    const mid = FX.sma(c, K.bb[0]), sd = c.map((_, i) => { if (i < K.bb[0] - 1) return NaN; let m = mid[i], s2 = 0; for (let j = i - K.bb[0] + 1; j <= i; j++) s2 += (c[j] - m) ** 2; return Math.sqrt(s2 / K.bb[0]); });
+    const up = mid.map((m, i) => m + K.bb[1] * sd[i]), dn = mid.map((m, i) => m - K.bb[1] * sd[i]), wd = mid.map((m, i) => m > 0 ? (up[i] - dn[i]) / m : NaN);
+    const vAvg = FX.sma(bars.map(b => b.v || 0), K.volN), dur = FX.TF_MIN[tf] * 60e3, minVw = Math.max(1, Math.round(K.minVwapMin / FX.TF_MIN[tf])), cpr = cprLevels(bars, day, 150);
+    const dg = (P && P.digits) || (bars[n - 1].c < 20 ? 5 : 3), px = x => x.toFixed(dg).replace('.', ','), r1 = x => x.toFixed(1).replace('.', ',');
+    // lokalne szczyty/dołki (fraktale k=2) potwierdzone przed świecą i
+    const SW = []; for (let m = K.swingK; m < n - K.swingK; m++) { let hi = true, lo = true;
+      for (let j = 1; j <= K.swingK; j++) { if (!(bars[m].h > bars[m - j].h && bars[m].h >= bars[m + j].h)) hi = false; if (!(bars[m].l < bars[m - j].l && bars[m].l <= bars[m + j].l)) lo = false; }
+      if (hi) SW.push({ m, px: bars[m].h, type: 'H' }); if (lo) SW.push({ m, px: bars[m].l, type: 'L' }); }
+    const swingsAt = i => SW.filter(s => s.m + K.swingK < i && s.m >= i - K.swingLook);
+    const gates = i => {
+      const g = [];
+      if (ctx.sym && !K.syms.includes(ctx.sym)) g.push('nie jest główną parą');
+      if (!(A[i] >= K.minAtrPips * pip)) g.push(`ATR(14) ${r1(A[i] / pip)} pips < ${r1(K.minAtrPips)}`);
+      return g;
+    };
+    // ocena wejścia w kierunku d (1 = KUP, −1 = SPRZEDAJ) na zamkniętej świecy i
+    function score(i, d) {
+      const b = bars[i], p = bars[i - 1], a = A[i], vw = V.n[i] >= minVw ? V.vw[i] : null; if (!(a > 0)) return null;
+      const pts = { ctx: 0, str: 0, mom: 0, vol: 0 }, txt = {}, veto = [], W = K.W, w = (k, f) => Math.round(W[k] * f);
+      // 1) kontekst
+      const s21 = e21[i] - e21[i - K.slopeN], s50 = e50[i] - e50[i - K.slopeN], vwOk = vw != null && d * (b.c - vw) > 0, flat = Math.abs(s21) < K.flatAtr * a;
+      if (vw == null) { veto.push('VWAP: za wcześnie w dniu handlowym'); txt.ctx = 'za mało świec od początku dnia (VWAP)'; }
+      else if (!vwOk) { veto.push(`cena ${d > 0 ? 'pod' : 'nad'} VWAP: blokada kierunku`); txt.ctx = `cena ${d > 0 ? 'pod' : 'nad'} VWAP`; }
+      else if (d * (e21[i] - e50[i]) > 0 && d * s21 > 0 && d * s50 > 0 && !flat && d * (b.c - e50[i]) > 0) { pts.ctx = w('ctx', 1); txt.ctx = `${d > 0 ? 'nad' : 'pod'} VWAP, EMA21 ${d > 0 ? '>' : '<'} EMA${K.ema[1]}, obie ${d > 0 ? 'rosną' : 'spadają'}`; }
+      else if (flat) { pts.ctx = w('ctx', 0.5); txt.ctx = `${d > 0 ? 'nad' : 'pod'} VWAP, średnie płaskie (konsolidacja)`; }
+      else txt.ctx = `${d > 0 ? 'nad' : 'pod'} VWAP, ale EMA21/${K.ema[1]} nie wspierają kierunku`;
+      // 2) struktura: wsparcie (d>0) / opór (d<0) = EMA21, lokalne dołki/szczyty, poziomy okrągłe
+      const sw = swingsAt(i), ext = d > 0 ? b.l : b.h, step = K.roundPips * pip, rnd = Math.round(ext / step) * step;
+      const lv = [{ px: e21[i], n: 'EMA21' }, ...sw.filter(s => s.type === (d > 0 ? 'L' : 'H')).map(s => ({ px: s.px, n: d > 0 ? 'lokalne wsparcie' : 'lokalny opór' })), { px: rnd, n: `poziom okrągły ${px(rnd)}` }];
+      const tol = K.touchAtr * a, hit = lv.find(L => (Math.abs(ext - L.px) <= tol || d * (L.px - ext) > 0 && d * (L.px - ext) <= 2 * tol) && d * (b.c - L.px) > 0);
+      const rng = b.h - b.l, wick = d > 0 ? Math.min(b.o, b.c) - b.l : b.h - Math.max(b.o, b.c), dirBar = d * (b.c - b.o) > 0;
+      const pin = rng > 0 && wick >= K.pinWick * rng, eng = dirBar && d * (p.c - p.o) < 0 && d * (b.c - p.o) >= 0 && d * (p.c - b.o) >= 0;
+      if (hit && (pin || eng)) { pts.str = w('str', 1); txt.str = `odbicie od: ${hit.n} (${px(hit.px)}), ${eng ? 'objęcie' : 'pin bar'}`; }
+      else if (dirBar) { pts.str = w('str', 0.5); txt.str = `świeca ${d > 0 ? 'wzrostowa' : 'spadkowa'} bez wyraźnego odrzucenia${hit ? ` (przy: ${hit.n})` : ''}`; }
+      else txt.str = 'brak świecy w kierunku';
+      const opp = sw.filter(s => s.type === (d > 0 ? 'H' : 'L') && d * (s.px - b.c) > 0).sort((x, y) => d * (x.px - y.px))[0] || null;
+      if (opp && d * (opp.px - b.c) < K.minRoomAtr * a) { pts.str = 0; veto.push(`${d > 0 ? 'opór' : 'wsparcie'} ${px(opp.px)} bliżej niż 1,5 × ATR`); txt.str = `${d > 0 ? 'opór' : 'wsparcie'} za blisko (${r1(d * (opp.px - b.c) / a)} × ATR)`; }
+      // 3) momentum: Stochastic(5,3,3) (dla SPRZEDAJ odbicie lustrzane)
+      const k = j => d > 0 ? ST.k[j] : 100 - ST.k[j], kd = j => d > 0 ? ST.k[j] - ST.d[j] : ST.d[j] - ST.k[j];
+      const low3 = Math.min(k(i), k(i - 1), k(i - 2), k(i - 3)), cross = kd(i) > 0 && kd(i - 1) <= 0, K0 = Math.round(ST.k[i]);
+      if (k(i) > K.stHi) txt.mom = `%K ${K0}: już ${d > 0 ? 'wykupiony' : 'wyprzedany'} (spóźnione wejście)`;
+      else if (cross && low3 < K.stLo) { pts.mom = w('mom', 1); txt.mom = `wyjście ze strefy ${d > 0 ? 'wyprzedania' : 'wykupienia'} i przecięcie %K/%D (${K0})`; }
+      else if (k(i) >= K.stMid[0] && k(i) <= K.stMid[1] && k(i) > k(i - 1)) { pts.mom = w('mom', 0.4); txt.mom = `%K ${K0} w strefie neutralnej, ${d > 0 ? 'rośnie' : 'spada'}`; }
+      else txt.mom = `%K ${K0}: brak sygnału`;
+      // 4) zmienność i wolumen
+      const vr = hasVol && vAvg[i - 1] > 0 ? (b.v || 0) / vAvg[i - 1] : null, wl = wd.slice(Math.max(0, i - K.sqLook), i).filter(x => x > 0).sort((x, y) => x - y);
+      const q = wl.length >= 30 ? wl[Math.floor(K.sqPct * (wl.length - 1))] : null, sq = q != null && Math.min(...wd.slice(i - K.sqRecent, i)) <= q;
+      const brk = sq && d * (b.c - (d > 0 ? up[i] : dn[i])) > 0, vUp = vr != null && vr >= K.volUp;
+      if (vUp && brk) { pts.vol = w('vol', 1); txt.vol = `wolumen ${r1(vr)} × średnia + wybicie ze zwężenia wstęg`; }
+      else if (vUp || brk) { pts.vol = w('vol', 2 / 3); txt.vol = vUp ? `wolumen ${r1(vr)} × średnia, bez wybicia ze zwężenia` : 'wybicie ze zwężenia wstęg, bez wzrostu wolumenu'; }
+      else if (vr == null || vr >= K.volLow) { pts.vol = w('vol', 1 / 3); txt.vol = vr == null ? 'brak wolumenu tickowego: przeciętny' : `przeciętny wolumen (${r1(vr)} × średnia)`; }
+      else txt.vol = `niski wolumen (${r1(vr)} × średnia)`;
+      // SL / TP
+      const slDist = Math.max(d * (b.c - (ext - d * K.slBufAtr * a)), K.minSlAtr * a, K.minSlPips * pip);
+      if (slDist > K.maxSlPips * pip + 1e-12) veto.push(`SL ${r1(slDist / pip)} pips > ${r1(K.maxSlPips)} pips`);
+      let tpDist, tpTxt;
+      if (opp) { const dist = d * (opp.px - b.c); tpDist = Math.min(dist, K.maxRr * slDist); tpTxt = `${d > 0 ? 'lokalny szczyt' : 'lokalny dołek'} ${px(opp.px)}`;
+        if (dist < K.minRr * slDist && !veto.some(v => v.includes('1,5 × ATR'))) veto.push(`R:R do ${d > 0 ? 'szczytu' : 'dołka'} 1:${r1(dist / slDist)} (< 1:1,5)`); }
+      else { tpDist = Math.max(K.openTpAtr * a, K.minRr * slDist); tpTxt = 'brak lokalnego szczytu: 2 × ATR'; }
+      const G = gates(i), raw = pts.ctx + pts.str + pts.mom + pts.vol, total = G.length || !vwOk ? 0 : raw;
+      return { d, side: d > 0 ? 'BUY' : 'SELL', pts, raw, total, gates: G, veto, txt, atr: a, slDist, tpDist, rr: tpDist / slDist, tpTxt, vwap: vw, e21: e21[i], e50: e50[i], stK: ST.k[i], stD: ST.d[i],
+        grade: !G.length && !veto.length && total >= K.aplus ? 'A+' : !G.length && !veto.length && total >= K.entry ? 'B' : null };
+    }
+    // kierunek = strona VWAP; bez VWAP lepsza z dwóch ocen
+    function best(i) { const vw = V.n[i] >= minVw ? V.vw[i] : null, b = bars[i];
+      if (vw != null && b.c !== vw) return score(i, b.c > vw ? 1 : -1);
+      const x = score(i, 1), y = score(i, -1); return !x ? y : !y ? x : (y.raw > x.raw ? y : x); }
+    // dane wyjścia na zamkniętej świecy i (niezależne od pozycji; upływ czasu liczy pozycja)
+    function exitBar(i) {
+      const b = bars[i], rng = b.h - b.l, vw = V.n[i] >= minVw ? V.vw[i] : null, prevH = Math.max(...bars.slice(Math.max(0, i - K.wickLook), i).map(x => x.h)), prevL = Math.min(...bars.slice(Math.max(0, i - K.wickLook), i).map(x => x.l));
+      const kMax = Math.max(ST.k[i], ST.k[i - 1], ST.k[i - 2]), kMin = Math.min(ST.k[i], ST.k[i - 1], ST.k[i - 2]);
+      return { t: b.t, dur, o: b.o, h: b.h, l: b.l, c: b.c, e21: e21[i], vwap: vw, atr: A[i],
+        wickBuy: rng > 0 && b.h - Math.max(b.o, b.c) > K.wickPct * rng && b.h >= prevH, wickSell: rng > 0 && Math.min(b.o, b.c) - b.l > K.wickPct * rng && b.l <= prevL,
+        stBuy: kMax >= K.stExit && ST.k[i] < ST.d[i] && ST.k[i - 1] >= ST.d[i - 1], stSell: kMin <= 100 - K.stExit && ST.k[i] > ST.d[i] && ST.k[i - 1] <= ST.d[i - 1] };
+    }
+    return { K, bars, n, pip, dur, A, e21, e50, V, ST, cpr, day, score, best, exitBar, gates, px, r1 };
   }
-  function prepScalp2(bars, tf = 'M5') {
-    const K = CFG.scalp2, dur = FX.TF_MIN[tf] * 60e3, c = bars.map(b => b.c), A = FX.atr(bars, 14), A7 = FX.atr(bars, K.kcN);
-    const day = bars.map(b => tradingDay(b.t)), V = vwapDaily(bars, day), hasVol = bars.some(b => b.v > 0);
-    const r = FX.rsi(c, K.rsiN), kcM = FX.ema(c, K.kcN), up = kcM.map((m, i) => m + K.kcMult * A7[i]), dn = kcM.map((m, i) => m - K.kcMult * A7[i]);
-    const ST = stochastic(bars, ...K.stoch), mF = FX.ema(c, K.macd[0]), mS = FX.ema(c, K.macd[1]), ml = mF.map((v, i) => v - mS[i]), sg = FX.ema(ml, K.macd[2]), hi = ml.map((v, i) => v - sg[i]);
-    const e20 = FX.ema(c, 20), e50 = FX.ema(c, 50), vAvg = FX.sma(bars.map(b => b.v || 0), 20), cpr = cprLevels(bars, day, K.minPrevDayBars);
-    const sess = MARKET.SESSIONS.filter(s => K.sessions.includes(s.id)), f = x => String(Math.round(x));
+  // presja na zamknięcie pozycji: e = exitBar, side, pos = { bars: zamknięte świece od wejścia, stale: świece bez nowego ekstremum w kierunku pozycji }
+  function sxExit(e, side, pos = {}) {
+    const K = SX, d = side === 'BUY' ? 1 : -1, parts = {}, why = [];
+    if (d * (e.c - e.e21) < 0 || (e.vwap != null && d * (e.c - e.vwap) < 0)) { parts.hard = K.X.hard; why.push(`zamknięcie świecy ${d > 0 ? 'pod' : 'nad'} ${d * (e.c - e.e21) < 0 ? 'EMA21' : 'VWAP'}`); }
+    if (d > 0 ? e.wickBuy : e.wickSell) { parts.wick = K.X.wick; why.push(`knot odrzucenia > 60% na lokalnym ${d > 0 ? 'szczycie' : 'dołku'}`); }
+    if (d > 0 ? e.stBuy : e.stSell) { parts.stoch = K.X.stoch; why.push(`Stochastic ${d > 0 ? '> 85 i przecięcie w dół' : '< 15 i przecięcie w górę'}`); }
+    if ((pos.bars || 0) >= K.decayBars && (pos.stale || 0) >= K.decayBars) { parts.decay = K.X.decay; why.push(`brak ruchu w kierunku pozycji przez ${pos.stale} świec`); }
+    const score = Math.min(100, Object.values(parts).reduce((s, x) => s + x, 0));
+    return { score, parts, why, act: score >= K.exitFull ? 'close' : score >= K.exitHalf ? 'half' : null };
+  }
+  // śledzenie pozycji świeca po świecy: best = najlepsza cena w kierunku pozycji, stale = świece bez nowego ekstremum
+  function sxTrack(T, side, bar) { const d = side === 'BUY' ? 1 : -1, fav = d > 0 ? bar.h : bar.l;
+    T.bars = (T.bars || 0) + 1; if (T.best == null || d * (fav - T.best) > 0) { T.best = fav; T.stale = 0; } else T.stale = (T.stale || 0) + 1; return T; }
+  // stan dla sieci decyzyjnej i Śladu decyzji: ocena wejścia i dane wyjścia na ostatniej zamkniętej świecy (M1)
+  function sxState(bars, ctx = {}, tf = 'M1') {
+    const b = bars.length > SX.lookback ? bars.slice(-SX.lookback) : bars, M = sxModel(b, tf, ctx); if (!M) return null;
+    const i = b.length - 1, s = M.best(i); if (!s) return null;
+    return { t: b[i].t, dur: M.dur, s, exit: M.exitBar(i), atr: M.A[i], cpr: M.cpr.get(M.day[i]) || null, px: M.px, r1: M.r1 };
+  }
+  function prepSx(bars, tf = 'M1', ctx = {}) {
+    const M = sxModel(bars, tf, ctx); if (!M) return () => null;
     return i => {
-      if (i < 60 || !(A[i] > 0) || !(A7[i] > 0)) return null;
-      const b = bars[i], p = bars[i - 1], tClose = b.t + dur;
-      if (!sess.some(s => MARKET.sessionOpen(s, tClose - 1))) return null;
-      const sl = K.slAtr * A[i], body = Math.abs(b.c - b.o), rng = b.h - b.l, doji = rng > 0 && body <= K.dojiBody * rng;
-      const macdUp = hi[i] > 0, macdDn = hi[i] < 0, macdGrow = d => d * (hi[i] - hi[i - 1]) > 0, strong = d => d * ml[i] > 0.1 * A[i];
-      const stK = ST.k[i], stD = ST.d[i], stUp = stK > stD, stDn = stK < stD;
-      const out = (side, setup, tpDist, reasons, conf) => {
-        const d = side === 'BUY' ? 1 : -1;
-        return { side, setup, score: d * Math.min(0.85, 0.45 + 0.1 * conf), atr: A[i], slDist: sl, tpDist, exp: tClose + K.maxBars * dur, reasons: reasons.map(([name, v]) => ({ name, value: d * v })) };
-      };
-      // a) przebicie VWAP
-      if (day[i] === day[i - 1] && V.n[i] >= K.minVwapBars) {
-        const vw = V.vw[i], vwP = V.vw[i - 1], lbl = hasVol ? 'VWAP' : 'VWAP (bez wolumenu)';
-        if (p.c <= vwP && b.c > vw && b.c > b.o && b.c > p.c && macdUp)
-          return out('BUY', 'vwap', sl * K.rr, [[`Przebicie ${lbl} w górę`, 0.5], ['MACD(8,21,5) nad linią sygnałową' + (macdGrow(1) ? ', histogram rośnie' : '') + (strong(1) ? ', nad zerem' : ''), 0.3], ...(stUp && stK < K.stHi ? [[`Stochastic %K ${f(stK)} nad %D, poniżej 80`, 0.2]] : [])], 1 + (macdGrow(1) ? 1 : 0) + (strong(1) ? 1 : 0) + (stUp && stK < K.stHi ? 1 : 0));
-        if (p.c >= vwP && b.c < vw && b.c < b.o && b.c < p.c && macdDn)
-          return out('SELL', 'vwap', sl * K.rr, [[`Przebicie ${lbl} w dół`, 0.5], ['MACD(8,21,5) pod linią sygnałową' + (macdGrow(-1) ? ', histogram spada' : '') + (strong(-1) ? ', pod zerem' : ''), 0.3], ...(stDn && stK > K.stLo ? [[`Stochastic %K ${f(stK)} pod %D, powyżej 20`, 0.2]] : [])], 1 + (macdGrow(-1) ? 1 : 0) + (strong(-1) ? 1 : 0) + (stDn && stK > K.stLo ? 1 : 0));
-      }
-      // b) Keltner(7) + RSI(7) 80/20: odwrócenie przy wstędze
-      const touchUp = Math.max(b.h, p.h) >= Math.min(up[i], up[i - 1]), touchDn = Math.min(b.l, p.l) <= Math.max(dn[i], dn[i - 1]);
-      if (touchUp && r[i - 1] >= K.rsiHi && r[i] < r[i - 1] && (b.c < b.o || doji) && b.c < up[i]) {
-        const st = ST.k[i - 1] >= K.stHi && stDn;
-        return out('SELL', 'keltner', sl * K.rr, [['Dotknięcie górnej wstęgi Keltnera(7)', 0.4], [`RSI(7) ${f(r[i])} wychodzi z wykupu`, 0.4], ...(st ? [['Stochastic schodzi z wykupu', 0.2]] : [])], 1 + (st ? 1 : 0) + (doji ? 0 : 1));
-      }
-      if (touchDn && r[i - 1] <= K.rsiLo && r[i] > r[i - 1] && (b.c > b.o || doji) && b.c > dn[i]) {
-        const st = ST.k[i - 1] <= K.stLo && stUp;
-        return out('BUY', 'keltner', sl * K.rr, [['Dotknięcie dolnej wstęgi Keltnera(7)', 0.4], [`RSI(7) ${f(r[i])} wychodzi z wyprzedaży`, 0.4], ...(st ? [['Stochastic wychodzi z wyprzedaży', 0.2]] : [])], 1 + (st ? 1 : 0) + (doji ? 0 : 1));
-      }
-      // c) CPR z poprzedniego dnia
-      const L = cpr.get(day[i]);
-      if (L) {
-        const lvlOk = t => t >= K.lvlRr[0] * sl && t <= K.lvlRr[1] * sl, flat = Math.abs(e20[i] - e50[i]) < K.flatAtr * A[i];
-        const volUp = hasVol && vAvg[i - 1] > 0 && b.v > K.volMult * vAvg[i - 1];
-        if (flat && b.l <= L.s1 && b.c > L.s1 && b.c > b.o && lvlOk(L.p - b.c))
-          return out('BUY', 'cpr', L.p - b.c, [['Odbicie od S1 (CPR) w rynku bocznym', 0.6], ['TP na linii centralnej P', 0.2]], 1);
-        if (flat && b.h >= L.r1 && b.c < L.r1 && b.c < b.o && lvlOk(b.c - L.p))
-          return out('SELL', 'cpr', b.c - L.p, [['Odbicie od R1 (CPR) w rynku bocznym', 0.6], ['TP na linii centralnej P', 0.2]], 1);
-        if (p.c <= L.p && b.c > L.p && b.c > b.o && macdUp && lvlOk(L.r1 - b.c))
-          return out('BUY', 'cpr', L.r1 - b.c, [['Przebicie linii centralnej P (CPR) w górę', 0.5], ['MACD(8,21,5) potwierdza', 0.3], ['TP na R1', 0.1]], 2);
-        if (p.c >= L.p && b.c < L.p && b.c < b.o && macdDn && lvlOk(b.c - L.s1))
-          return out('SELL', 'cpr', b.c - L.s1, [['Przebicie linii centralnej P (CPR) w dół', 0.5], ['MACD(8,21,5) potwierdza', 0.3], ['TP na S1', 0.1]], 2);
-        if (!flat && e20[i] > e50[i] && p.c <= L.r1 && b.c > L.r1 && b.c > b.o && (volUp || macdUp && macdGrow(1) && strong(1)))
-          return out('BUY', 'cpr', sl * K.rr, [['Wybicie nad R1 (CPR) w trendzie', 0.5], [volUp ? 'Rosnący wolumen tickowy' : 'MACD(8,21,5) potwierdza', 0.3]], 2);
-        if (!flat && e20[i] < e50[i] && p.c >= L.s1 && b.c < L.s1 && b.c < b.o && (volUp || macdDn && macdGrow(-1) && strong(-1)))
-          return out('SELL', 'cpr', sl * K.rr, [['Wybicie pod S1 (CPR) w trendzie', 0.5], [volUp ? 'Rosnący wolumen tickowy' : 'MACD(8,21,5) potwierdza', 0.3]], 2);
-      }
-      return null;
+      if (i < 60) return null; const s = M.best(i); if (!s || !s.grade) return null;
+      return { side: s.side, score: s.d * s.total / 100, atr: s.atr, slDist: s.slDist, tpDist: s.tpDist, exp: bars[i].t + M.dur + SX.holdMin * 60e3, grade: s.grade, riskMult: s.grade === 'A+' ? 1 : SX.riskB, sx: true,
+        reasons: [{ name: `Kontekst ${s.pts.ctx}: ${s.txt.ctx}`, value: s.d * s.pts.ctx / SX.W.ctx }, { name: `Struktura ${s.pts.str}: ${s.txt.str}`, value: s.d * s.pts.str / SX.W.str },
+          { name: `Momentum ${s.pts.mom}: ${s.txt.mom}`, value: s.d * s.pts.mom / SX.W.mom }, { name: `Zmienność ${s.pts.vol}: ${s.txt.vol}`, value: s.d * s.pts.vol / SX.W.vol }] };
     };
   }
-
+  // dane wyjścia dla backtestu: exitBar dla każdej świecy
+  function sxExits(bars, tf = 'M1', ctx = {}) { const M = sxModel(bars, tf, ctx); return M ? i => (i >= 3 ? M.exitBar(i) : null) : () => null; }
+  // CPR z poprzedniego dnia na świecach M5 (wejście „Poziomy” w profilu Swing H4)
+  function cprNow(bars) { if (!bars || bars.length < 60) return null; const day = bars.map(b => tradingDay(b.t)); return cprLevels(bars, day, 150).get(day[day.length - 1]) || null; }
   // ===== 3) Wybicie sesji londyńskiej =====
   function prepLondon(bars, tf = 'M15') {
     const K = CFG.london, dur = FX.TF_MIN[tf] * 60e3, durMin = FX.TF_MIN[tf], A = FX.atr(bars, 14);
@@ -513,8 +552,7 @@
   function prepare(id, bars, tf, ctx) {
     const s = get(id), t = tf || s.tf;
     if (s.id === 'pa') return prepPA(bars, t, ctx);
-    if (s.id === 'scalp') return prepScalp(bars, t);
-    if (s.id === 'scalp2') return prepScalp2(bars, t);
+    if (s.id === 'sx') return prepSx(bars, t, ctx);
     if (s.id === 'london') return prepLondon(bars, t);
     return prepGrid(bars);
   }
@@ -527,6 +565,6 @@
   const h4Pass = (id, side, tr) => usesH4(id) ? FX.passH4(side, tr) : true;
   const costShare = (slPips, costPips) => slPips > 0 ? costPips / slPips : null;
 
-  const STRAT = { LIST, BY, CFG, DEFAULT, get, forTf, prepare, evaluateLast, costOk, costShare, tradingDay, scalpState, londonRange, usesH4, h4Pass, aggregate, swings, paState, NETPA };
+  const STRAT = { LIST, BY, CFG, DEFAULT, get, forTf, prepare, evaluateLast, costOk, costShare, tradingDay, sxState, sxModel, sxExit, sxTrack, sxExits, cprNow, SX, londonRange, usesH4, h4Pass, aggregate, swings, paState, NETPA };
   if (isNode) module.exports = STRAT; else root.STRAT = STRAT;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -12,8 +12,8 @@ test('dzień roboczy zimą (wtorek 15.12.2026)', () => {
   assert.strictEqual(SCHED.slotAt(at(LON, y, m, d, 6, 54)).id, 'grid');
   assert.strictEqual(SCHED.slotAt(at(LON, y, m, d, 6, 55)).id, 'london');
   assert.strictEqual(SCHED.slotAt(at(LON, y, m, d, 10, 4)).id, 'london');
-  assert.strictEqual(SCHED.slotAt(at(LON, y, m, d, 10, 5)).id, 'scalp2');
-  assert.strictEqual(SCHED.slotAt(at(NY, y, m, d, 16, 59)).id, 'scalp2');
+  assert.strictEqual(SCHED.slotAt(at(LON, y, m, d, 10, 5)).id, 'sx');
+  assert.strictEqual(SCHED.slotAt(at(NY, y, m, d, 16, 59)).id, 'sx');
   const s = SCHED.slotAt(at(NY, y, m, d, 17, 0)); assert.strictEqual(s.id, 'grid');
   assert.strictEqual(s.next.id, 'london'); assert.strictEqual(s.next.t, at(LON, y, m, d + 1, 6, 55));
   // w Polsce zimą: 7:55, 11:05, 23:00
@@ -25,7 +25,7 @@ test('czas letni: Londyn BST, a w marcu tydzień różnicy z NY', () => {
   assert.strictEqual(new Date(at(LON, 2026, 6, 14, 6, 55)).getUTCHours(), 5);              // lipiec: 05:55 UTC
   const ny = at(NY, 2026, 2, 17, 17, 0);                                                     // 17.03.2026: USA już letni, UK jeszcze nie
   assert.strictEqual(new Date(ny).getUTCHours(), 21);
-  assert.strictEqual(SCHED.slotAt(ny - 60e3).id, 'scalp2'); assert.strictEqual(SCHED.slotAt(ny).id, 'grid');
+  assert.strictEqual(SCHED.slotAt(ny - 60e3).id, 'sx'); assert.strictEqual(SCHED.slotAt(ny).id, 'grid');
 });
 
 test('weekend: od piątkowego zamknięcia NY do poniedziałku 06:55 Swing H4', () => {

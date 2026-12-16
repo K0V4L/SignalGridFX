@@ -12,6 +12,8 @@
    Trailing stop (shared/trailing.js): każda próbna transakcja jest równolegle prowadzona drugi raz z trailing stopem (pole ts:
    break-even po beR × SL, potem atrK × ATR za ceną; parametry zapisane przy wejściu w tcfg). Główny wynik (st, pips) jest bez
    trailingu, więc oba wyniki dotyczą tych samych sygnałów i da się je porównać. Limit jednej otwartej pozycji liczy się po wersji bez trailingu.
+   Scalping M1 (sx): bez wersji z trailingiem; na każdej zamkniętej świecy M1 macierz wyjścia (STRAT.sxExit): ≥ 75 → wyjście całości po cenie rynkowej (WYJŚCIE),
+   50–74 → połowa zamknięta po tej cenie i stop na wejście (wynik = średnia obu połówek).
    Zapis w localStorage 'sgfx-dziennik-v1', eksport CSV. */
 const JOURNAL = (() => {
   const TR = typeof TRAIL !== 'undefined' ? TRAIL : (typeof require !== 'undefined' ? require('../shared/trailing.js') : null);
@@ -36,14 +38,24 @@ const JOURNAL = (() => {
     const e = { id: ++J.data.seq, t: now, strat, exp: sig.exp || null, sym: sig.sym, side: sig.side, src, px: sig.price, bid: sig.bid, ask: sig.ask, spread: +(+sig.spread || 0).toFixed(2),
       comm: +(+sig.comm || 0).toFixed(3), pip, conf: +(+sig.conf || 0).toFixed(3), score: +(+sig.score || 0).toFixed(3), dec: decision, tf: sig.tf,
       trend: sig.trendH4, inA, inB, sl: sig.sl, tp: sig.tp, slPips: +sig.slPips.toFixed(1), tpPips: +sig.tpPips.toFixed(1),
-      st: 'open', chk: now, exitT: null, exitPx: null, pips: null, gap: false };
-    if (TR && J.trail && J.trail.on && sig.atr > 0) { const c = TR.cfg(J.trail); e.tcfg = { beR: c.beR, atrK: c.atrK };
+      st: 'open', chk: now, exitT: null, exitPx: null, pips: null, gap: false, ...(sig.sx ? { sx: { bars: 0, stale: 0, best: sig.price, half: null, lastT: null } } : {}) };
+    if (TR && J.trail && J.trail.on && sig.atr > 0 && !sig.sx) { const c = TR.cfg(J.trail); e.tcfg = { beR: c.beR, atrK: c.atrK };
       e.ts = { ...TR.init({ side: e.side, entry: e.px, sl: e.sl, atr: sig.atr }), st: 'open', exitT: null, exitPx: null, pips: null }; }
     J.data.entries.unshift(e); if (J.data.entries.length > MAX) J.data.entries.length = MAX;
     changed(); J.save(); return e;
   };
   // wynik netto w pipsach przy wyjściu po cenie px
-  J.net = (e, px) => (px - e.px) * (e.side === 'BUY' ? 1 : -1) / e.pip - e.comm;
+  J.net = (e, px) => { const d = e.side === 'BUY' ? 1 : -1, g = (px - e.px) * d / e.pip;
+    return (e.sx && e.sx.half != null ? 0.5 * (e.sx.half - e.px) * d / e.pip + 0.5 * g : g) - e.comm; };
+  // Scalping M1: dane wyjścia z zamkniętej świecy M1 (x = exitBar ze STRAT.sxModel, ceny BID)
+  J.sxBar = (sym, x) => {
+    if (!J.data || !x || typeof STRAT === 'undefined') return;
+    for (const e of J.data.entries) { if (e.st !== 'open' || e.sym !== sym || !e.sx) continue;
+      if (!(x.t + (x.dur || 60e3) > e.t) || (e.sx.lastT != null && x.t <= e.sx.lastT)) continue;
+      e.sx.lastT = x.t; STRAT.sxTrack(e.sx, e.side, x); const X = STRAT.sxExit(x, e.side, e.sx), px = e.side === 'BUY' ? x.c : x.c + e.spread * e.pip;
+      if (X.act === 'close') close(e, 'WYJŚCIE', px, x.t + (x.dur || 60e3));
+      else if (X.act === 'half' && e.sx.half == null) { e.sx.half = px; if ((e.side === 'BUY' ? 1 : -1) * (e.px - e.sl) > 0) e.sl = e.px; changed(); } }
+  };
   function close(e, kind, px, t) { e.st = kind; e.exitPx = px; e.exitT = t; e.pips = +J.net(e, px).toFixed(2);
     if (e.ts && e.ts.st === 'open') closeT(e, kind, px, t); // trailing nie może trwać dłużej niż wersja bez niego
     changed(); }
@@ -129,6 +141,7 @@ const JOURNAL = (() => {
     S.on('signal', s => { const v = typeof VERD !== 'undefined' && VERD.by ? VERD.by[s.sym] : null;
       const e = J.record(s, { src: S.account ? (S.account.isLive ? 'cTrader live' : 'cTrader demo') : '', decision: v ? v.decision : null }); s.journaled = !!e; });
     S.on('signal-bg', s => { const e = J.record(s, { src: S.account ? (S.account.isLive ? 'cTrader live' : 'cTrader demo') : '' }); s.journaled = !!e; });
+    S.on('sx-manage', m => { if (S.mode === 'live' && m) J.sxBar(m.sym, m.e); });
     S.on('tick', () => { if (S.mode !== 'live') return; const now = Date.now(); for (const a of S.assets) J.mark(a.sym, a.bid, a.ask, now); });
     setInterval(() => { if (dirty) J.save(); }, 10e3);
     if (typeof addEventListener !== 'undefined') addEventListener('beforeunload', () => { if (dirty) J.save(); });

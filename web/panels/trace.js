@@ -2,8 +2,7 @@
    strategia i świeca → wskaźniki → ocena → filtr H4 → koszt → dane makro → rynek → werdykt → dziennik → handel → wynik.
    Zbiera sygnały wszystkich strategii (także tych w tle, które idą tylko do dziennika). Wynik handlu przychodzi z aplikacji
    (zdarzenie 'sigres' z procesu głównego: zlecenie, pominięcie z powodem albo błąd). Nad śladem: stan „teraz” dla wybranej pary
-   według strategii wybranej w nagłówku (ręcznie albo z harmonogramu): Swing H4 = ocena vs próg i H4; Scalping M5 = trend EMA,
-   RSI, sesja; Scalping M5 v2 = VWAP, Keltner, RSI, Stochastic, CPR; London breakout = zakres nocy i okno 07–10. Lista śladów
+   według strategii wybranej w nagłówku (ręcznie albo z harmonogramu): Swing H4 = ocena vs próg i H4; Scalping M1 = bramki i macierz wejścia (kontekst, struktura, momentum, zmienność); London breakout = zakres nocy i okno 07–10. Lista śladów
    domyślnie tylko dla tej strategii (pole „tylko …” pokazuje też strategie w tle). */
 {
   UI.css('tr-css', `.trc{position:absolute;inset:0;display:flex;flex-direction:column;font:11px/1.45 var(--mono);overflow:hidden}
@@ -66,7 +65,6 @@
     return { L, fin };
   }
   // stan „teraz” dla wybranej pary — według strategii aktualnie wybranej w nagłówku (ręcznie albo z harmonogramu)
-  const sessOk = id => { const K = STRAT.CFG[id]; return MARKET.SESSIONS.filter(x => K.sessions.includes(x.id)).some(x => MARKET.sessionOpen(x, Date.now())); };
   const costOf = a => a.spread + FX.commissionPips(a.sym, a.mid, a.cost);
   const costSpan = (a, sl, max) => { const c = costOf(a), sh = sl > 0 ? c / sl : null;
     return `<span>koszt <b class="${max != null && sh != null ? (sh <= max ? 'ok' : 'no') : ''}">${c.toFixed(1)}</b> pips = ${sh != null ? pct(sh) : '–'} SL${max != null ? ` <em>(limit ${pct(max)})</em>` : ''}</span>`; };
@@ -80,26 +78,16 @@
       + `<span>H4 <b class="${tr ? (tr.up ? 'ok' : 'no') : ''}">${tr ? (tr.up ? '▲' : '▼') : '?'}</b></span>${costSpan(a, sl, null)}</div>`
       + gauge(x(sc), [x(-thr), x(thr)], `ocena −1…+1 · żółte kreski: próg ±${thr}`);
   }
-  function nowScalp(a) {
-    const K = STRAT.CFG.scalp, B = a.m5 || [], pip = a.cost.pip || a.pip; if (B.length < 61) return `<div class="l"><span>czekam na historię M5 (${B.length}/61 świec)</span></div>`;
-    const c = B.map(b => b.c), i = B.length - 1, ef = FX.ema(c, K.emaFast)[i], es = FX.ema(c, K.emaSlow)[i], A = FX.atr(B, 14)[i], r = FX.rsi(c, K.rsiN)[i];
-    const gap = A > 0 ? (ef - es) / A : 0, up = gap > 0, trendOk = Math.abs(gap) >= K.minGapAtr, band = up ? K.rsiBuy : K.rsiSell, rOk = r >= band[0] && r <= band[1];
-    return `<div class="l"><span>trend EMA${K.emaFast}/${K.emaSlow} M5 ${trendOk ? yn(true, up ? '▲' : '▼') : '<b class="w">płaski</b>'} <em>(${dec(gap)}×ATR, min ${String(K.minGapAtr).replace('.', ',')})</em></span>`
-      + `<span>RSI(${K.rsiN}) <b class="${rOk ? 'ok' : 'w'}">${Math.round(r)}</b> <em>(dla ${up ? 'KUP' : 'SPRZEDAJ'} ${band[0]}–${band[1]})</em></span>`
-      + `<span>sesja LON/NY ${yn(sessOk('scalp'), sessOk('scalp') ? 'otwarta' : 'zamknięta')}</span>`
-      + `<span>cena vs EMA${K.emaFast} <b>${dec((a.mid - ef) / pip, 1)}</b> pips</span>${costSpan(a, A / pip * K.slAtr, K.maxCostShare)}</div>`
-      + gauge(r, [band[0], band[1]], `RSI(${K.rsiN}) 0…100 · żółte kreski: dozwolony zakres dla kierunku trendu`);
-  }
-  function nowScalp2(a) {
-    const K = STRAT.CFG.scalp2, B = a.m5 || [], pip = a.cost.pip || a.pip, z = STRAT.scalpState(B.length > K.lookback ? B.slice(-K.lookback) : B);
-    if (!z) return `<div class="l"><span>czekam na historię M5 (${B.length}/60 świec)</span></div>`;
-    const px = a.mid, fmt = v => v == null ? '–' : (+v).toFixed(a.digits), kcPos = z.kcUp > z.kcDn ? (px - z.kcDn) / (z.kcUp - z.kcDn) * 100 : 50;
-    const vw = z.vwap == null ? '<b>–</b> <em>(za mało świec dnia)</em>' : `${yn(px > z.vwap, px > z.vwap ? 'nad' : 'pod')} ${fmt(z.vwap)}`;
-    const cp = z.cpr ? `P ${fmt(z.cpr.p)} · R1 ${fmt(z.cpr.r1)} · S1 ${fmt(z.cpr.s1)} · cena ${px > z.cpr.p ? 'nad P' : 'pod P'}` : '–';
-    return `<div class="l"><span>VWAP ${vw}</span><span>RSI(${K.rsiN}) <b class="${z.rsi >= K.rsiHi || z.rsi <= K.rsiLo ? 'w' : ''}">${Math.round(z.rsi)}</b> <em>(${K.rsiLo}/${K.rsiHi})</em></span>`
-      + `<span>Stoch <b>${Math.round(z.stK)}/${Math.round(z.stD)}</b></span><span>CPR <b>${cp}</b></span>`
-      + `<span>sesja LON/NY ${yn(sessOk('scalp2'), sessOk('scalp2') ? 'otwarta' : 'zamknięta')}</span>${costSpan(a, z.atr / pip * K.slAtr, K.maxCostShare)}</div>`
-      + gauge(kcPos, [0, 100], `pozycja ceny we wstędze Keltnera(${K.kcN}) ±${String(K.kcMult).replace('.', ',')}×ATR · żółte kreski: dolna i górna wstęga`);
+  // Scalping M1: bramki i macierz wejścia na ostatniej zamkniętej świecy M1
+  function nowSx(a) {
+    const K = STRAT.SX, B = a.m1 || [], pip = a.cost.pip || a.pip; if (!K.syms.includes(a.sym)) return `<div class="l"><span>${a.sym} <b class="no">nie jest główną parą</b> — scalping tylko na: ${K.syms.join(', ')}</span></div>`;
+    const z = STRAT.sxState(B, { sym: a.sym }); if (!z) return `<div class="l"><span>czekam na historię M1 (${B.length}/60 świec)</span></div>`;
+    const s = z.s, sp = a.spread <= K.maxSpread + 1e-9, G = [...s.gates, ...(sp ? [] : [`spread > ${String(K.maxSpread).replace('.', ',')} pips`])], tot = G.length ? 0 : s.total;
+    return `<div class="l"><span>bramki ${yn(!G.length, G.length ? G.join('; ') : 'otwarte')}</span><span>spread ${yn(sp, (+a.spread).toFixed(2).replace('.', ','))} <em>(≤ ${String(K.maxSpread).replace('.', ',')})</em></span>`
+      + `<span>${s.side === 'BUY' ? 'KUP' : 'SPRZEDAJ'}: kontekst <b>${s.pts.ctx}</b> · struktura <b>${s.pts.str}</b> · momentum <b>${s.pts.mom}</b> · zmienność <b>${s.pts.vol}</b> = <b class="${tot >= K.entry && !s.veto.length ? 'ok' : ''}">${tot}</b> pkt</span>`
+      + (s.veto.length ? `<span>weto: <b class="no">${UI.esc(s.veto.join('; '))}</b></span>` : '')
+      + `<span>SL <b>${(s.slDist / pip).toFixed(1)}</b> · TP <b>${(s.tpDist / pip).toFixed(1)}</b> pips <em>(${UI.esc(s.tpTxt)})</em></span>${costSpan(a, s.slDist / pip, K.maxCostShare)}</div>`
+      + gauge(tot, [K.entry, K.aplus], 'wynik macierzy 0–100 · żółte kreski: 70 (wejście, połowa ryzyka) i 85 (A+, pełne ryzyko)');
   }
   function nowLondon(a) {
     const K = STRAT.CFG.london, B = a.bars || [], pip = a.cost.pip || a.pip, R = STRAT.londonRange(B, Date.now(), SIM.tf);
@@ -119,7 +107,7 @@
     const head = `<div class="l"><span><b style="color:${a.color}">${a.sym}</b> teraz · strategia <b>${UI.esc(st.short)}</b> <em>(${st.tf}${sch})</em></span>`
       + `<span>makro ${a.muted ? `<b class="w">wyciszone ${UI.hhmm(a.muted.t)}</b>` : '<b>ok</b>'}</span>`
       + (STRAT.usesH4(id) ? '' : '<span><em>bez filtra H4</em></span>') + '</div>';
-    const body = id === 'scalp' ? nowScalp(a) : id === 'scalp2' ? nowScalp2(a) : id === 'london' ? nowLondon(a) : nowGrid(a);
+    const body = id === 'sx' ? nowSx(a) : id === 'london' ? nowLondon(a) : nowGrid(a);
     return head + body;
   }
   function render() {

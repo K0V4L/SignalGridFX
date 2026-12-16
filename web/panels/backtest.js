@@ -22,8 +22,9 @@ const BTVIEW = (() => {
       for (const [i, p] of FX.PAIRS.entries()) {
         const h4 = BT.synthBars(p.sym, 'H4', from - 80 * 86400e3, to, 11 + i), data = { H4: h4 };
         for (const st of STRAT.LIST) for (const tf of st.btTfs) {
-          const bars = data[tf] || (data[tf] = BT.synthBars(p.sym, tf, from - 40 * 86400e3, to, 11 + i));
-          res.push(BT.run({ strat: st.id, sym: p.sym, tf, bars, h4, events: MARKET.nfpRule(from, to), from, trail: JOURNAL.trail || undefined }));
+          const f = st.btDays ? Math.max(from, to - st.btDays * 86400e3) : from; // M1: tylko ostatnie btDays dni
+          const bars = data[tf] || (data[tf] = BT.synthBars(p.sym, tf, f - (st.btDays ? 2 : 40) * 86400e3, to, 11 + i));
+          res.push(BT.run({ strat: st.id, sym: p.sym, tf, bars, h4, events: MARKET.nfpRule(from, to), from: f, trail: JOURNAL.trail || undefined }));
         }
       }
       set(summarize(res, false, 'symulacja (bez sieci)'));
@@ -34,7 +35,7 @@ const BTVIEW = (() => {
   }
   function render() {
     const fx = window.fx, s = state, running = s && s.state === 'running';
-    let h = `<div class="btns"><button class="p" data-a="real" ${!fx || running ? 'disabled' : ''} title="${fx ? 'Pobiera 2 lata świec M5, M15, H1 i H4 z cTradera (potrzebne logowanie; M5 trwa dłużej)' : 'Dostępne w aplikacji macOS'}">Backtest na prawdziwych danych (2 lata)</button>`
+    let h = `<div class="btns"><button class="p" data-a="real" ${!fx || running ? 'disabled' : ''} title="${fx ? 'Pobiera 2 lata świec M15, H1 i H4 oraz 90 dni M1 z cTradera (potrzebne logowanie; M1 trwa dłużej)' : 'Dostępne w aplikacji macOS'}">Backtest na prawdziwych danych (2 lata)</button>`
       + `<button data-a="sim" ${running ? 'disabled' : ''}>Na danych symulowanych</button>${fx && s && s.dir ? '<button data-a="open">Otwórz folder wyników</button>' : ''}</div>`;
     if (!s) h += '<div class="m">Brak wyników. Backtest przechodzi po historii świec i sprawdza, jak wypadłyby te same sygnały co na żywo, dla każdej strategii osobno: z kosztami, z SL/TP i w porównaniu z „kup i trzymaj”.</div>';
     else if (running) h += `<div class="w">${UI.esc(s.text || 'Trwa backtest…')}</div>`;
