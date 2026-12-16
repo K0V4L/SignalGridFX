@@ -1,7 +1,8 @@
 /* Panel: Kwotowania — szerokość kolumn zmieniana przeciąganiem krawędzi nagłówka (zapamiętana); w tabeli same symbole, bez opisów (opis w podpowiedzi).
    8 par: bid / ask, spread w pipsach, zmiana od otwarcia dnia, ocena −1…+1, trend H4, stan.
    Stan (prośba użytkownika 16.12.2026): werdykt sieci decyzyjnej w profilu aktywnej strategii (VERD.by, liczony co sekundę):
-   decyzja (ALERT / OBSERWUJ / POMIŃ / BLOKADA), kierunek i werdykt 0–100; w Price Action przy ALERCIE także setup A+ albo B.
+   decyzja (ALERT / POMIŃ / BLOKADA), kierunek i werdykt 0–100; OBSERWUJ bez etykiety, ALERT zamiast informacji o pozycji,
+   w Price Action przy ALERCIE także setup A+ albo B.
    Pierwszeństwo mają: rynek zamknięty i wyciszenie przed danymi makro. Wcześniej był tu podgląd oceny Swing H4 z M15 (próg ±0,38).
    Przycisk KUP / SPRZEDAJ (ALERT i OBSERWUJ, prośba użytkownika 16.12.2026): otwiera pozycję z SL/TP wg profilu aktywnej strategii
    (VERD.manual → fx.cmd('manual-trade'); w aplikacji zawsze okienko potwierdzenia z wielkością pozycji). Gdy na parze jest
@@ -47,17 +48,17 @@
     const o = typeof VERD !== 'undefined' && VERD.by ? VERD.by[sym] : null;
     if (o && o.offProfile) return [`<span class="m" title="${UI.esc(o.reason || '')}">tylko Swing / PA / DT</span>`, ''];
     if (!o || !o.agents) return ['<span class="m">czeka</span>', ''];
-    const up = o.dir > 0, side = up ? '▲ KUP' : '▼ SPRZ.', dec = o.decision, tip = UI.esc(`Sieć decyzyjna · ${VERD.profile().name}: ${dec} ${o.verdict} · ${up ? 'KUP' : 'SPRZEDAJ'} — ${o.reason || ''}`);
+    const up = o.dir > 0, side = up ? '▲ KUP' : '▼ SPRZ.', dec = o.decision, tip = UI.esc(`Sieć decyzyjna · ${VERD.profile().name}: ${dec === 'OBSERWUJ' ? '' : dec + ' '}${o.verdict} · ${up ? 'KUP' : 'SPRZEDAJ'} — ${o.reason || ''}`);
     const pos = posOf(sym), want = up ? 'BUY' : 'SELL', pl = s => s === 'BUY' ? 'KUP' : 'SPRZEDAJ';
     const btn = (cls, txt, t) => `<button class="qb ${cls}" data-sym="${sym}" title="${t}"${busy[sym] ? ' disabled' : ''}>${txt}</button>`;
     let act = '';
     if (dec === 'ALERT' || dec === 'OBSERWUJ') {
       if (pos && pos.side !== want) act = btn('x', `✕ zamknij ${pl(pos.side)}`, UI.esc(`Sieć wskazuje ${pl(want)}: kliknięcie zamknie pozycję ${pl(pos.side)} na ${sym} (bez otwierania nowej).`));
-      else if (pos) act = `<span class="m" title="${tip}">pozycja ${pl(pos.side)}</span>`;
-      else act = btn(up ? 'u' : 'd', `${up ? '▲ KUP' : '▼ SPRZEDAJ'}`, UI.esc(`Kliknij, aby otworzyć ${pl(want)} ${sym} z SL/TP wg strategii (z potwierdzeniem).`));
+      else if (pos && dec !== 'ALERT') act = `<span class="m" title="${tip}">pozycja ${pl(pos.side)}</span>`;
+      else if (!pos) act = btn(up ? 'u' : 'd', `${up ? '▲ KUP' : '▼ SPRZEDAJ'}`, UI.esc(`Kliknij, aby otworzyć ${pl(want)} ${sym} z SL/TP wg strategii (z potwierdzeniem).`));
     }
     if (dec === 'ALERT') return [`<span class="${up ? 'u' : 'd'}" title="${tip}"><b>ALERT</b> ${o.verdict}${o.grade ? ' ' + o.grade : ''}</span> `, act];
-    if (dec === 'OBSERWUJ') return [`<span class="w" title="${tip}">obserwuj ${o.verdict}</span> `, act];
+    if (dec === 'OBSERWUJ') return ['', act];
     if (dec === 'BLOKADA') return [`<span class="w" title="${tip}">blokada</span>`, ''];
     return [`<span class="m" title="${tip}">pomiń ${o.verdict}</span>`, ''];
   }
