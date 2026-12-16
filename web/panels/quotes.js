@@ -1,4 +1,5 @@
-/* Panel: Kwotowania — 8 par: bid / ask, spread w pipsach, zmiana od otwarcia dnia, ocena −1…+1, trend H4, stan.
+/* Panel: Kwotowania — szerokość kolumn zmieniana przeciąganiem krawędzi nagłówka (zapamiętana); w tabeli same symbole, bez opisów (opis w podpowiedzi).
+   8 par: bid / ask, spread w pipsach, zmiana od otwarcia dnia, ocena −1…+1, trend H4, stan.
    Stan (prośba użytkownika 16.12.2026): werdykt sieci decyzyjnej w profilu aktywnej strategii (VERD.by, liczony co sekundę):
    decyzja (ALERT / OBSERWUJ / POMIŃ / BLOKADA), kierunek i werdykt 0–100; w Price Action przy ALERCIE także setup A+ albo B.
    Pierwszeństwo mają: rynek zamknięty i wyciszenie przed danymi makro. Wcześniej był tu podgląd oceny Swing H4 z M15 (próg ±0,38).
@@ -26,7 +27,8 @@
 .qtb button{margin-left:auto;font:600 11px var(--mono);color:var(--ink);background:#111827;border:1px solid var(--line);border-radius:6px;padding:3px 9px;cursor:pointer}.qtb button:hover{border-color:var(--acc)}
 .qtb button:focus-visible,.qpk button:focus-visible,.qpk input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .qt.wt{top:28px}
-.qt .sym small{font-weight:400;color:var(--dim);font-size:10px}
+.qt th{user-select:none}.qt table.fix{table-layout:fixed}.qt table.fix td,.qt table.fix th{overflow:hidden;text-overflow:ellipsis}
+.qt .rz{position:absolute;top:0;bottom:0;right:-3px;width:7px;cursor:col-resize;z-index:2}.qt .rz:hover,.qt .rz.on{background:linear-gradient(90deg,transparent 3px,var(--acc) 3px,var(--acc) 4px,transparent 4px)}
 .qpk-bg{position:fixed;inset:0;z-index:200;background:#000a;display:flex;align-items:center;justify-content:center;padding:20px}.qpk-bg[hidden]{display:none}
 .qpk{position:relative;width:min(640px,100%);max-height:min(720px,calc(100vh - 40px));border:1px solid var(--line);border-radius:12px;box-shadow:0 18px 50px #000a;background:#0c1019;overflow:auto;padding:12px 14px 0;font:11.5px/1.35 var(--mono);display:grid;gap:10px;align-content:start}
 .qpk[hidden]{display:none}
@@ -84,7 +86,7 @@
       const st = SIM.mode === 'live' && !a.open ? ['<span class="m">zamknięty</span>', ''] : a.muted ? [`<span class="w" title="${UI.esc(a.muted.title)}">wyciszony</span>`, ''] : netState(a.sym);
       r.className = UI.focus === a.sym ? 'f' : '';
       // komórki tworzone raz i aktualizowane tylko przy zmianie — przycisk w kolumnie stan nie znika pod kursorem
-      const cells = [[`<span class="sym"><i style="background:${a.color}"></i>${a.sym}${a.label ? ` <small>${UI.esc(a.label)}</small>` : ''}</span>`, '', a.extra ? 'instrument dodatkowy: sygnały tylko w strategiach Swing H4, Price Action i Daytrading' : ''], [UI.px(a, a.bid), ''], [UI.px(a, a.ask), ''],
+      const cells = [[`<span class="sym"><i style="background:${a.color}"></i>${a.sym}</span>`, '', a.extra ? `${a.label ? a.label + ' · ' : ''}instrument dodatkowy: sygnały tylko w strategiach Swing H4, Price Action i Daytrading` : ''], [UI.px(a, a.bid), ''], [UI.px(a, a.ask), ''],
         [a.spread.toFixed(1).replace('.', ','), a.spread > FX.pair(a.sym).spread * 3 ? 'w' : ''], [UI.pips(ch), ch >= 0 ? 'u' : 'd'],
         [`<span class="bar"><s></s><b style="${sc >= 0 ? 'left:50%' : 'right:50%'};width:${w}%;background:${sc >= 0 ? C.buy : C.sell}"></b></span>`, '', `ocena ${sc.toFixed(2)} (próg ±${FX.CFG.threshold})`],
         [a.trend ? (a.trend.up ? '▲' : '▼') : '?', a.trend ? (a.trend.up ? 'u' : 'd') : 'm']];
@@ -157,12 +159,37 @@
     body.appendChild(bar); document.body.appendChild(bg); info();
     SIM.on('instruments', info); SIM.on('status', info);
   }
+  // ===== szerokość kolumn (prośba użytkownika 16.12.2026) =====
+  // przeciągnij krawędź nagłówka; dwuklik na krawędzi = szerokość automatyczna dla wszystkich kolumn. Zapis w localStorage.
+  const COLS_KEY = 'sgfx-kwotowania-kolumny', MIN_W = 28;
+  function resizable(table) {
+    const ths = [...table.querySelectorAll('thead th')];
+    const cg = document.createElement('colgroup'), cols = ths.map(() => cg.appendChild(document.createElement('col')));
+    table.insertBefore(cg, table.firstChild);
+    const apply = ws => { ws.forEach((w, i) => cols[i].style.width = w + 'px'); table.style.width = ws.reduce((x, y) => x + y, 0) + 'px'; table.classList.add('fix'); };
+    const reset = () => { cols.forEach(c => c.style.width = ''); table.style.width = ''; table.classList.remove('fix'); try { localStorage.removeItem(COLS_KEY); } catch (e) {} };
+    try { const ws = JSON.parse(localStorage.getItem(COLS_KEY) || 'null'); if (Array.isArray(ws) && ws.length === ths.length && ws.every(w => w >= MIN_W)) apply(ws); } catch (e) {}
+    ths.forEach((th, i) => {
+      const h = th.appendChild(document.createElement('span')); h.className = 'rz'; h.title = 'przeciągnij, aby zmienić szerokość · dwuklik = automatycznie';
+      h.addEventListener('click', e => e.stopPropagation());
+      h.addEventListener('dblclick', e => { e.preventDefault(); e.stopPropagation(); reset(); });
+      h.addEventListener('pointerdown', e => {
+        if (e.button !== 0) return; e.preventDefault(); e.stopPropagation();
+        const ws = ths.map(t => t.getBoundingClientRect().width), x0 = e.clientX, w0 = ws[i];
+        apply(ws); h.classList.add('on'); h.setPointerCapture(e.pointerId);
+        const mv = ev => { ws[i] = Math.max(MIN_W, Math.round(w0 + ev.clientX - x0)); apply(ws); };
+        const up = () => { h.classList.remove('on'); h.removeEventListener('pointermove', mv); h.removeEventListener('pointerup', up); h.removeEventListener('pointercancel', up);
+          try { localStorage.setItem(COLS_KEY, JSON.stringify(ws)); } catch (err) {} };
+        h.addEventListener('pointermove', mv); h.addEventListener('pointerup', up); h.addEventListener('pointercancel', up);
+      });
+    });
+  }
   Panels.register('quotes', {
     init(body) {
       picker(body);
       root = document.createElement('div'); root.className = 'qt wt';
       root.innerHTML = '<table><thead><tr><th>para</th><th>bid</th><th>ask</th><th title="spread w pipsach">spread</th><th title="zmiana od otwarcia dnia, w pipsach">dzień</th><th>ocena</th><th title="trend H4: EMA20 vs EMA50">H4</th><th title="werdykt sieci decyzyjnej aktywnej strategii: decyzja, kierunek, werdykt 0–100">stan (sieć)</th></tr></thead><tbody></tbody></table>';
-      const tb = root.querySelector('tbody');
+      const tb = root.querySelector('tbody'); resizable(root.querySelector('table'));
       for (const a of SIM.assets) { const r = document.createElement('tr'); r.addEventListener('click', e => { const b = e.target.closest('.qb'); if (b) { e.stopPropagation(); if (!b.disabled) act(a.sym); return; } UI.setFocus(a.sym); }); r.addEventListener('contextmenu', e => rowMenu(e, a)); tb.appendChild(r); rows[a.sym] = r; }
       body.appendChild(root); render(); UI.onFocus(render);
     },
