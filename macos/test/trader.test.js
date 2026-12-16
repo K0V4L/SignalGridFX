@@ -240,7 +240,7 @@ test('scalping: pozycje zamykane o 16:55 NY (5 min przed zamknięciem sesji), od
   assert.match(r3.skip, /5 min przed zamknięciem sesji NY/);
 });
 
-// ===== instrumenty dodatkowe (inne pary, surowce, indeksy): tylko Swing H4 i Price Action (16.12.2026) =====
+// ===== instrumenty dodatkowe (inne pary, surowce, indeksy): tylko Swing H4, Price Action i Daytrading (16.12.2026) =====
 function brokerX() { const B = stubBroker();
   B.symbols['DE40'] = { id: 60, digits: 2, pip: 1, minVolume: 100, stepVolume: 100, maxVolume: 1e9 }; B.bySymId[60] = 'DE40'; B.quotes['DE40'] = { bid: 20000, ask: 20001 };
   B.symbols['XTI/USD'] = { id: 61, digits: 2, pip: 0.01, minVolume: 100, stepVolume: 100, maxVolume: 1e9 }; B.bySymId[61] = 'XTI/USD'; B.quotes['XTI/USD'] = { bid: 70, ask: 70.03 };
@@ -248,8 +248,9 @@ function brokerX() { const B = stubBroker();
 const sigX = (B, sym, o = {}) => { const q = B.quotes[sym], pip = B.symbols[sym].pip; return sig({ sym, price: q.ask, bid: q.bid, ask: q.ask, sl: q.ask - 50 * pip, tp: q.ask + 150 * pip, slPips: 50, tpPips: 150, ...o }); };
 test('instrumenty dodatkowe: sieć tylko w profilu Swing H4 / PA, sygnały strategii tylko grid / pa, ręcznie zawsze', async () => {
   const B = brokerX(), T = mk(B); T.setSettings({ enabled: true, exec: 'auto' });
-  assert.match((await T.onSignal(sigX(B, 'DE40', { profile: 'sx' }))).skip, /tylko strategie Swing H4 i Price Action/);
+  assert.match((await T.onSignal(sigX(B, 'DE40', { profile: 'sx' }))).skip, /tylko strategie Swing H4, Price Action i Daytrading/);
   assert.match((await T.onSignal(sigX(B, 'DE40', { profile: 'london' }))).skip, /tylko strategie Swing H4/);
+  assert.ok(!/instrument dodatkowy/.test((await T.onSignal(sigX(B, 'XTI/USD', { profile: 'dt' }))).skip || ''), 'Daytrading obsługuje instrumenty dodatkowe');
   const r = await T.onSignal(sigX(B, 'DE40', { profile: 'swing' })); assert.ok(r.ok, JSON.stringify(r));
   // DAX kwotowany w EUR: ryzyko 1% z 10 000 USD = 100 USD; SL 50 pkt × 1 EUR/pkt × kurs EUR/USD
   const eur = 1.10001, units = B.orders[0].units; assert.ok(Math.abs(units * 50 * eur - 100) <= 50 * eur, 'wielkość z ryzyka w walucie konta: ' + units);

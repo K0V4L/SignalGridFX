@@ -48,7 +48,7 @@
   };
   const SX_DESC = 'Interwał M1. Tylko główne pary, o każdej porze (bez limitu godzin), spread ≤ 0,2 pips, ATR(14) ≥ 1,2 pips, bez wejść ±5 min od ważnych danych. Macierz wejścia na zamkniętej świecy M1: struktura Price Action: odbicie od wsparcia/EMA21 z objęciem lub pin barem (35), kontekst VWAP + EMA21/200 (25), wolumen tickowy + Bollinger squeeze (20), Stochastic(5,3,3) z wyprzedania (20). Wejście od 70 pkt (połowa ryzyka), A+ od 85 (pełne). SL pod świecą sygnalną (min. 1,2 × ATR i 2,5 pips, maks. 5 pips), TP na lokalnym szczycie (min. 1,5R). Wyjście z macierzy: zamknięcie za EMA21/VWAP, knot odrzucenia, Stochastic > 85 w dół, brak ruchu 4 świece; ≥ 75 całość, 50–74 połowa + stop na wejście.';
 
-  const DT = { // 8 par podstawowych; instrumenty dodatkowe tylko w Swing H4 i PA (bez extras — zał.)
+  const DT = { // 8 par podstawowych + instrumenty dodatkowe (extras, prośba użytkownika 16.12.2026)
     // okna sesji (czas lokalny miasta): Londyn 07:00–11:00 (8:00–12:00 w Polsce, otwarcie Frankfurtu/Londynu), Nowy Jork 09:30–12:30 (15:30–18:30 w Polsce, otwarcie USA)
     // pierwsze 60 min okna = zakres otwarcia (Opening Range); pierwsze 2 h = „rdzeń” sesji z największą płynnością
     sessions: [{ id: 'LON', name: 'Londyn', tz: LON, from: 7 * 60, to: 11 * 60, or: 60, core: 120 }, { id: 'NY', name: 'Nowy Jork', tz: 'America/New_York', from: 9 * 60 + 30, to: 12 * 60 + 30, or: 60, core: 120 }],
@@ -76,7 +76,7 @@
       desc: SX_DESC },
     { id: 'london', name: 'Wybicie sesji londyńskiej (rano)', short: 'London breakout', tf: 'M15', btTfs: ['M15'], rr: CFG.london.rr, maxCostShare: CFG.london.maxCostShare,
       desc: 'Zakres z nocy 00:00–07:00 czasu Londynu. Pierwsze zamknięcie świecy M15 nad zakresem (KUP) albo pod nim (SPRZEDAJ) między 07:00 a 10:00, najwyżej raz dziennie na parę. SL w środku zakresu, TP 2×SL, wyjście o 16:00 czasu Londynu. Pomija sygnał, gdy spread + prowizja > 15% SL.' },
-    { id: 'dt', name: 'Daytrading (wybicie, trend, impet, powrót do średniej)', short: 'Daytrading', tf: 'M15', h4: false, noTrail: true, btTfs: ['M15'], rr: DT.rr, maxCostShare: DT.maxCostShare, lookback: DT.lookback,
+    { id: 'dt', name: 'Daytrading (wybicie, trend, impet, powrót do średniej)', short: 'Daytrading', tf: 'M15', extras: true, h4: false, noTrail: true, btTfs: ['M15'], rr: DT.rr, maxCostShare: DT.maxCostShare, lookback: DT.lookback,
       desc: DT_DESC },
     { id: 'pa', name: 'Price Action (Pin Bar, Inside Bar, objęcie, Fakey)', short: 'Price Action', tf: 'M15', extras: true, h4: false, btTfs: ['M15'], rr: CFG.pa.openRr, maxCostShare: CFG.pa.maxCostShare, lookback: CFG.pa.lookback,
       desc: 'Bez wskaźników. Struktura rynku i strefy wsparcia/oporu z H4, formacje na zamkniętej świecy H1: Pin Bar i objęcie na strefie, Fakey, Inside Bar tylko z trendem H4. Wejście po zamknięciu świecy M15 za poziomem aktywacji formacji (zamiast zlecenia Stop), objęcie od razu po zamknięciu. SL za ekstremum formacji, TP na najbliższym poziomie H4 (min. R:R 1:2), Inside Bar 2× matka. Nigdy pod prąd struktury H4. Pomija sygnał, gdy spread + prowizja > 15% SL.' }
@@ -88,7 +88,7 @@
   const get = id => BY[id] || BY[ALIAS[id]] || BY[DEFAULT];
   const forTf = tf => LIST.filter(s => s.tf === tf);
   // Czy strategia liczy sygnały dla instrumentu. Instrumenty dodatkowe (FX.EXTRA: inne pary, ropa, gaz, srebro, indeksy)
-  // tylko w strategiach z extras: true — Swing H4 i Price Action (prośba użytkownika 16.12.2026). 8 par podstawowych bez zmian we wszystkich.
+  // tylko w strategiach z extras: true — Swing H4, Price Action i Daytrading (prośby użytkownika 16.12.2026). 8 par podstawowych bez zmian we wszystkich.
   const allows = (id, sym) => !FX.isExtra(sym) || !!get(id).extras;
   const EXTRA_IDS = LIST.filter(s => s.extras).map(s => s.id);
 

@@ -18,7 +18,7 @@
     { sym: 'XAU/USD', name: 'XAUUSD', base: 'XAU', quote: 'USD', pip: 0.1, digits: 2, spread: 1.2, seed: 2620.0, vol: 2.6, color: '#f7a93b' }
   ];
   // Instrumenty dodatkowe (prośba użytkownika 16.12.2026): inne pary walutowe, ropa, gaz, srebro i indeksy — tylko dla strategii
-  // Swing H4 i Price Action (STRAT.allows). Domyślnie żaden nie jest włączony; użytkownik wybiera je w panelu Kwotowania (＋ instrumenty).
+  // Swing H4, Price Action i Daytrading (STRAT.allows). Domyślnie żaden nie jest włączony; użytkownik wybiera je w panelu Kwotowania (＋ instrumenty).
   // name/alt: nazwy symbolu w cTraderze (porównanie bez znaków innych niż litery i cyfry). pip/digits/spread/seed/vol to wartości do symulacji
   // i zapas — na żywo pip i liczba miejsc po przecinku przychodzą z cTradera (broker nadpisuje je dla instrumentów dodatkowych).
   // rate: prowizja jako ułamek wartości za stronę (0 = bez prowizji, jak CFD na indeksy i ropę w IC Markets Raw — założenie; cTrader ma pierwszeństwo).

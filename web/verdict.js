@@ -264,14 +264,14 @@ const VERD = (() => {
     if (prevDec !== o.decision && (o.decision === 'ALERT' || prevDec === 'ALERT')) push(S, { sym: a.sym, kind: o.decision, v, dir, text: `${o.decision} ${v} · ${dir > 0 ? 'KUP' : 'SPRZEDAJ'} · ${why}` });
     return o;
   }
-  // instrumenty dodatkowe (inne pary, surowce, indeksy) tylko w profilach Swing H4 i Price Action (prośba użytkownika 16.12.2026)
-  const EXTRA_PROF = ['swing', 'pa'];
+  // instrumenty dodatkowe (inne pary, surowce, indeksy) tylko w profilach Swing H4, Price Action i Daytrading (prośby użytkownika 16.12.2026)
+  const EXTRA_PROF = ['swing', 'pa', 'dt'];
   V.extraOk = () => EXTRA_PROF.includes(prof.id);
   function evalAsset(S, a) {
     if (a.extra && !EXTRA_PROF.includes(prof.id)) { const o = st(a.sym);
       o.verdict = 0; o.decision = 'POMIŃ'; o.agents = Object.fromEntries(AG.map(g => [g.id, 0]).concat([['router', 0]])); o.parts = {}; o.offProfile = true; o.probs = { tp: 0, sl: 0, none: 1 }; o.armed = false; o.grade = null;
       o.inputs = { sprR: 0, score: a.score, vscore: 0, x: {}, xTxt: {}, vwapVol: false, prof: prof.id };
-      o.reason = `${a.sym}: instrument dodatkowy — tylko w strategiach Swing H4 i Price Action`; return o; }
+      o.reason = `${a.sym}: instrument dodatkowy — tylko w strategiach Swing H4, Price Action i Daytrading`; return o; }
     st(a.sym).offProfile = false;
     if (prof.id === 'pa') return evalPA(S, a, st(a.sym));
     if (prof.id === 'sx') return evalSx(S, a, st(a.sym));
