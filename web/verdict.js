@@ -228,10 +228,14 @@ const VERD = (() => {
   }
   // sygnał wejścia z sieci: zlecenie rynkowe w kierunku werdyktu
   // warunki wejścia profilu: { atr, slDist, exp, cd (min) } albo null (jeszcze nie teraz — wejście czeka, dopóki para jest w ALERCIE)
-  function gate(S, a, o, now, entry) {
+  // manual = kliknięcie w Kwotowaniach: te same SL/TP profilu, bez warunków czasu i aktywacji (decyzję podejmuje użytkownik)
+  function gate(S, a, o, now, entry, manual = false) {
     const P = prof, N = P.net;
     if (P.id === 'pa') {
-      const B = o.pa && o.pa.best; if (!B) return null; const sc = B.score, d = B.d;
+      const B = o.pa && o.pa.best; if (!B || B.d !== o.dir) return null; const sc = B.score, d = B.d;
+      if (manual) { const slDist = d * (entry - B.sl), tpDist = d * (sc.tp2 - entry); if (!(slDist > 0) || !(tpDist > 0)) return null;
+        return { atr: B.a1, slDist, tpDist, exp: null, cd: 0, riskMult: sc.total >= 85 ? 1 : 0.5,
+          pa: { key: B.key, pattern: B.type, name: B.name, grade: sc.total >= 85 ? 'A+' : sc.total >= 70 ? 'B' : 'ręcznie', score: sc.total, tp1: sc.tp1, tp2: sc.tp2, partial: STRAT.NETPA.partial, patternT: B.patternT } }; }
       if (S.mode === 'live' && MARKET.mutedBy(a.sym, now, S.events, N.calMin, FX.CFG.muteAfterMin)) return null;   // dane makro w ciągu 60 min
       if (B.trigger == null) { if (!B.fresh) return null; }                                               // objęcie: tylko tuż po zamknięciu świecy
       else { const x = d * (entry - B.trigger); if (x < 0) return null; if (x > CFG_PA.chaseSl * d * (B.trigger - B.sl)) return null; } // aktywacja jak zlecenie Stop, bez gonienia ceny
@@ -241,27 +245,30 @@ const VERD = (() => {
     }
     if (P.id === 'scalp') {
       const z = SC[a.sym] && SC[a.sym].st, atr = z && z.atr > 0 ? z.atr : 0; if (!atr) return null;
-      if (S.mode === 'live' && !MARKET.SESSIONS.some(s => N.sessions.includes(s.id) && MARKET.sessionOpen(s, now))) return null;
+      if (!manual && S.mode === 'live' && !MARKET.SESSIONS.some(s => N.sessions.includes(s.id) && MARKET.sessionOpen(s, now))) return null;
       return { atr, slDist: N.slAtr * atr, exp: now + N.holdMin * 60e3, cd: N.cooldownMin };
     }
     if (P.id === 'london') {
-      const R = o.range; if (!R || !R.ok || !(R.window || S.mode === 'sim')) return null;
+      const R = o.range; if (!R || !R.ok) return null;
+      if (manual) return { atr: R.atr, slDist: Math.max(Math.abs(entry - R.mid), N.minSlAtr * R.atr), exp: S.mode === 'sim' || now >= R.exitT ? now + 60 * 60e3 : R.exitT, cd: 0 };
+      if (!(R.window || S.mode === 'sim')) return null;
       const out = o.dir > 0 ? a.bid > R.h : a.bid < R.l; if (!out) return null;
       const day = R.y * 10000 + R.m * 100 + R.d; if (o.lonDay === day) return null;   // najwyżej raz dziennie na parę
       o.lonDay = day;
       return { atr: R.atr, slDist: Math.max(Math.abs(entry - R.mid), N.minSlAtr * R.atr), exp: S.mode === 'sim' ? now + 60 * 60e3 : R.exitT, cd: 0 };
     }
     // Swing H4
+    if (manual) return a.atr > 0 ? { atr: a.atr, slDist: N.slAtr * a.atr, exp: null, cd: 0 } : null;
     if (!(a.atr > 0) || !FX.passH4(o.dir > 0 ? 'BUY' : 'SELL', a.trend)) return null;           // tylko zgodnie z trendem H4
     const ny = MARKET.local('America/New_York', now); if (ny.min >= 17 * 60 && ny.min < 18 * 60) return null; // rolowanie: szerokie spready
     return { atr: a.atr, slDist: N.slAtr * a.atr, exp: null, cd: N.cooldownMin };
   }
-  function netEntry(S, a, o) {
+  function netEntry(S, a, o, manual = false) {
     if (!(a.bid > 0)) return null;
     const now = Date.now(), L = o.lastEntry, P = prof, N = P.net, side = o.dir > 0 ? 'BUY' : 'SELL', d = o.dir > 0 ? 1 : -1, entry = side === 'BUY' ? a.ask : a.bid;
     const cd = N.cooldownMin || 0;
-    if (cd && L && L.dir === o.dir && now - L.ts < cd * 60e3) return null;
-    const G = gate(S, a, o, now, entry); if (!G) return null;
+    if (!manual && cd && L && L.dir === o.dir && now - L.ts < cd * 60e3) return null;
+    const G = gate(S, a, o, now, entry, manual); if (!G) return null;
     const atr = G.atr, slDist = G.slDist, tpDist = G.tpDist != null ? G.tpDist : N.rr * slDist;
     const pip = a.cost.pip || a.pip, comm = FX.commissionPips(a.sym, entry, a.cost), slPips = slDist / pip, cost = a.spread + comm;
     const sig = { id: ++nid, src: 'net', strat: 'net', stratName: 'Sieć decyzyjna · ' + P.name, profile: P.id, sym: a.sym, side, price: entry, bid: a.bid, ask: a.ask, spread: a.spread,
@@ -269,6 +276,7 @@ const VERD = (() => {
       slPips, tpPips: tpDist / pip, comm, exp: G.exp, costShare: slPips > 0 ? cost / slPips : null, costly: N.maxCostShare != null && cost > N.maxCostShare * slPips,
       trendH4: a.trend ? a.trend.up : null, passH4: P.id === 'swing' ? FX.passH4(side, a.trend) : true, muted: a.muted ? a.muted.title : null, closed: S.mode === 'live' && !a.open, live: S.mode === 'live', ts: now, time: new Date(now), reasons: [],
       ...(G.pa ? { riskMult: G.riskMult, pa: G.pa, stratName: `Sieć decyzyjna · Price Action ${G.pa.grade}`, reasons: [o.reason] } : {}) };
+    if (manual) { sig.src = 'manual'; sig.stratName = 'Ręcznie (Kwotowania) · ' + sig.stratName.replace('Sieć decyzyjna · ', ''); return sig; }
     o.lastEntry = { ts: now, dir: o.dir };
     S.emit('net-signal', sig);
     return sig;
@@ -289,6 +297,14 @@ const VERD = (() => {
   V.inputs = () => [...prof.inputs.map(k => ({ id: k, name: NAMES[k] || k, to: [...Object.keys(prof.ag).filter(g => k in prof.ag[g]), ...(k in prof.ex || FX.INDICATORS.includes(k) ? ['przewaga'] : [])] })),
     { id: 'Spread', name: 'Spread / ATR', to: ['tarcza'] }];
   V.setProfile = setProfile;
+  // zlecenie z kliknięcia w Kwotowaniach: kierunek i SL/TP wg werdyktu i profilu aktywnej strategii
+  V.manual = sym => {
+    const a = SIM.asset(sym), o = V.by[sym]; if (!a || !o || !o.agents) return { error: `${sym}: sieć jeszcze nie oceniła tej pary` };
+    if (o.decision !== 'ALERT' && o.decision !== 'OBSERWUJ') return { error: `${sym}: werdykt ${o.decision} ${o.verdict} — brak kierunku do zlecenia` };
+    const sig = netEntry(SIM, a, o, true);
+    if (!sig) return { error: prof.id === 'pa' ? `${sym}: brak aktualnej formacji Price Action w kierunku werdyktu albo cena już za SL` : prof.id === 'london' ? `${sym}: brak poprawnego zakresu nocy` : `${sym}: brak danych do SL/TP (ATR)` };
+    return { sig };
+  };
   V.NET = NET;
   V.strengths = () => { const m = {}; for (const k in V.by) m[k] = { v: V.by[k].verdict, dir: V.by[k].dir, dec: V.by[k].decision }; return m; };
   function push(S, e) { e.time = new Date(); V.log.unshift(e); if (V.log.length > 150) V.log.pop(); S.emit('vlog', e); }
