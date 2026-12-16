@@ -23,6 +23,20 @@
                 pierwsze zamknięcie świecy nad/pod zakresem między 07:00 a 10:00 = sygnał (najwyżej jeden na parę dziennie);
                 SL w środku zakresu (co najmniej 1×ATR), TP 2×SL, wyjście po czasie o 16:00 czasu Londynu.
 
+   4) pa      — Price Action (bez wskaźników; prośba użytkownika 16.12.2026). Analiza od góry:
+                H4: struktura rynku z fraktalnych szczytów i dołków (2 świece z każdej strony): HH+HL = wzrost, LH+LL = spadek, inaczej konsolidacja;
+                    strefy S/R = co najmniej 2 szczyty/dołki z ostatnich 120 świec H4 w odległości ≤0,35×ATR(H4), bez względu na typ (zmiana biegunów).
+                H1: formacja na zamkniętej świecy (H1 składane ze świec M15):
+                    Pin Bar — knot ≥ 2/3 świecy, dotyka strefy, zamknięcie po właściwej stronie; aktywacja za przeciwnym końcem świecy, SL za knotem, TP najbliższy poziom H4 (min. 1:2).
+                    Fakey — matka → Inside Bar → fałszywe wybicie jednej strony i zamknięcie z powrotem w zakresie matki; aktywacja za świecą Fakey, SL za jej ekstremum, TP ekstremum trendu H4 (min. 1:2).
+                    Outside Bar (objęcie) — korpus obejmuje korpus poprzedniej świecy przeciwnego koloru, na strefie; wejście od razu po zamknięciu, SL za ekstremum formacji, TP najbliższy poziom H4 (min. 1:2);
+                        przy SL > 2,5×ATR(H1) brak sygnału (wariant „na korekcie” wymagałby zlecenia Limit).
+                    Inside Bar — tylko w kierunku trendu H4; aktywacja za ekstremum matki, SL za przeciwną stroną matki (za Inside Barem, gdy matka > 2,5×ATR), TP 2× wysokość matki.
+                    Nigdy pod prąd struktury H4. Gdy po drodze nie ma poziomu H4: TP 3×SL; poziom dalej niż 5×SL: TP 5×SL.
+                M15: aplikacja składa tylko zlecenia rynkowe, więc zlecenie Stop jest zastąpione wejściem po zamknięciu świecy M15 za poziomem aktywacji
+                    (bufor 0,1×ATR(H1)). Oczekująca formacja przepada po 4 h, po dotknięciu poziomu SL, gdy zamknięcie odjechało od aktywacji o > 0,5×SL albo gdy pojawi się nowa formacja.
+                Wejścia „Limit na 50% świecy” nie są obsługiwane. Break-even po 1:1 robi trailing stop (shared/trailing.js), częściowe zamknięcie 50% — nie.
+
    Koszty: scalping i wybicie mają mały SL, więc spread + prowizja to duża część ruchu. Sygnał jest pomijany, gdy
    koszt transakcji przekracza ustalony udział w odległości SL (maxCostShare). Wartości to założenia do sprawdzenia w backteście.
 */
@@ -36,6 +50,8 @@
     scalp: { emaFast: 20, emaSlow: 50, rsiN: 7, rsiBuy: [45, 75], rsiSell: [25, 55], minGapAtr: 0.1, slAtr: 1.2, rr: 1.5, maxBars: 12, sessions: ['londyn', 'nowyjork'], maxCostShare: 0.2 },
     scalp2: { rsiN: 7, rsiHi: 80, rsiLo: 20, kcN: 7, kcMult: 1.5, stoch: [5, 3, 3], stHi: 80, stLo: 20, macd: [8, 21, 5], minVwapBars: 12,
       dojiBody: 0.15, flatAtr: 0.3, volMult: 1.5, minPrevDayBars: 150, slAtr: 1.2, rr: 1.5, lvlRr: [1, 3], maxBars: 12, sessions: ['londyn', 'nowyjork'], maxCostShare: 0.2, lookback: 700 },
+    pa: { patternMin: 60, swingK: 2, h4Look: 120, zoneAtr: 0.35, nearAtr: 0.3, minTouches: 2, pinWick: 2 / 3, minRangeAtr: 0.5, bufAtr: 0.1,
+      validBars: 4, chaseSl: 0.5, minRr: 2, maxRr: 5, openRr: 3, ibMult: 2, ibAggrAtr: 2.5, engMaxSlAtr: 2.5, rank: ['fakey', 'pin', 'engulf', 'inside'], maxCostShare: 0.15, lookback: 400 },
     london: { rangeFrom: 0, rangeTo: 7 * 60, tradeTo: 10 * 60, exitAt: 16 * 60, minRangeBars: 20, minRangeAtr: 2, maxRangeAtr: 12, minSlAtr: 1, rr: 2, maxCostShare: 0.15 }
   };
 
@@ -47,7 +63,9 @@
     { id: 'scalp2', name: 'Scalping M5 v2 (VWAP, Keltner+RSI, CPR)', short: 'Scalping M5 v2', tf: 'M5', h4: false, btTfs: ['M5'], rr: CFG.scalp2.rr, maxCostShare: CFG.scalp2.maxCostShare, lookback: CFG.scalp2.lookback,
       desc: 'Trzy układy na M5 w sesji Londynu lub Nowego Jorku: przebicie VWAP dnia z potwierdzeniem MACD(8,21,5) i Stochastic(5,3,3); odbicie od wstęgi Keltnera(7) z RSI(7) wychodzącym ze strefy 80/20; poziomy CPR z poprzedniego dnia (odbicie od S1/R1, przebicie P, wybicie R1/S1). SL 1,2×ATR, TP 1,5×SL albo do poziomu CPR, wyjście po 60 min. Pomija sygnał, gdy spread + prowizja > 20% SL. Bez filtra trendu H4.' },
     { id: 'london', name: 'Wybicie sesji londyńskiej (rano)', short: 'London breakout', tf: 'M15', btTfs: ['M15'], rr: CFG.london.rr, maxCostShare: CFG.london.maxCostShare,
-      desc: 'Zakres z nocy 00:00–07:00 czasu Londynu. Pierwsze zamknięcie świecy M15 nad zakresem (KUP) albo pod nim (SPRZEDAJ) między 07:00 a 10:00, najwyżej raz dziennie na parę. SL w środku zakresu, TP 2×SL, wyjście o 16:00 czasu Londynu. Pomija sygnał, gdy spread + prowizja > 15% SL.' }
+      desc: 'Zakres z nocy 00:00–07:00 czasu Londynu. Pierwsze zamknięcie świecy M15 nad zakresem (KUP) albo pod nim (SPRZEDAJ) między 07:00 a 10:00, najwyżej raz dziennie na parę. SL w środku zakresu, TP 2×SL, wyjście o 16:00 czasu Londynu. Pomija sygnał, gdy spread + prowizja > 15% SL.' },
+    { id: 'pa', name: 'Price Action (Pin Bar, Inside Bar, objęcie, Fakey)', short: 'Price Action', tf: 'M15', h4: false, btTfs: ['M15'], rr: CFG.pa.openRr, maxCostShare: CFG.pa.maxCostShare, lookback: CFG.pa.lookback,
+      desc: 'Bez wskaźników. Struktura rynku i strefy wsparcia/oporu z H4, formacje na zamkniętej świecy H1: Pin Bar i objęcie na strefie, Fakey, Inside Bar tylko z trendem H4. Wejście po zamknięciu świecy M15 za poziomem aktywacji formacji (zamiast zlecenia Stop), objęcie od razu po zamknięciu. SL za ekstremum formacji, TP na najbliższym poziomie H4 (min. R:R 1:2), Inside Bar 2× matka. Nigdy pod prąd struktury H4. Pomija sygnał, gdy spread + prowizja > 15% SL.' }
   ];
   const BY = {}; for (const s of LIST) BY[s.id] = s;
   const DEFAULT = 'grid';
@@ -220,15 +238,175 @@
     return R;
   }
 
-  function prepare(id, bars, tf) {
+  // ===== 4) Price Action: struktura H4, strefy S/R H4, formacje świecowe H1, aktywacja na zamknięciu M15 =====
+  // świece wyższego interwału złożone ze świec bazowych (n = liczba świec bazowych w środku, i1 = indeks ostatniej)
+  function aggregate(bars, tfMin) {
+    const d = tfMin * 60e3, out = [];
+    for (let i = 0; i < bars.length; i++) {
+      const b = bars[i], t = Math.floor(b.t / d) * d, L = out[out.length - 1];
+      if (!L || L.t !== t) out.push({ t, o: b.o, h: b.h, l: b.l, c: b.c, n: 1, i0: i, i1: i });
+      else { L.h = Math.max(L.h, b.h); L.l = Math.min(L.l, b.l); L.c = b.c; L.n++; L.i1 = i; }
+    }
+    return out;
+  }
+  // szczyty i dołki fraktalne (k świec po obu stronach); potwierdzone dopiero po k kolejnych świecach
+  function swings(h, k) {
+    const out = [];
+    for (let m = k; m < h.length - k; m++) {
+      let hi = true, lo = true;
+      for (let j = 1; j <= k; j++) { if (!(h[m].h > h[m - j].h && h[m].h >= h[m + j].h)) hi = false; if (!(h[m].l < h[m - j].l && h[m].l <= h[m + j].l)) lo = false; }
+      if (hi) out.push({ m, px: h[m].h, type: 'H' }); if (lo) out.push({ m, px: h[m].l, type: 'L' });
+    }
+    return out;
+  }
+  const PA_NAMES = { pin: 'Pin Bar', inside: 'Inside Bar', engulf: 'Outside Bar (objęcie)', fakey: 'Fakey' };
+  function prepPA(bars, tf = 'M15', ctx = {}) {
+    const K = CFG.pa, base = FX.TF_MIN[tf], dur = base * 60e3, per = Math.round(K.patternMin / base), n = bars.length, sigs = new Map();
+    if (n < 60 || !(per >= 1)) return () => null;
+    const H = aggregate(bars, K.patternMin), A1 = FX.atr(H, 14);
+    // H4: z własnych świec, gdy historia jest dość długa (backtest — zawsze ten sam szereg cen), inaczej świece H4 z cTradera (na żywo jest tylko 400 × M15)
+    const own = aggregate(bars, 240).filter(b => b.n === Math.round(240 / base)), h4src = own.length >= K.h4Look + 20 || !(ctx.h4 && ctx.h4.length >= 30) ? own : ctx.h4;
+    const A4 = FX.atr(h4src, 14), SW = swings(h4src, K.swingK), d4 = 240 * 60e3, cache = new Map();
+    const dg = bars[n - 1].c < 20 ? 5 : 3, px = x => x.toFixed(dg).replace('.', ','), r1 = x => x.toFixed(1).replace('.', ',');
+    function lastH4(t) { let lo = 0, hi = h4src.length - 1, ans = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (h4src[m].t + d4 <= t) { ans = m; lo = m + 1; } else hi = m - 1; } return ans; }
+    // stan wyższego interwału po zamknięciu H4 nr k: trend ze struktury i strefy S/R
+    function ctxH4(k) {
+      if (cache.has(k)) return cache.get(k);
+      let R = null;
+      const a = A4[k];
+      if (k >= 20 && a > 0) {
+        const pts = SW.filter(s => s.m <= k - K.swingK && s.m >= k - K.h4Look);
+        const hs = pts.filter(s => s.type === 'H'), ls = pts.filter(s => s.type === 'L');
+        let trend = 'range';
+        if (hs.length >= 2 && ls.length >= 2) {
+          const [h1, h2] = hs.slice(-2), [l1, l2] = ls.slice(-2);
+          if (h2.px > h1.px && l2.px > l1.px) trend = 'up'; else if (h2.px < h1.px && l2.px < l1.px) trend = 'down';
+        }
+        // strefy: szczyty i dołki blisko siebie (bez względu na typ — przebity opór staje się wsparciem)
+        const zones = [];
+        for (const s of [...pts].sort((x, y) => x.px - y.px)) {
+          const z = zones[zones.length - 1];
+          if (z && s.px - z.lo <= K.zoneAtr * a) { z.hi = Math.max(z.hi, s.px); z.n++; z.types.add(s.type); }
+          else zones.push({ lo: s.px, hi: s.px, n: 1, types: new Set([s.type]) });
+        }
+        const key = zones.filter(z => z.n >= K.minTouches).map(z => ({ lo: z.lo, hi: z.hi, n: z.n, flip: z.types.size > 1 }));
+        R = { trend, key, pts, a, hs, ls, maxH: hs.length ? Math.max(...hs.map(s => s.px)) : null, minL: ls.length ? Math.min(...ls.map(s => s.px)) : null };
+      }
+      cache.set(k, R); return R;
+    }
+    const zoneAt = (C, d, ext, close) => { // strefa wsparcia (d=1) dotknięta dołkiem, zamknięcie nad nią; opór (d=−1) odwrotnie
+      const nr = K.nearAtr * C.a;
+      return C.key.find(z => d > 0 ? ext <= z.hi + nr && ext >= z.lo - 2 * nr && close >= z.lo : ext >= z.lo - nr && ext <= z.hi + 2 * nr && close <= z.hi) || null;
+    };
+    // najbliższy poziom strukturalny za wejściem (strefa albo szczyt/dołek H4)
+    function nextLevel(C, d, from, minGap) {
+      const c = [];
+      for (const z of C.key) c.push(d > 0 ? z.lo : z.hi);
+      for (const s of C.pts) c.push(s.px);
+      const ok = c.filter(x => d * (x - from) > minGap).sort((x, y) => d * (x - y));
+      return ok.length ? ok[0] : null;
+    }
+    const zTxt = (z, d) => `${d > 0 ? 'Wsparcie' : 'Opór'} H4 ${px(z.lo)}–${px(z.hi)} (${z.n} dotknięcia${z.flip ? ', zmiana biegunów' : ''})`;
+    const trTxt = t => t === 'up' ? 'Struktura H4: wyższe szczyty i dołki (HH/HL)' : t === 'down' ? 'Struktura H4: niższe szczyty i dołki (LH/LL)' : 'Struktura H4: konsolidacja';
+
+    // formacja na zamkniętej świecy H1 nr j (zamkniętej na świecy bazowej H[j].i1)
+    function detect(j) {
+      const b = H[j], a1 = A1[j]; if (j < 16 || b.n !== per || !(a1 > 0)) return null;
+      const k = lastH4(b.t + K.patternMin * 60e3), C = k >= 0 ? ctxH4(k) : null; if (!C) return null;
+      const p = H[j - 1], q = H[j - 2], rng = b.h - b.l, buf = K.bufAtr * a1, out = [];
+      if (p.n !== per) return null;
+      const body = Math.abs(b.c - b.o);
+      // Pin Bar: knot ≥ 2/3 świecy, na strefie, nie pod prąd trendu H4; wejście nad szczytem / pod dołkiem
+      if (rng >= K.minRangeAtr * a1) for (const d of [1, -1]) {
+        const wick = d > 0 ? Math.min(b.o, b.c) - b.l : b.h - Math.max(b.o, b.c);
+        if (wick < K.pinWick * rng || (d > 0 ? C.trend === 'down' : C.trend === 'up')) continue;
+        const z = zoneAt(C, d, d > 0 ? b.l : b.h, b.c); if (!z) continue;
+        out.push({ type: 'pin', d, trigger: d > 0 ? b.h + buf : b.l - buf, sl: d > 0 ? b.l - buf : b.h + buf, z, tp: 'level', minRr: K.minRr,
+          why: `${PA_NAMES.pin} ${d > 0 ? 'wzrostowy' : 'spadkowy'} na H1 (knot ${Math.round(wick / rng * 100)}% świecy)`, entry: `zamknięcie M15 ${d > 0 ? 'nad szczytem' : 'pod dołkiem'} Pin Bara (${px(d > 0 ? b.h + buf : b.l - buf)})` });
+      }
+      // Fakey: matka (q) → inside bar (p) → fałszywe wybicie jednej strony i zamknięcie z powrotem w zakresie matki
+      if (p.h <= q.h && p.l >= q.l && q.n === per) for (const d of [1, -1]) {
+        const fake = d > 0 ? b.l < p.l && b.h < q.h : b.h > p.h && b.l > q.l, back = b.c <= q.h && b.c >= q.l && (d > 0 ? b.c - b.l : b.h - b.c) >= 0.5 * rng;
+        if (!fake || !back || (d > 0 ? C.trend === 'down' : C.trend === 'up')) continue;
+        out.push({ type: 'fakey', d, trigger: d > 0 ? b.h + buf : b.l - buf, sl: d > 0 ? b.l - buf : b.h + buf, z: zoneAt(C, d, d > 0 ? b.l : b.h, b.c), tp: 'extreme', minRr: K.minRr,
+          why: `${PA_NAMES.fakey} ${d > 0 ? 'wzrostowy' : 'spadkowy'} na H1 (fałszywe wybicie ${d > 0 ? 'dołem' : 'górą'} z Inside Bara)`, entry: `zamknięcie M15 ${d > 0 ? 'nad szczytem' : 'pod dołkiem'} świecy Fakey (${px(d > 0 ? b.h + buf : b.l - buf)})` });
+      }
+      // Outside Bar / objęcie: korpus obejmuje korpus poprzedniej (przeciwnego koloru), na strefie; wejście rynkowe po zamknięciu
+      for (const d of [1, -1]) {
+        const eng = d > 0 ? p.c < p.o && b.c > b.o && b.c >= p.o && b.o <= p.c : p.c > p.o && b.c < b.o && b.c <= p.o && b.o >= p.c;
+        if (!eng || body <= Math.abs(p.c - p.o) || (d > 0 ? C.trend === 'down' : C.trend === 'up')) continue;
+        const ext = d > 0 ? Math.min(b.l, p.l) : Math.max(b.h, p.h), z = zoneAt(C, d, ext, b.c); if (!z) continue;
+        const sl = ext - d * buf; if (Math.abs(b.c - sl) > K.engMaxSlAtr * a1) continue;            // za długa świeca: wejście na korekcie nieobsługiwane
+        out.push({ type: 'engulf', d, trigger: null, sl, z, tp: 'level', minRr: K.minRr,
+          why: `${PA_NAMES.engulf} ${d > 0 ? 'hossy' : 'bessy'} na H1`, entry: 'rynkowe po zamknięciu świecy obejmującej' });
+      }
+      // Inside Bar: w całości w zakresie matki, tylko w kierunku trendu H4; wejście za ekstremum matki
+      if (b.h <= p.h && b.l >= p.l && (b.h < p.h || b.l > p.l) && C.trend !== 'range') {
+        const d = C.trend === 'up' ? 1 : -1, mr = p.h - p.l, aggr = mr > K.ibAggrAtr * a1;
+        const sl = aggr ? (d > 0 ? b.l - buf : b.h + buf) : (d > 0 ? p.l - buf : p.h + buf), trig = d > 0 ? p.h + buf : p.l - buf;
+        out.push({ type: 'inside', d, trigger: trig, sl, z: null, tp: 'mother', mr, aggr, minRr: 0,
+          why: `${PA_NAMES.inside} na H1 w trendzie ${d > 0 ? 'wzrostowym' : 'spadkowym'} (matka ${r1(mr / a1)}×ATR)`, entry: `zamknięcie M15 ${d > 0 ? 'nad szczytem' : 'pod dołkiem'} świecy matki (${px(trig)})`,
+          slTxt: aggr ? 'SL za Inside Barem (matka bardzo duża)' : 'SL za przeciwną stroną matki' });
+      }
+      if (!out.length) return null;
+      const S = out.sort((x, y) => K.rank.indexOf(x.type) - K.rank.indexOf(y.type))[0];
+      return { ...S, j, C, i1: b.i1, a1, born: b.t + K.patternMin * 60e3 };
+    }
+    // sygnał (wejście po cenie close świecy bazowej i): SL ze świecy formacji, TP wg rodzaju formacji
+    function fire(S, i) {
+      const b = bars[i], e = b.c, d = S.d, slD = d * (e - S.sl), C = S.C; if (!(slD > 0)) return null;
+      let tp = null, tpTxt = '';
+      if (S.tp === 'mother') { tp = e + d * K.ibMult * S.mr; tpTxt = `TP ${K.ibMult}× wysokość matki`; }
+      else {
+        const lv = S.tp === 'extreme' ? (d > 0 ? C.maxH : C.minL) : nextLevel(C, d, e, 0.2 * slD);
+        const far = lv != null && d * (lv - e) > 0.2 * slD ? lv : null;
+        if (far == null) { tp = e + d * K.openRr * slD; tpTxt = `TP ${K.openRr}×SL (brak poziomu H4 po drodze)`; }
+        else {
+          const rr = d * (far - e) / slD; if (rr < S.minRr) return null;                           // za mało miejsca do najbliższego poziomu
+          if (rr > K.maxRr) { tp = e + d * K.maxRr * slD; tpTxt = `TP ${K.maxRr}×SL (poziom H4 dalej)`; }
+          else { tp = far; tpTxt = `TP na ${S.tp === 'extreme' ? (d > 0 ? 'szczycie' : 'dołku') + ' trendu' : 'najbliższym poziomie'} H4 ${px(far)}`; }
+        }
+      }
+      const tpD = d * (tp - e); if (!(tpD > 0)) return null;
+      const rr = tpD / slD, aligned = (d > 0 && C.trend === 'up') || (d < 0 && C.trend === 'down'), conf = (aligned ? 1 : 0) + (S.z ? 1 : 0) + (rr >= 3 ? 1 : 0);
+      const side = d > 0 ? 'BUY' : 'SELL', reasons = [[S.why, 0.4], [trTxt(C.trend), aligned ? 0.3 : 0.1]];
+      if (S.z) reasons.push([zTxt(S.z, d), 0.3]);
+      reasons.push([`Wejście: ${S.entry}`, 0.1], [`${S.slTxt || 'SL za ekstremum formacji'} ${px(S.sl)} · ${tpTxt} · R:R 1:${r1(rr)}`, 0.1]);
+      return { side, setup: S.type, score: d * Math.min(0.85, 0.5 + 0.1 * conf), atr: S.a1, slDist: slD, tpDist: tpD, exp: null,
+        pa: { pattern: S.type, name: PA_NAMES[S.type], trigger: S.trigger, sl: S.sl, tp, rr, trend: C.trend, zone: S.z ? { lo: S.z.lo, hi: S.z.hi } : null, patternT: H[S.j].t },
+        reasons: reasons.map(([name, v]) => ({ name, value: d * v })) };
+    }
+    // przebieg po świecach bazowych: nowa formacja zastępuje oczekującą; oczekująca wygasa, gdy cena dotknie SL, odjedzie za daleko albo minie czas
+    const byI1 = new Map(); for (let j = 0; j < H.length; j++) if (H[j].n === per) byI1.set(H[j].i1, j);
+    let pend = null;
+    for (let i = 0; i < n; i++) {
+      const b = bars[i];
+      if (pend && i > pend.i1) {
+        const d = pend.d, hitSl = d > 0 ? b.l <= pend.sl : b.h >= pend.sl;
+        if (hitSl || i - pend.i1 > K.validBars * per) pend = null;
+        else if (d * (b.c - pend.trigger) >= 0) {
+          if (d * (b.c - pend.trigger) <= K.chaseSl * d * (pend.trigger - pend.sl)) { const s = fire(pend, i); if (s) sigs.set(i, s); }
+          pend = null;
+        }
+      }
+      if (byI1.has(i)) {
+        const S = detect(byI1.get(i));
+        if (S) { if (S.trigger == null) { const s = fire(S, i); if (s) sigs.set(i, s); pend = null; } else pend = S; }
+      }
+    }
+    return i => sigs.get(i) || null;
+  }
+
+  function prepare(id, bars, tf, ctx) {
     const s = get(id), t = tf || s.tf;
+    if (s.id === 'pa') return prepPA(bars, t, ctx);
     if (s.id === 'scalp') return prepScalp(bars, t);
     if (s.id === 'scalp2') return prepScalp2(bars, t);
     if (s.id === 'london') return prepLondon(bars, t);
     return prepGrid(bars);
   }
   // sygnał ostatniej zamkniętej świecy (na żywo)
-  function evaluateLast(id, bars, tf) { const n = get(id).lookback || 400, b = bars.length > n ? bars.slice(-n) : bars; if (b.length < 61) return null; return prepare(id, b, tf)(b.length - 1); }
+  function evaluateLast(id, bars, tf, ctx) { const n = get(id).lookback || 400, b = bars.length > n ? bars.slice(-n) : bars; if (b.length < 61) return null; return prepare(id, b, tf, ctx)(b.length - 1); }
   // czy koszty (spread + prowizja, w pipsach) mieszczą się w dozwolonym udziale SL
   function costOk(id, slPips, costPips) { const s = get(id); return s.maxCostShare == null || !(slPips > 0) || costPips <= s.maxCostShare * slPips; }
   // filtr trendu H4: strategie scalpingowe go nie używają (decyzja użytkownika 15.12.2026) — każdy kierunek przechodzi
@@ -236,6 +414,6 @@
   const h4Pass = (id, side, tr) => usesH4(id) ? FX.passH4(side, tr) : true;
   const costShare = (slPips, costPips) => slPips > 0 ? costPips / slPips : null;
 
-  const STRAT = { LIST, BY, CFG, DEFAULT, get, forTf, prepare, evaluateLast, costOk, costShare, tradingDay, scalpState, londonRange, usesH4, h4Pass };
+  const STRAT = { LIST, BY, CFG, DEFAULT, get, forTf, prepare, evaluateLast, costOk, costShare, tradingDay, scalpState, londonRange, usesH4, h4Pass, aggregate, swings };
   if (isNode) module.exports = STRAT; else root.STRAT = STRAT;
 })(typeof window !== 'undefined' ? window : globalThis);

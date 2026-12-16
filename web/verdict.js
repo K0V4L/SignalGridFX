@@ -55,7 +55,7 @@ const VERD = (() => {
       net: { slAtr: FX.CFG.slAtr, rr: 3, cooldownMin: 60, maxCostShare: null },
       desc: 'tylko zgodnie z trendem H4; SL 1,5 × ATR(14) M15, TP 3 × SL, bez wyjścia po czasie' }
   };
-  const PROF_OF = { grid: 'swing', london: 'london', scalp: 'scalp', scalp2: 'scalp' };
+  const PROF_OF = { grid: 'swing', london: 'london', scalp: 'scalp', scalp2: 'scalp', pa: 'swing' };
   let prof = PROF.scalp;
   let nid = 900000;
   const PATHS = 300, STEPS = 48, TPR = 3, SLR = 1;
