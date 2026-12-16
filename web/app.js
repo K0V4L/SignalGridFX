@@ -106,9 +106,28 @@ window.SG_UPD = (k, t, ms) => { const e = document.getElementById('upd'); if (!e
   const m = x => (x >= 0 ? '+' : '') + x.toFixed(2);
   window.SG_TRADE = t => {
     window.SG_TRADE_ST = t; // stan dla panelu Handel na belce
+    window.SG_AUTO && SG_AUTO(t);
     const on = t.enabled || t.open > 0; el.className = (on ? 'on ' : '') + (t.isLive ? 'live' : 'demo') + (t.halted ? ' halted' : ''); if (!on) return;
     tx.innerHTML = `HANDEL · ${t.isLive ? 'KONTO LIVE' : 'KONTO DEMO'} · ${t.enabled ? (t.exec === 'auto' ? 'AUTOMAT' : 'POTWIERDZANIE') : 'WYŁĄCZONY'}${t.halted ? ' · BLOKADA' : ''} <i>poz. ${t.open}/${t.maxOpen} · dziś ${m(t.pnl)} ${t.ccy || ''}${t.asking ? ' · czeka na decyzję' : ''}${t.enabled && typeof SIM !== 'undefined' && SIM.mode !== 'live' ? ' · symulacja: zlecenia wstrzymane' : ''}</i>`;
   };
   el.addEventListener('click', e => { if (!window.fx) return; if (e.target.id === 'tradestop') { e.stopPropagation(); window.fx.cmd('kill'); } else window.fx.cmd('trade-open'); });
   el.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target === el && window.fx) window.fx.cmd('trade-open'); });
+}
+// przycisk „Automat” na belce (prośba użytkownika 16.12.2026): włącza / wyłącza handel automatyczny bez menu Handel
+{
+  const b = document.getElementById('autobtn'); let busy = false, last = {};
+  const paint = () => { const t = last, on = !!(t.enabled && t.exec === 'auto');
+    b.classList.toggle('on', on); b.classList.toggle('live', !!t.isLive); b.setAttribute('aria-pressed', on);
+    b.textContent = (on ? '● Automat' : '○ Automat') + (on && t.isLive ? ' LIVE' : '');
+    b.disabled = busy || !window.fx || !t.connected || !t.hasAccount; };
+  window.SG_AUTO = t => { last = t || {}; paint(); };
+  b.addEventListener('click', async () => {
+    if (b.disabled) return; busy = true; paint();
+    try { const r = await window.fx.cmd('auto') || {};
+      if (r.error && r.error !== 'Anulowano.') window.SG_UPD && SG_UPD('err', r.error, 10000);
+      else if (r.ok) window.SG_UPD && SG_UPD(r.on ? 'ok' : 'info', r.on ? 'Handel automatyczny włączony.' : 'Handel wyłączony.', 5000);
+    } catch (e) { window.SG_UPD && SG_UPD('err', String(e && e.message || e), 10000); }
+    finally { busy = false; paint(); }
+  });
+  paint();
 }

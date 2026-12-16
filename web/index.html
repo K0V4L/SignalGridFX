@@ -87,6 +87,7 @@ html.fit,html.fit body{overflow-y:hidden}
 .lyd button[type=submit]{background:var(--acc);border-color:var(--acc);color:#07090f}
 .lgb{font:600 13px var(--mono);color:var(--ink);background:#111827;border:1px solid var(--line);border-radius:8px;padding:8px 12px;min-height:36px;cursor:pointer}
 .lgb:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.lgb.ab.on{background:#37e2a622;border-color:var(--buy);color:var(--buy)}.lgb.ab.on.live{background:#ff5d7322;border-color:var(--sell);color:var(--sell)}.lgb.ab:disabled{opacity:.45;cursor:default}
 .leg{position:fixed;inset:0;z-index:70;background:#000a;display:grid;place-items:center;padding:16px}
 .leg[hidden]{display:none}
 .leg article{background:#0e1320;border:1px solid var(--line);border-radius:12px;width:min(760px,96vw);max-height:calc(100vh - 32px);overflow:auto;padding:20px 24px;box-shadow:0 24px 60px #000c;font:13px/1.55 var(--sans);color:var(--ink)}
@@ -127,6 +128,7 @@ html.fit,html.fit body{overflow-y:hidden}
   <span class="sess" id="sess"></span>
   <div id="trade" role="button" tabindex="0" title="Handel — kliknij, aby otworzyć ustawienia i pozycje (⌥⌘T)"><span id="tradetxt"></span><button id="tradestop" title="Wyłącznik awaryjny (⌥⌘K)">STOP</button></div>
   <div class="tk" id="tk"><button class="lgb" id="tkbtn" type="button" aria-expanded="false" aria-haspopup="dialog" title="Otwórz pozycję ręcznie: para, kierunek, SL i TP (⌥⌘O)">⇅ Handel</button></div>
+  <button class="lgb ab" id="autobtn" type="button" aria-pressed="false" title="Handel automatyczny: zlecenia bez pytania przy każdym wejściu spełniającym warunki (to samo co menu Handel → Handel automatyczny). Kliknij ponownie, aby wyłączyć handel.">○ Automat</button>
   <button class="lgb" id="legbtn" title="Jak działa aplikacja (w aplikacji: Pomoc → Legenda, ⇧⌘/)">? Legenda</button>
   <div class="kpis" id="kpis"></div>
   <div class="clock" id="clock">--:--:--</div>
@@ -202,6 +204,10 @@ html.fit,html.fit body{overflow-y:hidden}
 <ul><li>Przycisk <b>⇅ Handel</b> obok Legendy (albo <b>⌥⌘O</b>, menu Handel → Otwórz pozycję ręcznie) otwiera mały panel: <b>para</b>, kierunek <span class="k">KUP</span> po ask albo <span class="s">SPRZEDAJ</span> po bid (ceny na żywo), <b>SL i TP w pipsach</b>.</li>
 <li>SL i TP są podpowiadane wg profilu aktywnej strategii (gdy profil nie daje poziomów, np. Price Action bez formacji: SL 1,5 × ATR M15, TP 3 × SL). Można je zmienić; ↺ przywraca podpowiedź. Panel pokazuje ceny SL/TP, R:R i udział kosztów w SL.</li>
 <li><b>Wielkość pozycji</b> liczy aplikacja z ryzyka % w ustawieniach handlu, z limitem dźwigni. Przed zleceniem zawsze jest okienko potwierdzenia. Działają te same blokady co przy sygnałach: handel musi być włączony, prawdziwe ceny, rynek otwarty, bez wyciszenia, jedna pozycja na parę, limit pozycji, dzienna strata. Pozycja nie ma wyjścia po czasie; trailing stop działa wg ustawień.</li></ul>
+<h3>8e. Przycisk „Automat” na belce</h3>
+<ul><li>Przycisk <b>Automat</b> obok Legendy włącza handel automatyczny jednym kliknięciem, bez menu Handel (to samo co menu Handel → Handel automatyczny). Przed włączeniem jest jedno okienko z limitami do potwierdzenia.</li>
+<li>Gdy automat działa, przycisk świeci na zielono („● Automat”), na koncie live na czerwono. Ponowne kliknięcie <b>wyłącza handel</b> (otwarte pozycje zostają z SL/TP). Wyłącznik awaryjny STOP / ⌥⌘K działa jak dotąd.</li>
+<li>Na koncie live automat odblokowuje się dopiero po 5 potwierdzonych zleceniach na tym koncie; bez logowania do cTradera przycisk jest nieaktywny.</li></ul>
 <h3>8b. Trailing stop (zabezpieczenie zysku)</h3>
 <ul><li>Trailing stop to SL, który idzie za ceną, gdy pozycja zarabia, ale <b>nigdy nie cofa się w stronę straty</b>. TP zostaje bez zmian.</li>
 <li>Reguła: gdy zysk dojdzie do <b>1 × początkowy SL</b>, stop przesuwa się na <b>cenę wejścia</b> (break-even, przy wyjściu zostaje tylko prowizja). Potem stop idzie <b>1,5 × ATR</b> za najlepszą ceną od wejścia (ATR z chwili sygnału). Działa dla wszystkich strategii.</li>
