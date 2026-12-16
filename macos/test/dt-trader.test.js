@@ -57,3 +57,158 @@ test('daytrading: 16:55–17:00 NY nowych pozycji nie otwiera', async () => {
   const B = stub(); B.clock.add(Date.UTC(2026, 11, 16, 21, 56) - NOW); const T = mk(B);
   const r = await T.onSignal(dtSig({ exp: B.clock.get() + 3600e3 })); assert.ok(r.skip && /daytrading/.test(r.skip), JSON.stringify(r));
 });
+
+test('limity liczą otwarte pozycje obu źródeł i przetrwają restart oraz reset dnia NY', async () => {
+  const B = stub(), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sgfx-dt-limit-'));
+  for (const sym of ['GBP/USD', 'AUD/USD']) { B.symbols[sym] = { ...B.symbols['EUR/USD'] }; B.quotes[sym] = { ...B.quotes['EUR/USD'] }; }
+  const trader = () => createTrader({ dir, broker: B, now: () => B.clock.get(), confirm: async () => true });
+  let T = trader(); T.setSettings({ enabled: true });
+  const open = async (sym, source) => {
+    T.setSettings({ source }); const sig = dtSig({ sym, src: source, strat: source === 'strat' ? 'dt' : 'net', exp: B.clock.get() + 3600e3 });
+    const r = await T.onSignal(sig); B.positions = []; return r;
+  };
+  assert.ok((await open('EUR/USD', 'net')).ok);
+  assert.ok((await open('EUR/USD', 'strat')).ok);
+  assert.match((await open('EUR/USD', 'net')).skip, /limit 2/);
+  T = trader(); T.setSettings({ enabled: true });
+  assert.match((await open('EUR/USD', 'strat')).skip, /limit 2/);
+  assert.ok((await open('GBP/USD', 'net')).ok);
+  assert.ok((await open('GBP/USD', 'strat')).ok);
+  assert.ok((await open('AUD/USD', 'net')).ok);
+  assert.match((await open('AUD/USD', 'strat')).skip, /limit 5/);
+  B.clock.add(24 * 3600e3);
+  assert.ok((await open('EUR/USD', 'strat')).ok);
+});
+
+test('odrzucone i anulowane wejścia nie zużywają limitu', async () => {
+  const B = stub(); let accept = false;
+  const T = createTrader({ dir: fs.mkdtempSync(path.join(os.tmpdir(), 'sgfx-dt-reject-')), broker: B, now: () => B.clock.get(), confirm: async () => accept });
+  T.setSettings({ enabled: true });
+  assert.equal((await T.onSignal(dtSig())).skip, 'nie potwierdzono');
+  accept = true;
+  const place = B.placeMarket;
+  B.placeMarket = async () => { const e = new Error('odrzucone'); e.definitive = true; throw e; };
+  assert.equal((await T.onSignal(dtSig())).error, 'odrzucone');
+  assert.equal(T._st().dtLedger.n, 0); assert.equal(T._st().dtLedger.pending, null);
+  B.placeMarket = place;
+  assert.ok((await T.onSignal(dtSig())).ok);
+  assert.equal(T._st().dtLedger.n, 1);
+});
+
+test('oba źródła blokują Daytrading 30 minut przed wiadomością', async () => {
+  for (const source of ['net', 'strat']) {
+    const B = stub(), events = [{ t: NOW + 25 * 60e3, ccy: 'USD', title: 'CPI' }];
+    const T = createTrader({ dir: fs.mkdtempSync(path.join(os.tmpdir(), 'sgfx-dt-news-')), broker: B, now: () => B.clock.get(), calendar: () => events, confirm: async () => true });
+    T.setSettings({ enabled: true, source });
+    assert.match((await T.onSignal(dtSig({ src: source, strat: source === 'strat' ? 'dt' : 'net' }))).skip, /CPI/);
+    assert.equal(T._st().dtLedger.n, 0);
+    events[0].t = NOW + 31 * 60e3;
+    assert.ok((await T.onSignal(dtSig({ src: source, strat: source === 'strat' ? 'dt' : 'net' }))).ok);
+  }
+});
+
+test('potwierdzenie przesunięte w okno makro nie otwiera pozycji', async () => {
+  const B = stub(), events = [{ t: NOW + 31 * 60e3, ccy: 'USD', title: 'CPI' }];
+  const T = createTrader({ dir: fs.mkdtempSync(path.join(os.tmpdir(), 'sgfx-dt-confirm-')), broker: B, now: () => B.clock.get(), calendar: () => events,
+    confirm: async () => { B.clock.add(2 * 60e3); return true; } });
+  T.setSettings({ enabled: true });
+  assert.match((await T.onSignal(dtSig())).skip, /CPI/);
+  assert.equal(B.positions.length, 0); assert.equal(T._st().dtLedger.n, 0);
+});
+
+test('TP1: odrzucone zamknięcie można ponowić, błąd stopu nie powtarza zamknięcia', async () => {
+  const B = stub(), T = mk(B); await T.onSignal(dtSig());
+  const close = B.closePosition, amend = B.amendSLTP; let failClose = true, failAmend = true;
+  B.closePosition = async (...args) => { if (failClose) { failClose = false; const e = new Error('odrzucone'); e.definitive = true; throw e; } return close(...args); };
+  B.amendSLTP = async (...args) => { if (failAmend) { failAmend = false; throw new Error('brak odpowiedzi'); } return amend(...args); };
+  const tick = () => B.emit('tick', { sym: 'EUR/USD', bid: 1.10155, ask: 1.10157 });
+  tick(); await new Promise(r => setImmediate(r));
+  assert.equal(T._st().dt[7].half, false); assert.equal(B.closes.length, 0);
+  tick(); await new Promise(r => setImmediate(r));
+  assert.equal(B.closes.length, 1); assert.equal(T._st().dt[7].half, true); assert.equal(T._st().dt[7].bePending, true);
+  tick(); await new Promise(r => setImmediate(r));
+  assert.equal(B.closes.length, 1); assert.equal(B.amends.length, 1); assert.equal(T._st().dt[7].bePending, false);
+  assert.ok(T.status().history.some(h => h.kind === 'błąd'));
+});
+
+test('TP1: niejednoznaczne zamknięcie nie jest powtarzane, a zmiana wolumenu pozwala uzgodnić wynik', async () => {
+  const B = stub(), T = mk(B); await T.onSignal(dtSig()); const u = B.positions[0].units;
+  let calls = 0; B.closePosition = async () => { calls++; const e = new Error('timeout'); e.code = 'ETIMEDOUT'; throw e; };
+  const tick = () => B.emit('tick', { sym: 'EUR/USD', bid: 1.10155, ask: 1.10157 });
+  tick(); await new Promise(r => setImmediate(r)); tick(); await new Promise(r => setImmediate(r));
+  assert.equal(calls, 1); assert.equal(T._st().dt[7].half, false); assert.ok(T._st().dt[7].halfPending);
+  B.positions[0].units = u / 2; tick(); await new Promise(r => setImmediate(r));
+  assert.equal(calls, 1); assert.equal(T._st().dt[7].half, true); assert.equal(B.amends.length, 1);
+});
+
+test('niepewne otwarcie przetrwa restart i liczy pozycję dopiero po uzgodnieniu', async () => {
+  const B = stub(), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sgfx-dt-pending-')), place = B.placeMarket;
+  B.placeMarket = async x => { const p = await place(x); p.comment = x.comment; throw new Error('timeout'); };
+  const trader = () => createTrader({ dir, broker: B, now: () => B.clock.get(), confirm: async () => true });
+  let T = trader(); T.setSettings({ enabled: true });
+  assert.equal((await T.onSignal(dtSig({ exp: NOW + 20 * 3600e3 }))).error, 'timeout');
+  assert.equal(T._st().dtLedger.n, 0); assert.ok(T._st().dtLedger.pending);
+  T = trader(); T.setSettings({ enabled: true }); B.placeMarket = place;
+  await T.poll();
+  assert.equal(T._st().dtLedger.n, 1); assert.equal(T._st().dtLedger.pending, null);
+  assert.match((await T.onSignal(dtSig())).skip, /otwartą pozycję/);
+  assert.equal(T._st().dtLedger.n, 1); assert.equal(T._st().dtLedger.pending, null);
+  assert.equal(T._st().dt[7].tp1, 1.10152); assert.equal(T._st().expiry[7], Date.UTC(2026, 11, 16, 21, 55)); assert.equal(T._st().nyCut[7], true);
+});
+
+test('poll nie uzgadnia zlecenia zanim zakończy się wysyłka', async () => {
+  const B = stub(), place = B.placeMarket; let release;
+  const wait = new Promise(resolve => { release = resolve; });
+  B.placeMarket = async x => { const p = await place(x); p.comment = x.comment; await wait; return p; };
+  const T = mk(B), entry = T.onSignal(dtSig());
+  await new Promise(resolve => setImmediate(resolve));
+  await T.poll();
+  assert.equal(T._st().dtLedger.n, 0); assert.ok(T._st().dtLedger.pending);
+  release(); assert.ok((await entry).ok);
+  assert.equal(T._st().dtLedger.n, 1); assert.equal(T._st().dtLedger.pending, null);
+});
+
+test('otwarta pozycja bez SL/TP jest liczona tylko raz po uzgodnieniu', async () => {
+  const B = stub(), place = B.placeMarket;
+  B.placeMarket = async x => { const p = await place(x); p.comment = x.comment; p.sl = null; p.tp = null; return p; };
+  B.amendSLTP = async () => { throw new Error('błąd SL'); };
+  B.closePosition = async () => { throw new Error('błąd zamknięcia'); };
+  const T = mk(B);
+  assert.equal((await T.onSignal(dtSig())).error, 'brak SL/TP');
+  assert.equal(T._st().dtLedger.n, 1); assert.ok(T._st().dtLedger.pending.counted);
+  assert.ok(T.status().history.some(h => /zamknięcie niepotwierdzone/.test(h.text)));
+  B.positions[0].sl = 1.09902; B.positions[0].tp = 1.10302;
+  await T.poll();
+  assert.equal(T._st().dtLedger.n, 1); assert.equal(T._st().dtLedger.pending, null);
+  assert.equal(T._st().dt[7].tp1, 1.10152);
+});
+
+test('niepewne częściowe zamknięcie przetrwa restart bez ponowienia zlecenia', async () => {
+  const B = stub(), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sgfx-dt-pending-close-'));
+  const trader = () => createTrader({ dir, broker: B, now: () => B.clock.get(), confirm: async () => true });
+  let T = trader(); T.setSettings({ enabled: true }); await T.onSignal(dtSig());
+  let calls = 0; B.closePosition = async () => { calls++; throw new Error('timeout'); };
+  T.dtTick({ sym: 'EUR/USD', bid: 1.10155, ask: 1.10157 }); await new Promise(r => setImmediate(r));
+  T = trader(); T.setSettings({ enabled: true });
+  T.dtTick({ sym: 'EUR/USD', bid: 1.10155, ask: 1.10157 }); await new Promise(r => setImmediate(r));
+  assert.equal(calls, 1); assert.ok(T._st().dt[7].halfPending); assert.equal(T._st().dt[7].half, false);
+});
+
+test('błąd uzgadniania nie usuwa nierozstrzygniętego częściowego zamknięcia', async () => {
+  const B = stub(), T = mk(B); await T.onSignal(dtSig());
+  B.closePosition = async () => { throw new Error('timeout'); };
+  T.dtTick({ sym: 'EUR/USD', bid: 1.10155, ask: 1.10157 }); await new Promise(r => setImmediate(r));
+  B.positions = []; B.reconcile = async () => { throw new Error('offline'); };
+  await T.poll();
+  assert.ok(T._st().dt[7].halfPending);
+  assert.ok(T.status().history.some(h => /offline/.test(h.text)));
+});
+
+test('uszkodzony stan handlu blokuje wejścia i nie jest nadpisywany', async () => {
+  const B = stub(), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sgfx-dt-corrupt-')), file = path.join(dir, 'handel.json');
+  fs.writeFileSync(file, '{invalid');
+  const T = createTrader({ dir, broker: B, now: () => B.clock.get() });
+  T.setSettings({ enabled: true });
+  assert.match((await T.onSignal(dtSig())).skip, /błąd.*stanu Daytradingu/);
+  assert.equal(fs.readFileSync(file, 'utf8'), '{invalid');
+});

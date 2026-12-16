@@ -51,7 +51,7 @@ function initServices() {
   broker.on('account', () => { toPage({ type: 'status', ...broker.status() }); pushTrade(); });
   calendar = createCalendar({ dir: app.getPath('userData'), log, onChange: c => toPage({ type: 'calendar', ...c }) });
   calendar.start();
-  trader = createTrader({ dir: app.getPath('userData'), broker, confirm: confirmTrade, log,
+  trader = createTrader({ dir: app.getPath('userData'), broker, confirm: confirmTrade, log, calendar: () => calendar.get().events,
     notify: (title, body) => { if (Notification.isSupported()) new Notification({ title, body }).show(); },
     onChange: () => { clearTimeout(pushT); pushT = setTimeout(pushTrade, 150); } });
   setInterval(() => trader.poll().catch(() => {}), 10000);

@@ -27,6 +27,8 @@ Szczegóły dla użytkownika są w legendzie aplikacji (przycisk „? Legenda”
 
 Przy źródle wejść „strategie” sygnał Price Action ma jeden cel zgodny z regułą formacji i korzysta ze zwykłego trailingu ATR, jeśli jest włączony. Częściowe zamknięcie na TP1 i trailing po strukturze dotyczą sygnałów sieci Price Action, które wyznaczają dwa cele.
 
+Daytrading wymaga zgodności H1 i H4 z kierunkiem każdego setupu (również powrotu do średniej); brak danych blokuje wejście. Oba źródła wejść wyciszają sygnał 30 minut przed danymi makro. Limit 5 pozycji na dzień handlowy NY i 2 na parę sprawdza handel na podstawie faktycznie otwartych pozycji; stan przetrwa restart. Przy niepotwierdzonym wyniku zlecenia lub częściowego zamknięcia kolejne próby są wstrzymane do uzgodnienia z brokerem.
+
 ## Pierwsze uruchomienie z IC Markets
 
 1. Na [openapi.ctrader.com](https://openapi.ctrader.com) zarejestruj aplikację. W **Redirect URIs** dodaj dokładnie `http://localhost:5718/callback`.

@@ -49,13 +49,15 @@ const GATE = { demoClosed: 10, confirmed: 5 };
 const ROT = { minEdge: 10, tie: 3, minHoldMin: 5, gapSec: 60 };
 const SOURCES = { net: 'sieć decyzyjna (ALERT)', strat: 'sygnały strategii' };
 
-function createTrader({ dir, broker, confirm = async () => false, notify = () => {}, onChange = () => {}, now = () => Date.now(), log = () => {} }) {
+function createTrader({ dir, broker, confirm = async () => false, notify = () => {}, onChange = () => {}, now = () => Date.now(), log = () => {}, calendar = () => [] }) {
   const file = path.join(dir, 'handel.json');
+  let dtStorageFault = false;
   let st = { settings: { ...DEF }, counters: { demoClosed: 0, confirmed: {} }, day: null, history: [], expiry: {}, trail: {}, closed: [] };
   try { const s = JSON.parse(fs.readFileSync(file, 'utf8')); if (s.settings && !(s.settings.v >= 2)) { s.settings.maxOpen = DEF.maxOpen; s.settings.source = DEF.source; } // migracja: limit 3 → 5, wejścia z sieci
     if (s.settings && !(s.settings.v >= 3)) s.settings.maxLeverage = DEF.maxLeverage; // migracja: dźwignia 1:10 → 1:100
     if (s.settings && !(s.settings.v >= 4)) { s.settings.v = 4; s.settings.riskPct = DEF.riskPct; s.settings.dailyLossPct = DEF.dailyLossPct; } // migracja: ryzyko 0,5% → 1%, dzienna strata 2% → 5% (decyzja użytkownika 15.12.2026)
-    st = { ...st, ...s, settings: { ...DEF, ...(s.settings || {}) }, counters: { demoClosed: 0, confirmed: {}, ...(s.counters || {}) } }; } catch {}
+    st = { ...st, ...s, settings: { ...DEF, ...(s.settings || {}) }, counters: { demoClosed: 0, confirmed: {}, ...(s.counters || {}) } }; }
+  catch (e) { if (e.code !== 'ENOENT') { dtStorageFault = true; log('Daytrading: błąd odczytu stanu: ' + e.message); notify('Handel wstrzymany', 'Nie udało się odczytać stanu Daytradingu: ' + e.message); } }
   if (!SOURCES[st.settings.source]) st.settings.source = DEF.source;
   if (!st.expiry || typeof st.expiry !== 'object') st.expiry = {};
   if (!st.trail || typeof st.trail !== 'object') st.trail = {};
@@ -63,12 +65,42 @@ function createTrader({ dir, broker, confirm = async () => false, notify = () =>
   if (!Array.isArray(st.closed)) st.closed = [];
   if (!st.sx || typeof st.sx !== 'object') st.sx = {}; // pozycje Scalping M1: śledzenie świec i macierz wyjścia
   if (!st.dt || typeof st.dt !== 'object') st.dt = {}; // pozycje Daytradingu: TP1, śledzenie świec M15 i macierz wyjścia
+  if (!st.dtLedger || typeof st.dtLedger !== 'object') st.dtLedger = { day: null, n: 0, per: {}, pending: null };
   if (!st.pa || typeof st.pa !== 'object') st.pa = {}; // pozycje Price Action z sieci: TP1, częściowe zamknięcie, trailing po strukturze
   st.settings.enabled = false; // po uruchomieniu aplikacji handel zawsze startuje wyłączony
   let asking = false, busy = false, lastRot = 0;
-  const save = () => { try { fs.writeFileSync(file, JSON.stringify(st, null, 1)); } catch {} };
+  const save = () => { if (!dtStorageFault) persistDt(); };
   const changed = () => { save(); try { onChange(); } catch {} };
   const hist = (kind, text, extra = {}) => { st.history.unshift({ t: now(), kind, text, ...extra }); if (st.history.length > 300) st.history.length = 300; changed(); };
+  function persistDt() {
+    if (dtStorageFault) return false;
+    try { const tmp = file + '.dt.tmp'; fs.writeFileSync(tmp, JSON.stringify(st, null, 1)); fs.renameSync(tmp, file); return true; }
+    catch (e) { dtStorageFault = true; st.settings.enabled = false; log('Daytrading: błąd zapisu stanu: ' + e.message); notify('Handel wstrzymany', 'Nie udało się zapisać stanu Daytradingu: ' + e.message); return false; }
+  }
+  function dtRoll() {
+    const L = st.dtLedger, day = STRAT.tradingDay(now());
+    if (L.day !== day && !L.pending) { L.day = day; L.n = 0; L.per = {}; }
+    return L;
+  }
+  function dtCount(L, sym) { L.n++; L.per[sym] = (L.per[sym] || 0) + 1; L.pending = null; }
+  function initDtPosition(pos, sig, openT) {
+    const d = sig.side === 'BUY' ? 1 : -1, slD = Math.abs(pos.price - pos.sl);
+    st.dt[pos.id] = { sym: sig.sym, side: sig.side, entry: pos.price, openT, bars: 0, stale: 0, best: null, half: false, lastT: null, units0: pos.units, mr: !!sig.dt.mr,
+      tp1: sig.dt.tp1R ? +(pos.price + d * sig.dt.tp1R * slD).toFixed((broker.symbols[sig.sym] || {}).digits || 5) : null, name: sig.dt.name || '' };
+  }
+  function recoverDtPending() {
+    const L = st.dtLedger, pending = L.pending;
+    if (!pending) return null;
+    const found = appPositions().find(p => p.comment === pending.comment && broker.account && broker.account.id === pending.account);
+    if (!found) return 'niepotwierdzone zlecenie Daytradingu: sprawdź stan u brokera';
+    if (!pending.dt || !(found.sl > 0) || !(found.tp > 0)) return 'niepotwierdzone SL/TP lub dane pozycji Daytradingu: sprawdź stan u brokera';
+    initDtPosition(found, pending, found.openT || pending.started);
+    if (pending.exp) st.expiry[found.id] = pending.exp;
+    if (pending.nyCut) st.nyCut[found.id] = true;
+    if (pending.counted) L.pending = null; else dtCount(L, pending.sym);
+    if (!persistDt()) return 'błąd zapisu limitu Daytradingu';
+    dtRoll(); return null;
+  }
   const acct = () => broker.account;
   const localDate = t => { const d = new Date(t); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); };
 
@@ -126,6 +158,7 @@ function createTrader({ dir, broker, confirm = async () => false, notify = () =>
 
   async function onSignal(sig) {
     const s = st.settings; if (!s.enabled) return { skip: 'handel wyłączony' };
+    if (dtStorageFault) return { skip: 'błąd zapisu lub odczytu stanu Daytradingu' };
     const manual = sig.src === 'manual'; // kliknięcie w Kwotowaniach: zawsze z okienkiem potwierdzenia, bez filtrów źródła, pewności i H4
     const src = sig.src === 'net' ? 'net' : 'strat';
     if (!manual && src !== s.source) return { skip: `źródło wejść: ${SOURCES[s.source]}` }; // bez wpisu w dzienniku — to normalne
@@ -149,7 +182,18 @@ function createTrader({ dir, broker, confirm = async () => false, notify = () =>
     if (asking || busy) return skip('trwa inne zlecenie');
     busy = true;
     try {
-      await broker.reconcile().catch(() => {});
+      try { await broker.reconcile(); }
+      catch (e) { if (SCHED.isDay(sig)) return skip(`nie udało się uzgodnić pozycji: ${e.message}`); }
+      const isDay = SCHED.isDay(sig), L = isDay ? dtRoll() : null;
+      if (L) {
+        if (dtStorageFault) return skip('błąd zapisu stanu Daytradingu');
+        const pendingError = recoverDtPending(); if (pendingError) return skip(pendingError);
+        if (!sig.dt) return skip('brak danych zarządzania pozycją Daytradingu');
+        if (L.n >= STRAT.DT.maxDay) return skip(`limit ${STRAT.DT.maxDay} pozycji Daytradingu dziennie`);
+        if ((L.per[sig.sym] || 0) >= STRAT.DT.maxPairDay) return skip(`limit ${STRAT.DT.maxPairDay} pozycji Daytradingu na parę`);
+        const event = MARKET.mutedBy(sig.sym, now(), calendar(), STRAT.DT.calMin, FX.CFG.muteAfterMin);
+        if (event) return skip('wyciszony: ' + event.title);
+      }
       const open = appPositions();
       if (open.some(p => p.sym === sig.sym)) return skip('para ma już otwartą pozycję');
       let rot = null;
@@ -171,6 +215,10 @@ function createTrader({ dir, broker, confirm = async () => false, notify = () =>
         if (!s.enabled) return skip('handel wyłączono w trakcie');
         if (drift() > s.maxSlipPips) return skip(`po potwierdzeniu cena uciekła o ${drift().toFixed(1)} pips`);
       }
+      if (L) {
+        const event = MARKET.mutedBy(sig.sym, now(), calendar(), STRAT.DT.calMin, FX.CFG.muteAfterMin);
+        if (event) return skip('wyciszony po potwierdzeniu: ' + event.title);
+      }
       if (rot) {
         const v = rot.pick.p;
         try { await broker.closePosition(v.id, v.units); lastRot = now(); delete st.expiry[v.id]; delete st.trail[v.id];
@@ -180,24 +228,58 @@ function createTrader({ dir, broker, confirm = async () => false, notify = () =>
         if (appPositions().length >= s.maxOpen) return skip('po zamknięciu nadal pełny limit pozycji');
       }
       const slDist = Math.abs(sig.price - sig.sl), tpDist = Math.abs(sig.tp - sig.price);
-      let pos;
-      try { pos = await broker.placeMarket({ sym: sig.sym, side: sig.side, units: z.units, slDist, tpDist, label: LABEL, comment: `SGFX ${sig.id}` }); }
-      catch (e) { hist('błąd', `Zlecenie ${sig.sym} nie przeszło: ${e.message}`); notify('Zlecenie odrzucone', `${sig.sym}: ${e.message}`); return { error: e.message }; }
+      let pos, dtInitialized = false;
+      const comment = L ? `SGFX DT ${now()} ${sig.id}` : `SGFX ${sig.id}`;
+      if (L) {
+        const event = MARKET.mutedBy(sig.sym, now(), calendar(), STRAT.DT.calMin, FX.CFG.muteAfterMin);
+        if (event) return skip('wyciszony przed wysłaniem zlecenia: ' + event.title);
+        dtRoll(); L.pending = { sym: sig.sym, side: sig.side, account: a.id, comment, dt: sig.dt, exp: sig.exp, nyCut: !!sig.nyCut, started: now() };
+        if (!persistDt()) return skip('błąd zapisu limitu Daytradingu');
+      }
+      try { pos = await broker.placeMarket({ sym: sig.sym, side: sig.side, units: z.units, slDist, tpDist, label: LABEL, comment }); }
+      catch (e) {
+        if (L && e.definitive === true) { L.pending = null; persistDt(); }
+        hist('błąd', `Zlecenie ${sig.sym} nie przeszło: ${e.message}${L && L.pending ? ' (wynik niepewny; Daytrading wstrzymany do uzgodnienia)' : ''}`); notify('Błąd zlecenia', `${sig.sym}: ${e.message}`); return { error: e.message };
+      }
+      if (L) {
+        L.n++; L.per[sig.sym] = (L.per[sig.sym] || 0) + 1; L.pending.counted = true;
+        if (pos.sl > 0 && pos.tp > 0) {
+          initDtPosition(pos, sig, pos.openT || now());
+          if (sig.exp) st.expiry[pos.id] = sig.exp;
+          if (sig.nyCut) st.nyCut[pos.id] = true;
+          L.pending = null; dtInitialized = true;
+        }
+        if (!persistDt()) hist('błąd', `${sig.sym}: otwarto pozycję, ale nie zapisano limitu Daytradingu; handel wyłączony.`);
+      }
       if (s.exec !== 'auto' || manual) { st.counters.confirmed[a.id] = (st.counters.confirmed[a.id] || 0) + 1; }
       // kontrola SL/TP u brokera
       if (!pos.sl || !pos.tp) {
         const d = sig.side === 'BUY' ? 1 : -1, sl = +(pos.price - d * slDist).toFixed(broker.symbols[sig.sym].digits), tp = +(pos.price + d * tpDist).toFixed(broker.symbols[sig.sym].digits);
         try { await broker.amendSLTP(pos.id, sl, tp); pos.sl = sl; pos.tp = tp; hist('uwaga', `${sig.sym}: broker nie potwierdził SL/TP, dopisano je osobno.`); }
-        catch (e) { try { await broker.closePosition(pos.id, pos.units); } catch {} hist('błąd', `${sig.sym}: nie udało się ustawić SL/TP (${e.message}), pozycja zamknięta.`); notify('Pozycja zamknięta', `${sig.sym}: brak SL/TP u brokera.`); return { error: 'brak SL/TP' }; }
+        catch (e) {
+          let closed = false, closeError = '';
+          try { await broker.closePosition(pos.id, pos.units); await broker.reconcile(); closed = !appPositions().some(p => p.id === pos.id); }
+          catch (err) { closeError = ` (${err.message})`; }
+          if (L && closed) { L.pending = null; persistDt(); }
+          const outcome = closed ? 'pozycja zamknięta' : `zamknięcie niepotwierdzone${closeError}; sprawdź pozycję u brokera`;
+          hist('błąd', `${sig.sym}: nie udało się ustawić SL/TP (${e.message}), ${outcome}.`);
+          notify('Brak SL/TP', `${sig.sym}: ${outcome}.`);
+          return { error: 'brak SL/TP' };
+        }
+      }
+      if (L && !dtInitialized) {
+        initDtPosition(pos, sig, pos.openT || now());
+        if (sig.exp) st.expiry[pos.id] = sig.exp;
+        if (sig.nyCut) st.nyCut[pos.id] = true;
+        L.pending = null; dtInitialized = true; persistDt();
       }
       if (sig.exp) st.expiry[pos.id] = sig.exp;
       if (sig.nyCut) st.nyCut[pos.id] = true;
       if (sig.pa && Number.isFinite(sig.pa.tp1) && sig.pa.tp1 > 0 && pos.sl) { // Sygnały strategii bez TP1 używają zwykłego trailingu.
         st.trail[pos.id] = { sym: sig.sym, ...TRAIL.init({ side: sig.side, entry: pos.price, sl: pos.sl, atr: 0 }), sent: pos.sl, tp: pos.tp || null, pa: true };
         st.pa[pos.id] = { sym: sig.sym, side: sig.side, entry: pos.price, tp1: sig.pa.tp1, partial: sig.pa.partial || 0.5, done: false, openT: now(), units0: pos.units, name: sig.pa.name, grade: sig.pa.grade };
-      } else if (sig.dt) { const d = sig.side === 'BUY' ? 1 : -1, slD = pos.sl ? Math.abs(pos.price - pos.sl) : Math.abs(sig.price - sig.sl);
-        st.dt[pos.id] = { sym: sig.sym, side: sig.side, entry: pos.price, openT: now(), bars: 0, stale: 0, best: null, half: false, lastT: null, units0: pos.units, mr: !!sig.dt.mr,
-          tp1: sig.dt.tp1R ? +(pos.price + d * sig.dt.tp1R * slD).toFixed((broker.symbols[sig.sym] || {}).digits || 5) : null, name: sig.dt.name || '' };
+      } else if (sig.dt) {
+        if (!dtInitialized) initDtPosition(pos, sig, now());
       } else if (sig.sx) st.sx[pos.id] = { sym: sig.sym, side: sig.side, entry: pos.price, openT: now(), bars: 0, stale: 0, best: null, half: false, lastT: null, units0: pos.units };
       else if (sig.atr > 0 && pos.sl) st.trail[pos.id] = { sym: sig.sym, ...TRAIL.init({ side: sig.side, entry: pos.price, sl: pos.sl, atr: sig.atr }), sent: pos.sl, tp: pos.tp || null };
       hist('zlecenie', `${sig.stratName ? sig.stratName + ': ' : ''}${sig.side === 'BUY' ? 'KUP' : 'SPRZEDAJ'} ${sig.sym} ${pos.units} jedn. @ ${pos.price} · SL ${pos.sl} · TP ${pos.tp}${sig.exp ? ' · wyjście najpóźniej ' + new Date(sig.exp).toTimeString().slice(0, 5) : ''} (${a.isLive ? 'LIVE' : 'demo'}, ${manual ? (sig.via === 'ticket' ? 'ręcznie z panelu Handel' : 'ręcznie z Kwotowań') : s.exec === 'auto' ? 'automat' : 'potwierdzone'})`, { sym: sig.sym });
@@ -327,20 +409,62 @@ function createTrader({ dir, broker, confirm = async () => false, notify = () =>
   }
 
   // ===== Daytrading: TP1 na tickach, macierz wyjścia na zamkniętej świecy M15 =====
-  async function halfAndBe(p, R, why, what) { // zamknięcie 50% (gdy się da) i stop na wejście
-    const S = broker.symbols[p.sym] || {}, step = (S.stepVolume || S.minVolume || 100000) / 100, min = (S.minVolume || 100000) / 100;
-    const part = Math.floor(p.units * 0.5 / step + 1e-9) * step, rest = p.units - part;
-    if (part >= min && rest >= min) await closePart(p, part, `${p.sym}: ${what} — ${why}, zamykam 50% (${part} jedn.) i stop na wejście.`);
-    else hist('wyjście', `${p.sym}: ${what} — ${why}; pozycji nie da się podzielić (minimum brokera), tylko stop na wejście.`, { sym: p.sym });
-    const d = p.side === 'BUY' ? 1 : -1, be = +R.entry.toFixed((S.digits) || 5);
-    if (!(p.sl != null && d * (p.sl - be) >= 0)) { try { await broker.amendSLTP(p.id, be, p.tp == null ? undefined : p.tp); p.sl = be; } catch (err) { hist('błąd', `${p.sym}: nie udało się przesunąć stopu na wejście (${err.message}).`, { sym: p.sym }); } }
+  const dtBusy = new Set();
+  async function halfAndBe(p, R, why) {
+    if (dtBusy.has(p.id) || dtStorageFault) return;
+    const id = p.id; dtBusy.add(id);
+    try {
+      const S = broker.symbols[p.sym] || {}, step = (S.stepVolume || S.minVolume || 100000) / 100, min = (S.minVolume || 100000) / 100;
+      if (R.halfPending) {
+        try { await broker.reconcile(); } catch (err) { hist('błąd', `${p.sym}: nie udało się uzgodnić częściowego zamknięcia (${err.message}).`, { sym: p.sym }); return; }
+        p = appPositions().find(x => x.id === p.id);
+        if (!p) return;
+        if (p.units > R.halfPending.remaining + 1e-9) return;
+        R.halfPending = null; R.half = true; R.bePending = true;
+        if (!persistDt()) return;
+      }
+      if (!R.half) {
+        const part = Math.floor(p.units * 0.5 / step + 1e-9) * step, rest = p.units - part;
+        if (part >= min && rest >= min) {
+          R.halfPending = { remaining: rest };
+          if (!persistDt()) return;
+          try { await broker.closePosition(p.id, part); }
+          catch (err) {
+            if (err.definitive === true) { R.halfPending = null; persistDt(); }
+            hist('błąd', `${p.sym}: częściowe zamknięcie niepotwierdzone (${err.message}); ${R.halfPending ? 'oczekuję uzgodnienia z brokerem' : 'możliwa ponowna próba'}.`, { sym: p.sym });
+            notify('Daytrading: błąd zamknięcia', `${p.sym}: ${err.message}`);
+            return;
+          }
+          try { await broker.reconcile(); } catch (err) { hist('błąd', `${p.sym}: nie udało się potwierdzić częściowego zamknięcia (${err.message}).`, { sym: p.sym }); return; }
+          p = appPositions().find(x => x.id === id);
+          if (!p || p.units > rest + 1e-9) return;
+          R.halfPending = null; R.half = true; R.bePending = true;
+          if (!persistDt()) return;
+          hist('wyjście', `${p.sym}: daytrading — ${why}, zamknięto 50% (${part} jedn.).`, { sym: p.sym });
+        } else {
+          R.half = true; R.bePending = true;
+          if (!persistDt()) return;
+          hist('wyjście', `${p.sym}: daytrading — ${why}; pozycji nie da się podzielić, tylko stop na wejście.`, { sym: p.sym });
+        }
+      }
+      if (!R.bePending) return;
+      try { await broker.reconcile(); } catch (err) { hist('błąd', `${p.sym}: nie udało się uzgodnić stopu (${err.message}).`, { sym: p.sym }); return; }
+      p = appPositions().find(x => x.id === p.id); if (!p) return;
+      const d = p.side === 'BUY' ? 1 : -1, be = +R.entry.toFixed(S.digits || 5);
+      if (!(p.sl != null && d * (p.sl - be) >= 0)) {
+        try { await broker.amendSLTP(p.id, be, p.tp == null ? undefined : p.tp); p.sl = be; }
+        catch (err) { hist('błąd', `${p.sym}: nie udało się przesunąć stopu na wejście (${err.message}); ponowię po uzgodnieniu.`, { sym: p.sym }); notify('Daytrading: błąd stopu', `${p.sym}: ${err.message}`); return; }
+      }
+      R.bePending = false; persistDt();
+    } finally { dtBusy.delete(id); }
   }
   function dtTick({ sym, bid, ask }) {
     if (!(bid > 0 && ask > 0) || !broker.connected()) return;
     for (const p of appPositions()) {
-      if (p.sym !== sym) continue; const R = st.dt[p.id]; if (!R || R.half || R.tp1 == null) continue;
-      const d = p.side === 'BUY' ? 1 : -1, px = d > 0 ? bid : ask; if (d * (px - R.tp1) < 0) continue;
-      R.half = true; changed(); halfAndBe(p, R, `cena doszła do TP1 (${R.tp1}, 1,5R)`, 'daytrading').catch(() => {});
+      if (p.sym !== sym) continue; const R = st.dt[p.id]; if (!R) continue;
+      const d = p.side === 'BUY' ? 1 : -1, px = d > 0 ? bid : ask;
+      if (!R.halfPending && !R.bePending && (R.half || R.tp1 == null || d * (px - R.tp1) < 0)) continue;
+      halfAndBe(p, R, `cena doszła do TP1 (${R.tp1}, 1,5R)`).catch(err => hist('błąd', `${sym}: błąd zarządzania Daytradingiem (${err.message}).`, { sym }));
     }
   }
   broker.on('tick', dtTick);
@@ -349,12 +473,13 @@ function createTrader({ dir, broker, confirm = async () => false, notify = () =>
     if (!m || typeof m.sym !== 'string' || !m.e || !broker.connected()) return;
     const e = m.e, dur = e.dur || 15 * 60e3;
     for (const p of appPositions()) {
-      if (p.sym !== m.sym) continue; const R = st.dt[p.id]; if (!R) continue;
+      if (p.sym !== m.sym) continue; const R = st.dt[p.id]; if (!R || dtBusy.has(p.id)) continue;
+      if (R.halfPending || R.bePending) { await halfAndBe(p, R, 'ponowienie zarządzania pozycją'); continue; }
       if (!(e.t + dur > R.openT) || (R.lastT != null && e.t <= R.lastT)) continue; // tylko świece zamknięte po wejściu, każda raz
       R.lastT = e.t; if (R.best == null) R.best = R.entry; STRAT.sxTrack(R, p.side, e);
       const X = STRAT.dtExit(e, p.side, R); changed();
       if (X.act === 'close') { await closePart(p, p.units, `${p.sym}: daytrading — presja wyjścia ${X.score}% (${X.why.join(', ')}), zamykam całą pozycję.`); continue; }
-      if (X.act === 'half' && !R.half) { R.half = true; changed(); await halfAndBe(p, R, `presja wyjścia ${X.score}% (${X.why.join(', ')})`, 'daytrading'); }
+      if (X.act === 'half' && !R.half) await halfAndBe(p, R, `presja wyjścia ${X.score}% (${X.why.join(', ')})`);
     }
   }
 
@@ -415,7 +540,12 @@ function createTrader({ dir, broker, confirm = async () => false, notify = () =>
         else hist('czas', `${p.sym}: minął limit czasu strategii, pozycja zamknięta po cenie rynkowej.`, { sym: p.sym }); }
       catch (e) { hist('błąd', `${p.sym}: nie udało się zamknąć po czasie: ${e.message}`); } }
   }
-  async function poll() { if (!broker.connected()) return; rollDay(); await broker.reconcile().catch(() => {}); if (broker.refreshTrader) await broker.refreshTrader().catch(() => {}); await expire(); checkDailyLoss(); changed(); }
+  async function poll() { if (!broker.connected()) return; rollDay();
+    try { await broker.reconcile(); } catch (e) { hist('błąd', `Nie udało się uzgodnić pozycji: ${e.message}`); return; }
+    if (!busy) recoverDtPending();
+    if (broker.refreshTrader) await broker.refreshTrader().catch(() => {}); await expire();
+    for (const p of appPositions()) { const R = st.dt[p.id]; if (R && (R.halfPending || R.bePending)) await halfAndBe(p, R, 'ponowienie zarządzania pozycją'); }
+    checkDailyLoss(); changed(); }
   function status() {
     rollDay(); const d = dayPnl(), a = acct();
     return { settings: { ...st.settings }, gates: gates(), asking, account: a ? { id: a.id, login: a.login, isLive: a.isLive, ccy: broker.ccy, balance: broker.balance } : null,

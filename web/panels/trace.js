@@ -40,7 +40,8 @@
     add('m', `${UI.esc(st.short)} · świeca ${s.tf} zamknięta ${UI.hhmm(s.barT || s.ts)} · ${s.sym} @ ${(+s.price).toFixed(a ? a.digits : 5)}`);
     add('m', `wskaźniki: ${s.reasons.map(r => `${UI.esc(r.name)} <span class="${r.value >= 0 ? 'ok' : 'no'}">${dec(r.value)}</span>`).join(' · ') || '–'}`);
     add('ok', `ocena ${dec(s.score)} → ${side(s.side)} · pewność ${pct(s.conf)} · SL ${s.slPips.toFixed(1)} / TP ${s.tpPips.toFixed(1)} pips`);
-    if (!STRAT.usesH4(s.strat)) add('m', `filtr trendu H4: nie dotyczy tej strategii <em>(H4 ${s.trendH4 === true ? '▲' : s.trendH4 === false ? '▼' : '?'} tylko informacyjnie)</em>`);
+    if (s.strat === 'dt') add('m', 'kierunek H1 i H4: sprawdzany w macierzy Daytradingu (EMA20/50)');
+    else if (!STRAT.usesH4(s.strat)) add('m', `filtr trendu H4: nie dotyczy tej strategii <em>(H4 ${s.trendH4 === true ? '▲' : s.trendH4 === false ? '▼' : '?'} tylko informacyjnie)</em>`);
     else add(s.passH4 ? 'ok' : 'no', s.passH4 ? `filtr H4: zgodny z trendem (${s.trendH4 ? '▲' : '▼'})` : s.trendH4 == null ? 'filtr H4: brak danych trendu H4' : `filtr H4: przeciw trendowi (H4 ${s.trendH4 ? '▲' : '▼'})`);
     const lim = st.maxCostShare;
     add(s.costly ? 'no' : 'ok', `koszt: spread ${(+s.spread).toFixed(1)} + prowizja ${(+s.comm).toFixed(2)} pips = ${pct(s.costShare || 0)} SL${lim ? ` <em>(limit ${pct(lim)})</em>` : ''}${s.costly ? ' — za drogo' : ''}`);
@@ -129,7 +130,7 @@
     const id = SIM.strategy, st = STRAT.get(id), sch = SIM.strategyBy === 'harmonogram' ? ' · z harmonogramu' : SIM.strategyBy ? ' · ' + SIM.strategyBy : '';
     const head = `<div class="l"><span><b style="color:${a.color}">${a.sym}</b> teraz · strategia <b>${UI.esc(st.short)}</b> <em>(${st.tf}${sch})</em></span>`
       + `<span>makro ${a.muted ? `<b class="w">wyciszone ${UI.hhmm(a.muted.t)}</b>` : '<b>ok</b>'}</span>`
-      + (STRAT.usesH4(id) ? '' : '<span><em>bez filtra H4</em></span>') + '</div>';
+      + (id === 'dt' ? '<span><em>zgodność H1 i H4 w macierzy</em></span>' : STRAT.usesH4(id) ? '' : '<span><em>bez filtra H4</em></span>') + '</div>';
     const body = id === 'sx' ? nowSx(a) : id === 'dt' ? nowDt(a) : id === 'london' ? nowLondon(a) : id === 'pa' ? nowPa(a) : nowGrid(a);
     return head + body;
   }

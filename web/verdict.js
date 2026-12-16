@@ -95,7 +95,7 @@ const VERD = (() => {
     names: { trend: 'Kierunek dnia', poziomy: 'Setup', zmiennosc: 'Wolumen', rewersja: 'Momentum', przewaga: 'Sesja i R:R', tarcza: 'Bramki' },
     roles: { trend: 'kierunek dnia: EMA20/50 na H1 i H4 (25 pkt)', poziomy: 'setup M15: wybicie zakresu otwarcia, cofnięcie do EMA20 (HH/HL), impet albo powrót do VWAP (35 pkt)',
       zmiennosc: 'wolumen tickowy świecy sygnalnej względem średniej z 20 (15 pkt)', rewersja: 'RSI(14) i histogram MACD(12,26,9) na M15 (15 pkt)',
-      przewaga: 'pierwsze 2 h okna sesji (10 pkt) i R:R do przeszkody (weto < 1:1,5)', tarcza: 'bramki 0/1: okno sesji, koszty ≤ 15% SL, dane makro (30 min przed), limit 5 wejść dziennie / 2 na parę',
+      przewaga: 'pierwsze 2 h okna sesji (10 pkt) i R:R do przeszkody (weto < 1:1,5)', tarcza: 'bramki 0/1: okno sesji, koszty ≤ 15% SL, dane makro (30 min przed); dzienny limit pozycji sprawdza handel',
       router: 'wynik = bramki × suma: 70–84 wejście z połową ryzyka, A+ ≥ 85 pełne ryzyko' },
     net: { maxCostShare: DTK.maxCostShare, freshSec: DTK.freshSec, calMin: DTK.calMin },
     desc: 'bramki × macierz 25/35/15/15/10 na zamkniętej świecy M15 w oknach Londyn 07–11 i Nowy Jork 09:30–12:30, wejście od 70 pkt (połowa ryzyka), A+ od 85; SL 1–2,5 × ATR, TP 3R albo przeszkoda, 1,5R → 50% + stop na wejście; wyjście z macierzy, najpóźniej po 6 h i o 16:55 czasu Nowego Jorku (bez pozycji na noc)' };
@@ -227,8 +227,7 @@ const VERD = (() => {
     return o;
   }
   // ===== profil Daytrading: bramki × macierz M15 =====
-  const DTC = {}, DTD = { day: null, n: 0, per: {} }; // DTD: wejścia sieci w bieżącym dniu handlowym (limit 5 dziennie, 2 na parę)
-  function dtDay(now) { const d = STRAT.tradingDay(now); if (DTD.day !== d) { DTD.day = d; DTD.n = 0; DTD.per = {}; } return DTD; }
+  const DTC = {};
   function dtInputs(a) {
     const last = a.bars[a.bars.length - 1]; if (!last) return null;
     let c = DTC[a.sym]; const h4n = (a.h4 || []).length, h4t = h4n ? a.h4[h4n - 1].t : 0;
@@ -236,14 +235,13 @@ const VERD = (() => {
     return c.z;
   }
   function evalDt(S, a, o) {
-    const Z = dtInputs(a), s = Z && Z.s, now = Date.now(), pip = a.cost.pip || a.pip, live = S.mode === 'live', D = dtDay(now);
+    const Z = dtInputs(a), s = Z && Z.s, now = Date.now(), pip = a.cost.pip || a.pip, live = S.mode === 'live';
     const dir = s ? s.d : (o.dir || 1), G = s ? [...s.gates] : ['czekam na historię M15'];
     if (s && s.slDist > 0) { const cost = a.spread + FX.commissionPips(a.sym, a.bid || 1, a.cost), slP = s.slDist / pip; if (cost > DTK.maxCostShare * slP) G.push(`koszty ${String(cost.toFixed(1)).replace('.', ',')} pips > 15% SL`); }
     const mu = live ? MARKET.mutedBy(a.sym, now, S.events, DTK.calMin, FX.CFG.muteAfterMin) : null; if (mu) G.push(`dane makro: ${mu.title}`);
-    if (D.n >= DTK.maxDay) G.push(`limit ${DTK.maxDay} wejść dzisiaj`); else if ((D.per[a.sym] || 0) >= DTK.maxPairDay) G.push(`limit ${DTK.maxPairDay} wejść na parę dzisiaj`);
     const P0 = s ? s.pts : { dir: 0, setup: 0, vol: 0, mom: 0, ses: 0 }, gOk = !G.length, veto = s ? s.veto : [], raw = s ? s.raw : 0, v = gOk && s && s.total > 0 ? s.total : 0;
     const rrOk = s && s.setup && !veto.some(x => x.startsWith('R:R'));
-    const X = { 'Kierunek dnia': veto.some(x => x.startsWith('pod prąd')) ? -1 : P0.dir / DTK.W.dir, Setup: P0.setup / DTK.W.setup, Wolumen: P0.vol / DTK.W.vol, 'Momentum DT': P0.mom / DTK.W.mom, Sesja: P0.ses / DTK.W.ses, 'Bramki DT': gOk ? 1 : -1, 'R:R': s && s.setup ? (rrOk ? 1 : -1) : 0 };
+    const X = { 'Kierunek dnia': veto.some(x => x.startsWith('pod prąd') || x.startsWith('brak danych H')) ? -1 : P0.dir / DTK.W.dir, Setup: P0.setup / DTK.W.setup, Wolumen: P0.vol / DTK.W.vol, 'Momentum DT': P0.mom / DTK.W.mom, Sesja: P0.ses / DTK.W.ses, 'Bramki DT': gOk ? 1 : -1, 'R:R': s && s.setup ? (rrOk ? 1 : -1) : 0 };
     const XT = s ? { 'Kierunek dnia': s.txt.dir, Setup: s.txt.setup, Wolumen: s.txt.vol, 'Momentum DT': s.txt.mom, Sesja: s.txt.ses, 'Bramki DT': gOk ? 'wszystkie bramki otwarte' : G.join('; '), 'R:R': s.setup ? `1:${Z.r1(s.rr)} (${s.tpTxt})` : '—' } : { 'Bramki DT': G.join('; ') };
     const parts = {}; for (const g in PROF.dt.ag) { parts[g] = {}; for (const k in PROF.dt.ag[g]) parts[g][k] = X[k] || 0; }
     const ag = { trend: Math.round(P0.dir / DTK.W.dir * 100), poziomy: Math.round(P0.setup / DTK.W.setup * 100), zmiennosc: Math.round(P0.vol / DTK.W.vol * 100), rewersja: Math.round(P0.mom / DTK.W.mom * 100),
@@ -262,7 +260,7 @@ const VERD = (() => {
     o.reason = why;
     // wejście raz na świecę, tuż po jej zamknięciu (najwyżej freshSec s), żeby nie gonić starego sygnału
     const fresh = Z && now - (Z.t + Z.dur) <= PROF.dt.net.freshSec * 1e3;
-    if (o.decision === 'ALERT' && (fresh || S.mode === 'sim') && o.dtDone !== Z.t && netEntry(S, a, o)) { o.dtDone = Z.t; D.n++; D.per[a.sym] = (D.per[a.sym] || 0) + 1; }
+    if (o.decision === 'ALERT' && (fresh || S.mode === 'sim') && o.dtDone !== Z.t && netEntry(S, a, o)) o.dtDone = Z.t;
     if (prevDec !== o.decision && (o.decision === 'ALERT' || prevDec === 'ALERT')) push(S, { sym: a.sym, kind: o.decision, v, dir, text: `${o.decision} ${v} · ${dir > 0 ? 'KUP' : 'SPRZEDAJ'} · ${why}` });
     return o;
   }
