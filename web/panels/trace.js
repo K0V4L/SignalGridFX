@@ -2,7 +2,7 @@
    strategia i świeca → wskaźniki → ocena → filtr H4 → koszt → dane makro → rynek → werdykt → dziennik → handel → wynik.
    Zbiera sygnały wszystkich strategii (także tych w tle, które idą tylko do dziennika). Wynik handlu przychodzi z aplikacji
    (zdarzenie 'sigres' z procesu głównego: zlecenie, pominięcie z powodem albo błąd). Nad śladem: stan „teraz” dla wybranej pary
-   według strategii wybranej w nagłówku (ręcznie albo z harmonogramu): Swing H4 = ocena vs próg i H4; Scalping M1 = bramki i macierz wejścia (kontekst, struktura, momentum, zmienność); London breakout = zakres nocy i okno 07–10. Lista śladów
+   według strategii wybranej w nagłówku (ręcznie albo z harmonogramu): Swing H4 = ocena vs próg i H4; Scalping M1 i Price Action = macierz wejścia; London breakout = zakres nocy i okno 07–10. Lista śladów
    domyślnie tylko dla tej strategii (pole „tylko …” pokazuje też strategie w tle). */
 {
   UI.css('tr-css', `.trc{position:absolute;inset:0;display:flex;flex-direction:column;font:11px/1.45 var(--mono);overflow:hidden}
@@ -102,6 +102,16 @@
       + `<span>SL <b>${(s.slDist / pip).toFixed(1)}</b> · TP <b>${(s.tpDist / pip).toFixed(1)}</b> pips <em>(${UI.esc(s.tpTxt)})</em></span>${costSpan(a, s.slDist / pip, K.maxCostShare)}</div>`
       + gauge(tot, [K.entry, K.aplus], 'wynik macierzy 0–100 · żółte kreski: 70 (wejście, połowa ryzyka) i 85 (A+, pełne ryzyko)');
   }
+  function nowPa(a) {
+    const o = VERD.by[a.sym];
+    if (!o || !o.inputs || o.inputs.prof !== 'pa' || !o.pa) return '<div class="l"><span>czekam na ocenę macierzy Price Action</span></div>';
+    const B = o.pa.best, sc = B && B.score, p = sc ? sc.pts : { struct: o.verdict, level: 0, trig: 0, konf: 0, rr: 0 };
+    return `<div class="l"><span>macierz PA: struktura <b>${p.struct}</b> · strefa <b>${p.level}</b> · formacja <b>${p.trig}</b> · konfluencja <b>${p.konf}</b> · R:R <b>${p.rr}</b> = <b>${o.verdict}</b> pkt</span>`
+      + `<span>werdykt <b>${UI.esc(o.decision)}</b>${o.grade ? ` · ${UI.esc(o.grade)}` : ''}</span>`
+      + `<span>formacja <b>${B ? UI.esc(B.name) : 'brak'}</b></span>`
+      + (sc && sc.veto.length ? `<span>weto: <b class="no">${UI.esc(sc.veto.join('; '))}</b></span>` : '') + '</div>'
+      + gauge(o.verdict, [70, 85], 'wynik macierzy Price Action 0–100 · żółte kreski: 70 i 85 pkt');
+  }
   function nowLondon(a) {
     const K = STRAT.CFG.london, B = a.bars || [], pip = a.cost.pip || a.pip, R = STRAT.londonRange(B, Date.now(), SIM.tf);
     if (SIM.tf !== 'M15') return `<div class="l"><span>zakres nocy liczony na świecach M15 — teraz aplikacja ma ${SIM.tf}</span></div>`;
@@ -120,7 +130,7 @@
     const head = `<div class="l"><span><b style="color:${a.color}">${a.sym}</b> teraz · strategia <b>${UI.esc(st.short)}</b> <em>(${st.tf}${sch})</em></span>`
       + `<span>makro ${a.muted ? `<b class="w">wyciszone ${UI.hhmm(a.muted.t)}</b>` : '<b>ok</b>'}</span>`
       + (STRAT.usesH4(id) ? '' : '<span><em>bez filtra H4</em></span>') + '</div>';
-    const body = id === 'sx' ? nowSx(a) : id === 'dt' ? nowDt(a) : id === 'london' ? nowLondon(a) : nowGrid(a);
+    const body = id === 'sx' ? nowSx(a) : id === 'dt' ? nowDt(a) : id === 'london' ? nowLondon(a) : id === 'pa' ? nowPa(a) : nowGrid(a);
     return head + body;
   }
   function render() {

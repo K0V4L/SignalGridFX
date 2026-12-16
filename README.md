@@ -25,6 +25,8 @@ Wygląd i obsługa są wzorowane na Signal Grid Crypto: dashboard z panelami, kt
 
 Szczegóły dla użytkownika są w legendzie aplikacji (przycisk „? Legenda”, ⇧⌘/). Przy zmianie progów lub limitów zaktualizuj też legendę w `web/index.html`.
 
+Przy źródle wejść „strategie” sygnał Price Action ma jeden cel zgodny z regułą formacji i korzysta ze zwykłego trailingu ATR, jeśli jest włączony. Częściowe zamknięcie na TP1 i trailing po strukturze dotyczą sygnałów sieci Price Action, które wyznaczają dwa cele.
+
 ## Pierwsze uruchomienie z IC Markets
 
 1. Na [openapi.ctrader.com](https://openapi.ctrader.com) zarejestruj aplikację. W **Redirect URIs** dodaj dokładnie `http://localhost:5718/callback`.
