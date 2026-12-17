@@ -80,7 +80,7 @@ Komendy wpisujesz na VPS jako swój zwykły użytkownik z `sudo`.
 | `sgfx strategia pa` | ręczny wybór strategii (`sgfx strategie` — lista); harmonogram przełączy w następnym oknie |
 | `sgfx harmonogram off` | wyłącza harmonogram strategii |
 | `sgfx ustaw riskPct 0.5` | ryzyko na transakcję w % salda (też: `dailyLossPct`, `maxOpen`, `trailOn on/off`, `trailBeR`, `trailAtr`, `source net/strat`) |
-| `sgfx konta`, `sgfx konto <id>` | lista kont i wybór konta demo |
+| `sgfx konta`, `sgfx konto <id> [auto]` | lista kont i wybór konta demo; aplikacja na Macu wysyła to sama przy zmianie konta (z `auto`: włączony automat wraca po połączeniu) |
 | `journalctl -u sgfx -f` | log na żywo (sygnały, zlecenia, połączenie) |
 | `sudo systemctl restart sgfx` | restart usługi |
 

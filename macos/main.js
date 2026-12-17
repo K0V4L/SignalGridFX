@@ -40,7 +40,10 @@ function setSource(id) { cfg.source = id; save(); load(); buildMenu(); }
 
 // ===== serwer VPS: ręczna zmiana strategii i harmonogramu idzie też na serwer (macos/vps.js) =====
 const vps = createVpsSync({ getCfg: () => cfg.vps, log,
-  onResult: r => { if (tradeWin) tradeWin.webContents.send('sg:vps', vpsState()); if (!r.ok) toPage({ type: 'update', k: 'err', text: 'Serwer VPS: ' + r.text, ms: 12000 }); else toPage({ type: 'update', k: 'ok', text: 'Serwer VPS: ' + r.cmd.replace('strategia ', 'strategia → ').replace('harmonogram ', 'harmonogram → '), ms: 4000 }); } });
+  onResult: r => { if (!r.ok && /^konto /.test(r.cmd)) vpsAccId = null; /* ponowi przy następnym połączeniu */ if (tradeWin) tradeWin.webContents.send('sg:vps', vpsState()); if (!r.ok) toPage({ type: 'update', k: 'err', text: 'Serwer VPS: ' + r.text, ms: 12000 }); else toPage({ type: 'update', k: 'ok', text: 'Serwer VPS: ' + r.cmd.replace('strategia ', 'strategia → ').replace('harmonogram ', 'harmonogram → ').replace(/^konto (\d+) auto$/, 'konto → $1'), ms: 4000 }); } });
+// konto wybrane w aplikacji idzie na serwer (prośba użytkownika 17.12.2026); wysyłane tylko przy zmianie (i raz po starcie aplikacji)
+let vpsAccId = null;
+function vpsAccount(force) { const a = broker && broker.account; if (!a || (!force && a.id === vpsAccId)) return; if (vps.account(a.id)) vpsAccId = a.id; }
 const vpsState = () => ({ target: (cfg.vps && cfg.vps.target) || '', port: (cfg.vps && cfg.vps.port) || 22, last: vps.last });
 
 // ===== cTrader, kalendarz, handel =====
@@ -54,7 +57,7 @@ function initServices() {
   broker.on('bars', b => toPage({ type: 'bars', ...b }));
   broker.on('symbols', list => toPage({ type: 'symbols', list }));
   broker.on('orders', list => toPage({ type: 'orders', list }));
-  broker.on('account', () => { toPage({ type: 'status', ...broker.status() }); pushTrade(); });
+  broker.on('account', () => { toPage({ type: 'status', ...broker.status() }); pushTrade(); vpsAccount(); });
   broker.on('closed', () => pushTrade()); // historia zamkniętych z cTradera (Dziennik: zamknięte na koncie, także pozycje serwera VPS)
   calendar = createCalendar({ dir: app.getPath('userData'), log, onChange: c => toPage({ type: 'calendar', ...c }) });
   calendar.start();
@@ -328,7 +331,7 @@ ipcMain.handle('sg:ct:logout', e => { if (!fromTradeWin(e)) return null; trader.
 ipcMain.handle('sg:vps:get', e => fromTradeWin(e) ? vpsState() : null);
 ipcMain.handle('sg:vps:set', (e, target, port) => { if (!fromTradeWin(e)) return null; try { cfg.vps = vpsNorm({ target, port }); save(); return { ok: true, ...vpsState() }; } catch (err) { return { error: err.message }; } });
 ipcMain.handle('sg:vps:test', async e => { if (!fromTradeWin(e)) return null; const r = await vps.test(); return r.ok ? { ok: true, out: r.out.split('\n').slice(0, 6).join('\n') } : { error: r.error }; });
-ipcMain.handle('sg:vps:push', e => { if (!fromTradeWin(e)) return null; if (!vps.enabled()) return { error: 'Najpierw zapisz adres serwera.' }; vps.strategy(cfg.strategy || STRAT.DEFAULT); vps.schedule(cfg.schedule !== false); return { ok: true }; });
+ipcMain.handle('sg:vps:push', e => { if (!fromTradeWin(e)) return null; if (!vps.enabled()) return { error: 'Najpierw zapisz adres serwera.' }; vps.strategy(cfg.strategy || STRAT.DEFAULT); vps.schedule(cfg.schedule !== false); vpsAccount(true); return { ok: true }; });
 ipcMain.handle('sg:ct:account', (e, id) => { if (!fromTradeWin(e)) return null; trader.setSettings({ enabled: false }); broker.setAccount(id); return { ok: true }; });
 
 // dashboard

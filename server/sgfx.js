@@ -14,7 +14,7 @@ const HELP = `Signal Grid FX — serwer (handel tylko na koncie demo)
   sgfx klucze                 zapisz Client ID i Client Secret z openapi.ctrader.com
   sgfx zaloguj                logowanie do cTradera (przez tunel SSH, opis w server/README.md)
   sgfx konta                  lista kont z tokenu
-  sgfx konto <id>             wybór konta (tylko demo)
+  sgfx konto <id> [auto]      wybór konta (tylko demo); auto = automat zostaje (z aplikacji)
   sgfx automat on|off         handel automatyczny na demo: włącz / wyłącz
   sgfx stop [zamknij]         wyłącznik awaryjny; z "zamknij" zamyka też pozycje aplikacji
   sgfx strategie              lista strategii
@@ -114,7 +114,12 @@ async function client(argv) {
       console.error('Nie doczekałem się logowania.'); process.exitCode = 1; return;
     }
     case 'konta': { const r = await call('accounts'); if (out(r)) for (const a of r.accounts) console.log(`${a.id === r.current ? '*' : ' '} ${a.id}  ${a.isLive ? 'LIVE' : 'demo'}  ${a.login}  ${a.broker || ''}`); return; }
-    case 'konto': { const r = await call('account', { id: rest[0] }); if (out(r)) console.log('Przełączono. Handel wyłączony — włącz ponownie: sgfx automat on'); return; }
+    case 'konto': {
+      const keep = /^auto$/i.test(rest[1] || ''); // „auto” = z aplikacji na Macu: automat zostaje, jeśli był włączony
+      const r = await call('account', { id: rest[0], keep });
+      if (out(r)) console.log(r.same ? `Konto bez zmian: demo ${r.login}.` : `Przełączono na demo ${r.login}. ` + (r.auto ? 'Automat wróci po połączeniu.' : 'Handel wyłączony — włącz ponownie: sgfx automat on'));
+      return;
+    }
     case 'automat': {
       if (!rest[0]) return console.log('Użycie: sgfx automat on|off');
       const r = await call('auto', { on: on(rest[0]) }); if (out(r)) console.log(on(rest[0]) ? 'Automat włączony na koncie demo.' : 'Handel wyłączony.'); return;

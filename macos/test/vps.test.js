@@ -39,3 +39,13 @@ test('bez serwera nic nie wysyła; błąd logowania SSH czytelny', async () => {
   V.strategy('pa'); await wait(() => results.length);
   assert.strictEqual(results[0].ok, false); assert.match(results[0].text, /ssh-copy-id/);
 });
+
+test('konto z aplikacji: sgfx konto <id> auto; tylko liczby', async () => {
+  const calls = [], results = [];
+  const V = createVpsSync({ getCfg: () => ({ target: 'u@h', port: 22 }), execFileImpl: (b, a, o, cb) => { calls.push(a); cb(null, 'Przełączono', ''); }, onResult: r => results.push(r) });
+  assert.ok(V.account(49945524));
+  await wait(() => results.length === 1);
+  assert.deepStrictEqual(calls[0].slice(-4), ['sgfx', 'konto', '49945524', 'auto']);
+  assert.strictEqual(V.account('12; rm -rf'), false);
+  assert.strictEqual(V.account('-1'), false);
+});
