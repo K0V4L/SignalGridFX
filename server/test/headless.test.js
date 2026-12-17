@@ -105,3 +105,41 @@ test('serwer: konto live wyłącza handel', async () => {
   assert.match((await S.control('auto', { on: true })).error, /demo/);
   S.stop();
 });
+
+test('serwer: włączony automat wraca po restarcie usługi i ponownym logowaniu (demo); po „automat off” nie', async () => {
+  const dir = tmp(), crypt = createCrypt(dir);
+  const token = () => fs.writeFileSync(path.join(dir, 'ctrader-token.bin'), crypt.encrypt(JSON.stringify({ accessToken: 'T', refreshToken: 'R', expiresAt: Date.now() + 20 * 86400e3 })));
+  const boot = () => { const { FakeWS } = makeFake(); const S = createServer({ dir, crypt, WebSocketImpl: FakeWS, fetchImpl: noNet, log: () => {}, sync: false }); S.broker.setApp('id1', 'sekret'); S.start(); return S; };
+  token();
+  let S = boot(); await wait(() => S.broker.state === 'live');
+  assert.strictEqual(S.trader.status().settings.enabled, false, 'bez wcześniejszego włączenia startuje wyłączony');
+  assert.ok((await S.control('auto', { on: true })).ok);
+  S.stop();
+  // restart: automat wraca sam
+  S = boot(); await wait(() => S.broker.state === 'live' && S.trader.status().settings.enabled);
+  assert.strictEqual(S.trader.status().settings.exec, 'auto');
+  assert.ok(S.R.events.some(e => /Po restarcie/.test(e.body)));
+  // ponowne logowanie: automat wraca po połączeniu
+  // (logowanie OAuth czeka na przeglądarkę, więc sprawdzam tylko, że po nim automat czeka na to samo konto demo)
+  await S.control('login').catch(() => {});
+  assert.strictEqual(S.R.reAuto, 111);
+  // automat off: po restarcie zostaje wyłączony
+  await S.control('auto', { on: false }); S.stop();
+  S = boot(); await wait(() => S.broker.state === 'live'); await new Promise(r => setTimeout(r, 300));
+  assert.strictEqual(S.trader.status().settings.enabled, false);
+  // STOP też czyści pamięć
+  assert.ok((await S.control('auto', { on: true })).ok); await S.control('kill', {}); S.stop();
+  S = boot(); await wait(() => S.broker.state === 'live'); await new Promise(r => setTimeout(r, 300));
+  assert.strictEqual(S.trader.status().settings.enabled, false);
+  S.stop();
+});
+
+test('serwer: zapamiętany automat nie włącza się na koncie live', async () => {
+  const dir = tmp(), crypt = createCrypt(dir), { FakeWS } = makeFake({ accounts: [{ ctidTraderAccountId: 222, isLive: true, traderLogin: 7001, brokerTitleShort: 'IC Markets' }] });
+  fs.writeFileSync(path.join(dir, 'serwer.json'), JSON.stringify({ extras: [], auto: 222 }));
+  fs.writeFileSync(path.join(dir, 'ctrader-token.bin'), crypt.encrypt(JSON.stringify({ accessToken: 'T', refreshToken: 'R', expiresAt: Date.now() + 20 * 86400e3 })));
+  const S = createServer({ dir, crypt, WebSocketImpl: FakeWS, fetchImpl: noNet, log: () => {}, sync: false }); S.broker.setApp('id1', 'sekret'); S.start();
+  await wait(() => S.broker.state === 'live'); await new Promise(r => setTimeout(r, 300));
+  assert.strictEqual(S.trader.status().settings.enabled, false);
+  S.stop();
+});

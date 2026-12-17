@@ -53,12 +53,17 @@ function createServer({ dir, crypt, WebSocketImpl = globalThis.WebSocket, fetchI
     const a = broker.account, s = trader.status().settings;
     if (a && a.isLive && s.enabled) { trader.setSettings({ enabled: false }); note('Handel wyłączony', `Konto ${a.login} jest LIVE. Na serwerze handel działa tylko na demo.`); }
   }
-  // po przełączeniu konta z aplikacji automat wraca, gdy serwer połączy się z nowym kontem demo
+  // włączony automat serwer pamięta w serwer.json (cfg.auto = id konta demo): wraca po restarcie usługi, aktualizacji i ponownym logowaniu.
+  // Czyszczą go: sgfx automat off, STOP, wylogowanie i ręczna zmiana konta. Konto live nigdy (liveGuard + warunek niżej).
+  const remember = id => { if ((cfg.auto || null) !== (id || null)) { cfg.auto = id || null; save(); } };
+  R.reAuto = cfg.auto || null; R.reWhy = 'Po restarcie usługi';
+  // po przełączeniu konta z aplikacji (albo po restarcie / logowaniu) automat wraca, gdy serwer połączy się z tym kontem demo
   function reAuto() {
     const a = broker.account; if (!R.reAuto || !a || a.id !== R.reAuto || !broker.connected()) return;
     R.reAuto = null; if (a.isLive) return;
+    const s = trader.status().settings; if (s.enabled && s.exec === 'auto') return;
     const r = trader.setSettings({ enabled: true, exec: 'auto' });
-    if (r && r.ok) note('Automat włączony', `Po zmianie konta: demo ${a.login}.`);
+    if (r && r.ok) note('Automat włączony', `${R.reWhy || 'Po zmianie konta'}: demo ${a.login}.`);
   }
 
   broker.on('status', s => { page && page.emit({ type: 'status', ...s }); liveGuard(); reAuto(); pushTrade(); if (s.state !== R.lastState) { R.lastState = s.state; log(`cTrader: ${s.state}${s.text ? ' — ' + s.text : ''}`); } });
@@ -124,13 +129,13 @@ function createServer({ dir, crypt, WebSocketImpl = globalThis.WebSocket, fetchI
       case 'keys': { const r = broker.setApp(a.id, a.secret); if (r.ok) log('Zapisano Client ID i Client Secret.'); return r; }
       case 'login': {
         if (!broker.app()) return ERR('Najpierw zapisz Client ID i Client Secret: sgfx klucze');
-        R.loginUrl = null; R.loginErr = null;
+        R.loginUrl = null; R.loginErr = null; if (cfg.auto) { R.reAuto = cfg.auto; R.reWhy = 'Po ponownym logowaniu'; }
         broker.login().then(r => { if (r && r.error) R.loginErr = r.error; }).catch(e => { R.loginErr = e.message; });
         for (let i = 0; i < 50 && !R.loginUrl && !R.loginErr; i++) await new Promise(r => setTimeout(r, 100));
         return R.loginErr ? ERR(R.loginErr) : { ok: true, url: R.loginUrl };
       }
       case 'login-state': return { ok: true, state: broker.state, text: broker.text, error: R.loginErr, account: broker.status().account };
-      case 'logout': await trader.kill({ close: false }); broker.logout(); return { ok: true };
+      case 'logout': remember(null); await trader.kill({ close: false }); broker.logout(); return { ok: true };
       case 'accounts': return { ok: true, accounts: broker.status().accounts, current: broker.account ? broker.account.id : null };
       case 'account': {
         // a.keep = wywołanie z aplikacji na Macu (synchronizacja konta): automat, jeśli był włączony, wraca po połączeniu z nowym kontem
@@ -139,20 +144,20 @@ function createServer({ dir, crypt, WebSocketImpl = globalThis.WebSocket, fetchI
         if (x.isLive) return ERR('Na serwerze handel działa tylko na koncie demo. Konto live wymaga osobnej decyzji.');
         if (broker.account && broker.account.id === x.id) return { ok: true, same: true, login: x.login };
         const wasOn = !!trader.status().settings.enabled;
-        trader.setSettings({ enabled: false }); R.reAuto = a.keep && wasOn ? x.id : null;
+        trader.setSettings({ enabled: false }); R.reAuto = a.keep && wasOn ? x.id : null; R.reWhy = 'Po zmianie konta'; remember(R.reAuto);
         note('Zmiana konta', `Demo ${x.login}${a.keep ? ' (z aplikacji)' : ''}.${R.reAuto ? ' Automat wróci po połączeniu.' : ''}`);
         broker.setAccount(x.id); return { ok: true, login: x.login, auto: !!R.reAuto };
       }
       case 'auto': {
-        if (a.on === false) { const r = trader.setSettings({ enabled: false }); pushTrade(); return r; }
+        if (a.on === false) { remember(null); R.reAuto = null; const r = trader.setSettings({ enabled: false }); pushTrade(); return r; }
         const acc = broker.account;
         if (!broker.connected() || !acc) return ERR('Brak połączenia z kontem cTrader. Sprawdź: sgfx status');
         if (acc.isLive) return ERR('Na serwerze automat działa tylko na koncie demo.');
         const r = trader.setSettings({ enabled: true, exec: 'auto' });
-        if (r && r.ok) note('Automat włączony', `Konto demo ${acc.login}. Ryzyko ${r.settings.riskPct}% na transakcję, dzienna strata ${r.settings.dailyLossPct}%, maks. ${r.settings.maxOpen} pozycji.`);
+        if (r && r.ok) { remember(acc.id); note('Automat włączony', `Konto demo ${acc.login}. Ryzyko ${r.settings.riskPct}% na transakcję, dzienna strata ${r.settings.dailyLossPct}%, maks. ${r.settings.maxOpen} pozycji. Wróci sam po restarcie usługi.`); }
         pushTrade(); return r;
       }
-      case 'kill': await trader.kill({ close: !!a.close }); pushTrade(); note('STOP', a.close ? 'Handel wyłączony, pozycje aplikacji zamknięte.' : 'Handel wyłączony. Pozycje zostają z SL/TP u brokera.'); return { ok: true };
+      case 'kill': remember(null); R.reAuto = null; await trader.kill({ close: !!a.close }); pushTrade(); note('STOP', a.close ? 'Handel wyłączony, pozycje aplikacji zamknięte.' : 'Handel wyłączony. Pozycje zostają z SL/TP u brokera.'); return { ok: true };
       case 'set': {
         const allowed = ['riskPct', 'dailyLossPct', 'maxOpen', 'maxLeverage', 'minConf', 'maxSlipPips', 'trailOn', 'trailBeR', 'trailAtr', 'useH4', 'source'];
         if (!allowed.includes(a.key)) return ERR('Dozwolone: ' + allowed.join(', '));
