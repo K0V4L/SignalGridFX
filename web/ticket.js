@@ -49,13 +49,12 @@
     const T = window.SG_TRADE_ST || {}, a = SIM.asset(sym);
     if (!window.fx) return 'Zlecenia działają tylko w aplikacji macOS po zalogowaniu do cTradera.';
     if (SIM.mode !== 'live') return 'Teraz działa symulacja — zlecenia tylko na prawdziwych cenach z cTradera.';
-    if (!T.enabled) return 'Handel wyłączony — włącz: menu Handel → Handel włączony.';
     if (T.halted) return 'Dzienny limit straty — blokada do północy.';
     if (!a || !a.open) return `${sym}: rynek zamknięty.`;
     if (a.muted) return `${sym}: wyciszony (${a.muted.title}).`;
     const p = ((SIM.W && SIM.W.connected && SIM.W.positions) || []).find(x => x.sym === sym);
     if (p) return `${sym}: pozycja ${pl(p.side)} już otwarta (zamknij ją na wykresie ✕).`;
-    if (T.open >= T.maxOpen) return `Otwartych pozycji ${T.open}/${T.maxOpen} — zamknij którąś.`;
+    if (T.enabled && T.open >= T.maxOpen) return `Otwartych pozycji ${T.open}/${T.maxOpen} — zamknij którąś.`;
     return '';
   }
   function upd() {

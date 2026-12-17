@@ -82,7 +82,21 @@ test('ręcznie z Kwotowań: zawsze z potwierdzeniem (także w automacie), bez fi
   // odmowa w okienku = brak zlecenia
   const B2 = stub(), T2 = createTrader({ dir: fs.mkdtempSync(path.join(os.tmpdir(), 'sgfx-man-')), broker: B2, now: () => B2.clock.get(), confirm: async () => false });
   T2.setSettings({ enabled: true }); assert.strictEqual((await T2.onSignal(paSig({ src: 'manual' }))).skip, 'nie potwierdzono'); assert.strictEqual(B2.positions.length, 0);
-  // handel wyłączony: brak zlecenia
-  const B3 = stub(), T3 = createTrader({ dir: fs.mkdtempSync(path.join(os.tmpdir(), 'sgfx-man-')), broker: B3, now: () => B3.clock.get(), confirm: async () => true });
-  assert.strictEqual((await T3.onSignal(paSig({ src: 'manual' }))).skip, 'handel wyłączony');
+  // handel aplikacji wyłączony (np. handluje serwer VPS): zlecenie ręczne z potwierdzeniem, osobna etykieta SGFX-M, bez trailingu i zarządzania
+  let asked3 = 0;
+  const B3 = stub(), T3 = createTrader({ dir: fs.mkdtempSync(path.join(os.tmpdir(), 'sgfx-man-')), broker: B3, now: () => B3.clock.get(), confirm: async () => { asked3++; return true; } });
+  B3.positions.push({ id: 9, sym: 'EUR/USD', side: 'SELL', units: 1000, price: 1.1, sl: 1.11, tp: 1.09, label: 'SGFX', comment: 'SGFX VPS 7' }); // pozycja serwera na tej samej parze
+  const r3 = await T3.onSignal(paSig({ src: 'manual', pa: undefined, riskMult: undefined }));
+  assert.ok(r3.ok, JSON.stringify(r3)); assert.strictEqual(asked3, 1);
+  const m3 = B3.positions.find(p => p.label === 'SGFX-M'); assert.ok(m3, 'etykieta SGFX-M');
+  assert.ok(!T3._st().trail[m3.id] && !T3._st().pa[m3.id], 'bez trailingu i zarządzania');
+  assert.ok(!T3.status().positions.some(p => p.id === m3.id), 'nie jest pozycją handlu aplikacji (limity, zamiana)');
+  assert.deepStrictEqual(T3.wallet().positions.map(p => p.by).sort(), ['aplikacja (ręcznie)', 'serwer']);
+  assert.strictEqual(T3.status().settings.enabled, false, 'handel aplikacji dalej wyłączony');
+  assert.match((await T3.onSignal(paSig({ src: 'manual', pa: undefined, riskMult: undefined }))).skip, /ręczn/, 'druga ręczna na tej samej parze');
+  // sygnał strategii albo sieci przy wyłączonym handlu: nadal nic
+  assert.strictEqual((await T3.onSignal(paSig())).skip, 'handel wyłączony');
+  // serwer (origin VPS) nie przyjmuje zleceń ręcznych przy wyłączonym handlu
+  const B4 = stub(), T4 = createTrader({ dir: fs.mkdtempSync(path.join(os.tmpdir(), 'sgfx-man-')), broker: B4, origin: 'VPS', now: () => B4.clock.get(), confirm: async () => true });
+  assert.strictEqual((await T4.onSignal(paSig({ src: 'manual' }))).skip, 'handel wyłączony');
 });
