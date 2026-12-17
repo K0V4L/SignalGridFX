@@ -72,3 +72,20 @@ test('różnice limitów i opis w powiadomieniu', () => {
   assert.strictEqual(describe('konto 123 auto'), 'konto → 123');
   assert.strictEqual(describe('strategia pa'), 'strategia → pa');
 });
+
+test('stan serwera z sgfx status; automat on/off przez ssh', async () => {
+  const { parseStatus } = require('../vps');
+  const out = 'cTrader:     live\nKonto:       demo 9046895 (IC Markets) · saldo 999.00 USD\nStrategia:   pa · harmonogram wyłączony\nHandel:      AUTOMAT włączony\nLimity:      ryzyko 1%';
+  assert.deepStrictEqual(parseStatus(out), { auto: true, enabled: true, halted: false, account: 'demo 9046895', strategy: 'pa', connected: true });
+  assert.strictEqual(parseStatus(out.replace('AUTOMAT włączony', 'wyłączony')).auto, false);
+  let auto = false; const calls = [];
+  const V = createVpsSync({ getCfg: () => ({ target: 'u@h', port: 22 }), execFileImpl: (b, a, o, cb) => { const c = a.slice(10); calls.push(c.join(' '));
+    if (c[0] === 'automat') { auto = c[1] === 'on'; return cb(null, 'Automat włączony na koncie demo.', ''); }
+    cb(null, out.replace('AUTOMAT włączony', auto ? 'AUTOMAT włączony' : 'wyłączony'), ''); } });
+  assert.strictEqual((await V.status()).auto, false);
+  const r = await V.auto(true);
+  assert.ok(r.ok); assert.strictEqual(r.state.auto, true);
+  assert.deepStrictEqual(calls, ['status', 'automat on', 'status']);
+  const off = createVpsSync({ getCfg: () => ({ target: '' }), execFileImpl: () => { throw new Error('nie wolno'); } });
+  assert.strictEqual(await off.status(), null); assert.ok((await off.auto(true)).error);
+});

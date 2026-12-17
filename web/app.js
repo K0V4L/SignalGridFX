@@ -54,6 +54,7 @@
       if (m.type === 'backtest') return BTVIEW.set(m.data);
       if (m.type === 'update') return window.SG_UPD && SG_UPD(m.k, m.text, m.ms);
       if (m.type === 'trade') return window.SG_TRADE && SG_TRADE(m.data);
+      if (m.type === 'vps') return window.SG_VPS && SG_VPS(m.data);
       if (m.type === 'wallet') { SIM.W = m.data; SIM.emit('wallet', m.data); return window.SG_WALLET && SG_WALLET(m.data); }
       if (m.type === 'orders') return window.SG_ORDERS && SG_ORDERS(m.list);
       if (m.type === 'sigres') return SIM.emit('sigres', m);
@@ -112,6 +113,26 @@ window.SG_UPD = (k, t, ms) => { const e = document.getElementById('upd'); if (!e
   };
   el.addEventListener('click', e => { if (!window.fx) return; if (e.target.id === 'tradestop') { e.stopPropagation(); window.fx.cmd('kill'); } else window.fx.cmd('trade-open'); });
   el.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target === el && window.fx) window.fx.cmd('trade-open'); });
+}
+// przycisk „Serwer” na belce (prośba użytkownika 17.12.2026): automat na serwerze VPS on/off przez SSH (`sgfx automat`);
+// widoczny tylko, gdy w oknie Handel (⌥⌘T, sekcja 4) jest adres serwera. Stan odświeżany co minutę.
+{
+  const b = document.getElementById('vpsbtn'); let last = {};
+  const paint = () => { const v = last; b.hidden = !v.configured; if (!v.configured) return;
+    b.classList.toggle('on', !!v.auto); b.classList.toggle('err', !!v.error); b.setAttribute('aria-pressed', !!v.auto);
+    b.textContent = v.busy ? '… Serwer' : v.error ? '⚠︎ Serwer' : v.t == null ? '○ Serwer …' : (v.auto ? '● Serwer' : '○ Serwer') + (v.halted ? ' · blokada' : '');
+    b.title = v.error ? `Serwer VPS: ${v.error}. Kliknij, aby spróbować ponownie.` : v.t == null ? 'Serwer VPS: sprawdzam stan…'
+      : `Serwer VPS: automat ${v.auto ? 'włączony' : 'wyłączony'}${v.account ? ' · ' + v.account : ''}${v.strategy ? ' · strategia ' + v.strategy : ''}${v.halted ? ' · blokada dziennej straty' : ''}. Stan z ${new Date(v.t).toLocaleTimeString('pl-PL')}. Kliknij, aby ${v.auto ? 'wyłączyć' : 'włączyć'} automat na serwerze.`;
+    b.disabled = !!v.busy || !window.fx; };
+  window.SG_VPS = v => { last = v || {}; paint(); };
+  b.addEventListener('click', async () => {
+    if (b.disabled) return;
+    try { const r = await window.fx.cmd('vps-auto') || {};
+      if (r.error && r.error !== 'Anulowano.') window.SG_UPD && SG_UPD('err', 'Serwer VPS: ' + r.error, 10000);
+      else if (r.ok) window.SG_UPD && SG_UPD(r.on ? 'ok' : 'info', r.on ? 'Automat na serwerze włączony.' : 'Automat na serwerze wyłączony.', 5000);
+    } catch (e) { window.SG_UPD && SG_UPD('err', String(e && e.message || e), 10000); }
+  });
+  paint();
 }
 // przycisk „Automat” na belce (prośba użytkownika 16.12.2026): włącza / wyłącza handel automatyczny bez menu Handel
 {

@@ -81,7 +81,32 @@ function createVpsSync({ getCfg, execFileImpl = execFile, log = () => {}, onResu
     return true;
   };
   V.test = () => run(['status']);
+  // stan automatu na serwerze (przycisk „Serwer” na belce, prośba użytkownika 17.12.2026) — z wyjścia `sgfx status`
+  V.serverState = null;
+  V.status = async () => {
+    if (!V.enabled()) { V.serverState = null; return null; }
+    const r = await run(['status'], 15000);
+    V.serverState = r.ok ? { t: Date.now(), ...parseStatus(r.out) } : { t: Date.now(), error: r.error };
+    return V.serverState;
+  };
+  // włącza / wyłącza automat na serwerze (`sgfx automat on|off`), potem odświeża stan
+  V.auto = async on => {
+    if (!V.enabled()) return { error: 'Najpierw podaj adres serwera (⌥⌘T, sekcja 4).' };
+    const r = await run(['automat', on ? 'on' : 'off']);
+    V.last = { t: Date.now(), cmd: 'automat ' + (on ? 'on' : 'off'), ok: !!r.ok, text: r.ok ? (r.out.split('\n')[0] || 'OK') : r.error };
+    log(`VPS: sgfx automat ${on ? 'on' : 'off'} → ${V.last.ok ? 'OK' : 'błąd: ' + V.last.text}`);
+    await V.status();
+    return r.ok ? { ok: true, on: !!on, state: V.serverState } : { error: r.error, state: V.serverState };
+  };
   return V;
+}
+
+// z tekstu `sgfx status` (server/sgfx.js, printStatus): czy automat działa, blokada, konto, strategia
+function parseStatus(out) {
+  const line = k => { const m = new RegExp('^' + k + ':\\s*(.*)$', 'm').exec(String(out || '')); return m ? m[1].trim() : ''; };
+  const h = line('Handel'), konto = line('Konto'), strat = line('Strategia');
+  return { auto: /^AUTOMAT włączony/.test(h), enabled: !!h && !/^wyłączony/.test(h), halted: /BLOKADA/.test(h),
+    account: (/(demo|LIVE) (\d+)/.exec(konto) || [])[0] || '', strategy: (strat.split(' ·')[0] || '').replace('–', ''), connected: /^live/.test(line('cTrader')) };
 }
 
 // czytelny opis polecenia do powiadomienia w aplikacji
@@ -91,7 +116,8 @@ function describe(cmd) {
   const m = /^ustaw (\w+) (\S+)$/.exec(cmd || '');
   if (m && LIMIT_NAMES[m[1]]) { const [n, u] = LIMIT_NAMES[m[1]], v = m[2] === 'on' ? 'tak' : m[2] === 'off' ? 'nie' : m[2] === 'net' ? 'sieć decyzyjna' : m[2] === 'strat' ? 'sygnały strategii' : m[2].replace('.', ',');
     return n.endsWith(':') ? n + v : `${n} → ${v}${u}`; }
+  if (/^automat (on|off)$/.test(cmd)) return cmd.endsWith('on') ? 'automat włączony' : 'automat wyłączony';
   return String(cmd || '').replace('strategia ', 'strategia → ').replace('harmonogram ', 'harmonogram → ').replace(/^konto (\d+) auto$/, 'konto → $1');
 }
 
-module.exports = { createVpsSync, normCfg, limitDiff, LIMIT_KEYS, describe };
+module.exports = { createVpsSync, normCfg, limitDiff, LIMIT_KEYS, describe, parseStatus };
