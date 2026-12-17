@@ -12,7 +12,7 @@ const { runBacktest } = require('./backtest-run');
 const STRAT = require('./shared/strategies.js');
 const SCHED = require('./shared/schedule.js');
 const SLTP = require('./shared/sltp.js');
-const { createVpsSync, normCfg: vpsNorm } = require('./vps');
+const { createVpsSync, normCfg: vpsNorm, limitDiff, LIMIT_KEYS, describe: vpsDescribe } = require('./vps');
 
 const cfgFile = () => path.join(app.getPath('userData'), 'ustawienia.json');
 let cfg = { bounds: { width: 1600, height: 1000 }, source: 'ctrader', notify: true, minConf: 0.6, autoUpdate: true };
@@ -40,7 +40,7 @@ function setSource(id) { cfg.source = id; save(); load(); buildMenu(); }
 
 // ===== serwer VPS: ręczna zmiana strategii i harmonogramu idzie też na serwer (macos/vps.js) =====
 const vps = createVpsSync({ getCfg: () => cfg.vps, log,
-  onResult: r => { if (!r.ok && /^konto /.test(r.cmd)) vpsAccId = null; /* ponowi przy następnym połączeniu */ if (tradeWin) tradeWin.webContents.send('sg:vps', vpsState()); if (!r.ok) toPage({ type: 'update', k: 'err', text: 'Serwer VPS: ' + r.text, ms: 12000 }); else toPage({ type: 'update', k: 'ok', text: 'Serwer VPS: ' + r.cmd.replace('strategia ', 'strategia → ').replace('harmonogram ', 'harmonogram → ').replace(/^konto (\d+) auto$/, 'konto → $1'), ms: 4000 }); } });
+  onResult: r => { if (!r.ok && /^konto /.test(r.cmd)) vpsAccId = null; /* ponowi przy następnym połączeniu */ if (tradeWin) tradeWin.webContents.send('sg:vps', vpsState()); if (!r.ok) toPage({ type: 'update', k: 'err', text: 'Serwer VPS: ' + r.text, ms: 12000 }); else toPage({ type: 'update', k: 'ok', text: 'Serwer VPS: ' + vpsDescribe(r.cmd), ms: 4000 }); } });
 // konto wybrane w aplikacji idzie na serwer (prośba użytkownika 17.12.2026); wysyłane tylko przy zmianie (i raz po starcie aplikacji)
 let vpsAccId = null;
 function vpsAccount(force) { const a = broker && broker.account; if (!a || (!force && a.id === vpsAccId)) return; if (vps.account(a.id)) vpsAccId = a.id; }
@@ -119,14 +119,20 @@ async function setTrade(patch) {
       message: a.isLive ? 'Włączyć handel prawdziwymi pieniędzmi?' : autoNow ? 'Włączyć handel automatyczny na koncie demo?' : 'Włączyć handel na koncie demo?',
       detail: `Konto ${a.isLive ? 'LIVE' : 'demo'} ${a.login}. ${autoNow && !a.isLive ? 'Zlecenia rynkowe będą składane bez pytania przy każdym wejściu spełniającym warunki (źródło: ' + (cur.settings.source === 'net' ? 'sieć decyzyjna, werdykt ALERT' : 'sygnały strategii') + '). Przy pełnym limicie pozycji słabsza pozycja może zostać zamknięta na rzecz silniejszego sygnału.' : 'Start w trybie z potwierdzeniem każdego zlecenia.'} Ryzyko ${cur.settings.riskPct}% salda na transakcję, dzienny limit straty ${cur.settings.dailyLossPct}%, maks. pozycji: ${cur.settings.maxOpen}, dźwignia do 1:${cur.settings.maxLeverage}. Trailing stop: ${cur.settings.trailOn ? `włączony (break-even po ${cur.settings.trailBeR} × SL, potem ${cur.settings.trailAtr} × ATR za ceną)` : 'wyłączony'}. Wyłącznik awaryjny: ⌥⌘K.\n\nReguły sygnałów nie mają potwierdzonej przewagi. To nie jest porada inwestycyjna.` });
     if (r.response !== 0) return { error: 'Anulowano.' };
-    if (autoNow && !a.isLive) { const res = trader.setSettings(patch); pushTrade(); return res; } // jedno okienko zamiast dwóch
+    if (autoNow && !a.isLive) return applyTrade(patch); // jedno okienko zamiast dwóch
   }
   if (autoNow) {
     const r = await dialog.showMessageBox(tradeWin || win, { type: 'warning', buttons: ['Włącz automat', 'Anuluj'], defaultId: 1, cancelId: 1,
       message: `Włączyć automat${a && a.isLive ? ' na koncie LIVE' : ''}?`, detail: `Zlecenia będą składane bez pytania przy każdym sygnale spełniającym warunki. Limity zostają: ryzyko ${cur.settings.riskPct}%, dzienna strata ${cur.settings.dailyLossPct}%, maks. pozycji: ${cur.settings.maxOpen}, dźwignia do 1:${cur.settings.maxLeverage}. Wyłącznik awaryjny: ⌥⌘K.` });
     if (r.response !== 0) return { error: 'Anulowano.' };
   }
-  const res = trader.setSettings(patch); pushTrade(); return res;
+  return applyTrade(patch);
+}
+// zapis ustawień; zmienione limity (ryzyko, dzienna strata, maks. pozycji, dźwignia, trailing…) idą też na serwer VPS
+function applyTrade(patch) {
+  const before = { ...trader.status().settings }, res = trader.setSettings(patch); pushTrade();
+  if (res && res.ok) { const d = limitDiff(before, res.settings); if (Object.keys(d).length) vps.limits(d); }
+  return res;
 }
 async function emergencyStop() {
   if (!trader) return;
@@ -331,7 +337,7 @@ ipcMain.handle('sg:ct:logout', e => { if (!fromTradeWin(e)) return null; trader.
 ipcMain.handle('sg:vps:get', e => fromTradeWin(e) ? vpsState() : null);
 ipcMain.handle('sg:vps:set', (e, target, port) => { if (!fromTradeWin(e)) return null; try { cfg.vps = vpsNorm({ target, port }); save(); return { ok: true, ...vpsState() }; } catch (err) { return { error: err.message }; } });
 ipcMain.handle('sg:vps:test', async e => { if (!fromTradeWin(e)) return null; const r = await vps.test(); return r.ok ? { ok: true, out: r.out.split('\n').slice(0, 6).join('\n') } : { error: r.error }; });
-ipcMain.handle('sg:vps:push', e => { if (!fromTradeWin(e)) return null; if (!vps.enabled()) return { error: 'Najpierw zapisz adres serwera.' }; vps.strategy(cfg.strategy || STRAT.DEFAULT); vps.schedule(cfg.schedule !== false); vpsAccount(true); return { ok: true }; });
+ipcMain.handle('sg:vps:push', e => { if (!fromTradeWin(e)) return null; if (!vps.enabled()) return { error: 'Najpierw zapisz adres serwera.' }; vps.strategy(cfg.strategy || STRAT.DEFAULT); vps.schedule(cfg.schedule !== false); vpsAccount(true); if (trader) { const st = trader.status().settings; vps.limits(Object.fromEntries(LIMIT_KEYS.map(k => [k, st[k]]))); } return { ok: true }; });
 ipcMain.handle('sg:ct:account', (e, id) => { if (!fromTradeWin(e)) return null; trader.setSettings({ enabled: false }); broker.setAccount(id); return { ok: true }; });
 
 // dashboard

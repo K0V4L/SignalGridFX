@@ -95,6 +95,11 @@ harmonogramu może od razu przełączać to samo na serwerze. Aplikacja wysyła 
 `sgfx strategia <id>` albo `sgfx harmonogram on|off`. Przełączeń z harmonogramu nie wysyła, bo serwer ma ten sam harmonogram
 i przełącza się sam o tej samej porze. Serwer nie otwiera żadnego nowego portu.
 
+Limity zapisane w aplikacji (okno ⌥⌘T, sekcja limitów: ryzyko, dzienna strata, maks. pozycji, dźwignia, min. pewność,
+maks. poślizg, trailing, filtr H4, źródło wejść) też idą na serwer, jako `sgfx ustaw <klucz> <wartość>` dla każdej zmienionej
+wartości. Przycisk „Wyślij strategię, konto i limity” wysyła wszystko naraz. Czas na potwierdzenie i „zlecenia ręczne bez
+potwierdzenia” zostają tylko na Macu (serwer nie ma okienek).
+
 Jednorazowo:
 1. Na Macu logowanie SSH kluczem, bez hasła (jeśli `ssh login@adres-vps` pyta o hasło):
    ```bash
