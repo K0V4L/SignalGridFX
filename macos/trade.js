@@ -22,6 +22,7 @@ function render(s) {
   const canAuto = ct.state === 'live' && a && !isLive;
   $('autoSw').checked = !!(st.enabled && st.exec === 'auto'); $('autoSw').disabled = !canAuto; $('autoRow').classList.toggle('off', !canAuto);
   $('autoNote').textContent = isLive ? 'na koncie LIVE: przez 5 potwierdzeń i listę poniżej' : canAuto ? 'konto demo · zlecenia bez pytania, limity zostają' : 'najpierw połącz konto demo';
+  $('manualNc').checked = !!st.manualNoConfirm; $('manualNc').disabled = !!isLive; $('ncRow').classList.toggle('off', !!isLive);
   $('enable').textContent = st.enabled ? 'Wyłącz handel' : 'Włącz handel'; $('enable').disabled = !st.enabled && ct.state !== 'live';
   $('exec').value = st.exec; $('exec').disabled = !st.enabled;
   $('trSt').innerHTML = st.enabled ? `<span class="${isLive ? 'd' : 'w'}">Włączony na koncie ${isLive ? 'LIVE' : 'demo'}</span>${s.asking ? ' · czeka na potwierdzenie' : ''}` : 'Wyłączony';
@@ -43,6 +44,7 @@ $('autoSw').onchange = async e => { const on = e.target.checked; const r = await
 $('exec').onchange = async e => { const r = await T.set({ exec: e.target.value }); if (r && r.error) msg(r.error, 9000); refresh(); };
 $('saveLim').onclick = async () => { const p = {}; for (const k of LIM) { const v = $(k).value; p[k] = k === 'useH4' || k === 'trailOn' ? v === '1' : k === 'minConf' ? Number(v) / 100 : k === 'source' ? v : Number(v); }
   formDirty = false; const r = await T.set(p); msg(r && r.error ? r.error : 'Limity zapisane.'); refresh(); };
+$('manualNc').onchange = async e => { const on = e.target.checked; const r = await T.set({ manualNoConfirm: on }); msg(r && r.error ? r.error : on ? 'Zlecenia ręczne bez potwierdzenia (konto demo).' : 'Zlecenia ręczne z potwierdzeniem.'); refresh(); };
 $('kill').onclick = () => T.kill();
 document.querySelectorAll('[data-url]').forEach(a => a.addEventListener('click', e => { e.preventDefault(); T.open(a.dataset.url); }));
 // serwer VPS (macos/vps.js)

@@ -182,7 +182,8 @@ async function closePositionFromChart(id) {
   const S = broker.symbols[p.sym], d = S && S.digits != null ? S.digits : 5, a = broker.account;
   const w = (trader.wallet().positions || []).find(x => x.id === p.id), ccy = broker.ccy || '';
   const pnl = w && w.pnl != null ? `\nWynik teraz: ${w.pnl >= 0 ? '+' : '−'}${Math.abs(w.pnl).toFixed(2)} ${ccy} (z prowizją i swapem; ostateczny zależy od ceny wykonania).` : '';
-  const r = await dialog.showMessageBox(win, { type: 'warning', buttons: ['Zamknij pozycję', 'Zostaw'], defaultId: 1, cancelId: 1,
+  // bez okienka, gdy włączono „zlecenia ręczne bez potwierdzenia” (tylko konto demo)
+  const r = trader.noAsk() ? { response: 0 } : await dialog.showMessageBox(win, { type: 'warning', buttons: ['Zamknij pozycję', 'Zostaw'], defaultId: 1, cancelId: 1,
     message: `${a && a.isLive ? '⚠︎ KONTO LIVE · ' : '[DEMO] '}Zamknąć pozycję ${p.sym} po cenie rynkowej?`,
     detail: `${posDesc(p, d)}${p.sl ? ' · SL ' + p.sl.toFixed(d) : ''}${p.tp ? ' · TP ' + p.tp.toFixed(d) : ''}${pnl}\n\nCała pozycja zostanie zamknięta u brokera. Tego nie da się cofnąć.` });
   if (r.response !== 0) return { error: 'Anulowano.' };

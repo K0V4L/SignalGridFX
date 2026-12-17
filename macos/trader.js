@@ -46,7 +46,7 @@ const LABEL = 'SGFX';
 // więc ani handel aplikacji, ani serwer (server/) nie liczą ich do limitów, nie zamieniają i nie prowadzą trailingiem — chronią je SL i TP u brokera.
 const LABEL_M = 'SGFX-M';
 const LIVE_LEV = 100;
-const DEF = { v: 4, source: 'net', enabled: false, exec: 'confirm', riskPct: 1, dailyLossPct: 5, maxOpen: 5, maxLeverage: 100, useH4: true, minConf: 0.6, confirmSec: 30, maxSlipPips: 3, accountId: null, trailOn: TRAIL.DEF.on, trailBeR: TRAIL.DEF.beR, trailAtr: TRAIL.DEF.atrK };
+const DEF = { v: 4, source: 'net', enabled: false, exec: 'confirm', riskPct: 1, dailyLossPct: 5, maxOpen: 5, maxLeverage: 100, useH4: true, minConf: 0.6, confirmSec: 30, maxSlipPips: 3, accountId: null, trailOn: TRAIL.DEF.on, trailBeR: TRAIL.DEF.beR, trailAtr: TRAIL.DEF.atrK, manualNoConfirm: false };
 const CAP = { riskPct: [0.05, 2], dailyLossPct: [0.5, 10], maxOpen: [1, 5], maxLeverage: [1, 100], minConf: [0, 0.99], confirmSec: [5, 120], maxSlipPips: [0.2, 20], trailBeR: TRAIL.CAP.beR, trailAtr: TRAIL.CAP.atrK };
 const GATE = { demoClosed: 10, confirmed: 5 };
 const ROT = { minEdge: 10, tie: 3, minHoldMin: 5, gapSec: 60 };
@@ -159,6 +159,8 @@ function createTrader({ dir, broker, origin = '', confirm = async () => false, n
     return { pick: weak[0], nv, tie: weak.length > 1 };
   }
 
+  // zlecenia ręczne bez okienka potwierdzenia (prośba użytkownika 17.12.2026): tylko na koncie demo; na live zawsze z potwierdzeniem
+  const noAsk = a => !!(st.settings.manualNoConfirm && a && !a.isLive);
   async function onSignal(sig) {
     const s = st.settings; if (!s.enabled) return sig.src === 'manual' && !origin ? manualOff(sig) : { skip: 'handel wyłączony' };
     if (dtStorageFault) return { skip: 'błąd zapisu lub odczytu stanu Daytradingu' };
@@ -211,7 +213,7 @@ function createTrader({ dir, broker, origin = '', confirm = async () => false, n
       const z = size(sig, rot ? rot.pick.p.id : null); if (z.error) return skip(z.error);
       const rotTxt = rot ? `${rot.pick.p.sym} ${rot.pick.p.side === 'BUY' ? 'KUP' : 'SPRZEDAJ'} (siła ${rot.pick.s}, wynik ${rot.pick.u >= 0 ? '+' : ''}${rot.pick.u.toFixed(2)} ${broker.ccy}${rot.tie ? ', najbardziej stratna z równie słabych' : ''}) → nowy sygnał siła ${rot.nv}` : '';
       const text = `${sig.side === 'BUY' ? 'Kupić' : 'Sprzedać'} ${sig.sym}: ${z.units.toLocaleString('pl-PL')} jedn. (ryzyko ok. ${z.riskAmt.toFixed(2)} ${broker.ccy}${sig.pa && sig.pa.grade ? `, Price Action ${sig.pa.grade} ${sig.pa.score} pkt${sig.riskMult < 1 ? ' — połowa ryzyka' : ''}` : ''}${sig.sx ? `, scalping ${sig.grade || ''}${sig.verdict != null ? ` ${sig.verdict} pkt` : ''}${sig.riskMult < 1 ? ' — połowa ryzyka' : ''}` : ''}${sig.dt ? `, Daytrading ${sig.dt.grade || ''}${sig.dt.score != null ? ` ${sig.dt.score} pkt` : ''}${sig.riskMult < 1 ? ' — połowa ryzyka' : ''}` : ''}, dźwignia ${z.lev.toFixed(1)}:1)?${rot ? ` Najpierw zamknę ${rotTxt}.` : ''}`;
-      if (s.exec !== 'auto' || manual) {
+      if ((s.exec !== 'auto' || manual) && !(manual && noAsk(a))) {
         asking = true; changed();
         let ok = false; try { ok = await confirm(sig, text, { ...s, isLive: a.isLive, units: z.units, ccy: broker.ccy, riskAmt: z.riskAmt }); } finally { asking = false; changed(); }
         if (!ok) return skip('nie potwierdzono');
@@ -312,9 +314,11 @@ function createTrader({ dir, broker, origin = '', confirm = async () => false, n
       if (drift() > s.maxSlipPips) return skip(`cena uciekła o ${drift().toFixed(1)} pips`);
       const z = size(sig); if (z.error) return skip(z.error);
       const text = `${sig.side === 'BUY' ? 'Kupić' : 'Sprzedać'} ${sig.sym}: ${z.units.toLocaleString('pl-PL')} jedn. (ryzyko ok. ${z.riskAmt.toFixed(2)} ${broker.ccy}, dźwignia ${z.lev.toFixed(1)}:1)? Handel aplikacji jest wyłączony: pozycję chronią tylko SL i TP u brokera (bez trailingu), serwer jej nie rusza.`;
+      if (!noAsk(a)) {
       asking = true; changed();
       let ok = false; try { ok = await confirm(sig, text, { ...s, isLive: a.isLive, units: z.units, ccy: broker.ccy, riskAmt: z.riskAmt }); } finally { asking = false; changed(); }
       if (!ok) return skip('nie potwierdzono');
+      }
       if (drift() > s.maxSlipPips) return skip(`po potwierdzeniu cena uciekła o ${drift().toFixed(1)} pips`);
       const slDist = Math.abs(sig.price - sig.sl), tpDist = Math.abs(sig.tp - sig.price);
       let pos;
@@ -549,6 +553,7 @@ function createTrader({ dir, broker, origin = '', confirm = async () => false, n
     for (const k of Object.keys(CAP)) if (patch[k] != null) { const v = Number(patch[k]); if (isFinite(v)) s[k] = Math.min(CAP[k][1], Math.max(CAP[k][0], v)); }
     if (patch.maxOpen != null) s.maxOpen = Math.round(s.maxOpen);
     if (patch.useH4 != null) s.useH4 = !!patch.useH4;
+    if (patch.manualNoConfirm != null && !!patch.manualNoConfirm !== !!s.manualNoConfirm) { s.manualNoConfirm = !!patch.manualNoConfirm; hist('ustawienia', s.manualNoConfirm ? 'Zlecenia ręczne bez potwierdzenia (tylko konto demo).' : 'Zlecenia ręczne z potwierdzeniem.'); }
     if (patch.source != null && SOURCES[patch.source] && patch.source !== s.source) { s.source = patch.source; hist('ustawienia', `Źródło wejść: ${SOURCES[s.source]}.`); }
     if (patch.trailOn != null && !!patch.trailOn !== s.trailOn) { s.trailOn = !!patch.trailOn; hist('ustawienia', s.trailOn ? 'Trailing stop włączony.' : 'Trailing stop wyłączony (SL otwartych pozycji zostaje tam, gdzie jest).'); }
     if (patch.enabled === true && !s.enabled) {
@@ -625,7 +630,7 @@ function createTrader({ dir, broker, origin = '', confirm = async () => false, n
       free: equity == null ? null : equity - margin, level: margin > 0 && equity != null ? equity / margin * 100 : null, leverage: broker.leverage || null,
       positions, missing, day: { pnl: d.pnl, limit: (st.day.startBalance || balance || 0) * st.settings.dailyLossPct / 100, halted: st.day.halted }, t: now() };
   }
-  return { onSignal, setSettings, kill, poll, expire, status, wallet, size, trailCfg, trailTick, paTick, paManage, sxManage, dtManage, dtTick, amendManual, trailActive, _st: () => st, LABEL, GATE };
+  return { onSignal, noAsk: () => noAsk(acct()), setSettings, kill, poll, expire, status, wallet, size, trailCfg, trailTick, paTick, paManage, sxManage, dtManage, dtTick, amendManual, trailActive, _st: () => st, LABEL, GATE };
 }
 
 module.exports = { createTrader, DEF, CAP, GATE, LABEL, LABEL_M, ROT, SOURCES, LIVE_LEV };
