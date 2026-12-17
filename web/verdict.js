@@ -13,7 +13,7 @@
    Sygnały strategii (reguła progu na zamkniętej świecy) liczą się dalej, ale domyślnie nie otwierają pozycji.
    PROFILE SIECI (prośba użytkownika 15.12.2026): sieć przełącza się razem z wybraną strategią (ręcznie albo z harmonogramu):
      Scalping M1 (specyfikacja użytkownika 16.12.2026, zastępuje Scalping M5 i M5 v2) → model dwuetapowy na zamkniętej świecy M1 (STRAT.sxState):
-       bramki 0/1 (główna para, spread ≤ 0,2 pips, ATR(14) ≥ 1,2 pips, bez danych makro ±5 min; bez limitu godzin) ×
+       bramki 0/1 (spread ≤ 0,2 pips, ATR(14) ≥ 1,2 pips, bez danych makro ±5 min; bez limitu godzin) ×
        macierz M1: struktura Price Action 35, kontekst VWAP+EMA21/200 25, wolumen+BB 20, momentum Stochastic(5,3,3) 20.
        Wejście na zamknięciu świecy od 70 pkt (połowa ryzyka), A+ od 85 (pełne); SL pod świecą sygnalną (min. 1,2 × ATR i 2,5 pips, maks. 5), TP lokalny szczyt (min. 1,5R).
        Wyjście: macierz STRAT.sxExit w handlu (macos/trader.js, zdarzenie 'sx-manage' z core.js).
@@ -83,7 +83,7 @@ const VERD = (() => {
     ag: { trend: { Kontekst: 1 }, poziomy: { 'Struktura PA': 1 }, rewersja: { Stochastic: 1 }, zmiennosc: { 'BB+wolumen': 1 }, tarcza: { Bramki: 1 }, przewaga: { 'R:R': 1 } },
     names: { trend: 'Kontekst', poziomy: 'Struktura', rewersja: 'Momentum', zmiennosc: 'Zmienność', tarcza: 'Bramki', przewaga: 'R:R' },
     roles: { trend: 'VWAP + EMA21/200 (M1): kierunek i nachylenie (25 pkt)', poziomy: 'Price Action: odbicie od wsparcia/EMA21 z objęciem lub pin barem (35 pkt)', rewersja: 'Stochastic(5,3,3): wyjście ze strefy 20/80 i przecięcie (20 pkt)',
-      zmiennosc: 'wolumen tickowy + Bollinger squeeze (20 pkt)', tarcza: 'bramki 0/1: główna para, spread ≤ 0,2 pips, ATR ≥ 1,2 pips, dane makro ±5 min', przewaga: 'R:R do lokalnego szczytu/dołka (min. 1:1,5)',
+      zmiennosc: 'wolumen tickowy + Bollinger squeeze (20 pkt)', tarcza: 'bramki 0/1: spread ≤ 0,2 pips, ATR ≥ 1,2 pips, dane makro ±5 min', przewaga: 'R:R do lokalnego szczytu/dołka (min. 1:1,5)',
       router: 'wynik = bramki × suma: 70–84 wejście z połową ryzyka, A+ ≥ 85 pełne ryzyko' },
     net: { maxCostShare: SXK.maxCostShare, freshSec: 30 },
     desc: 'bramki × macierz 35/25/20/20 na zamkniętej świecy M1, wejście od 70 pkt (połowa ryzyka), A+ od 85; SL pod świecą sygnalną (1,2 × ATR, 2,5–5 pips), TP lokalny szczyt (min. 1,5R); wyjście z macierzy: ≥ 75 całość, 50–74 połowa + stop na wejście' };
@@ -264,14 +264,14 @@ const VERD = (() => {
     if (prevDec !== o.decision && (o.decision === 'ALERT' || prevDec === 'ALERT')) push(S, { sym: a.sym, kind: o.decision, v, dir, text: `${o.decision} ${v} · ${dir > 0 ? 'KUP' : 'SPRZEDAJ'} · ${why}` });
     return o;
   }
-  // instrumenty dodatkowe (inne pary, surowce, indeksy) tylko w profilach Swing H4, Price Action i Daytrading (prośby użytkownika 16.12.2026)
-  const EXTRA_PROF = ['swing', 'pa', 'dt'];
+  // instrumenty dodatkowe (inne pary, surowce, indeksy) tylko w profilach Swing H4, Scalping M1, Price Action i Daytrading (prośby użytkownika 16–17.12.2026)
+  const EXTRA_PROF = ['swing', 'sx', 'pa', 'dt'];
   V.extraOk = () => EXTRA_PROF.includes(prof.id);
   function evalAsset(S, a) {
     if (a.extra && !EXTRA_PROF.includes(prof.id)) { const o = st(a.sym);
       o.verdict = 0; o.decision = 'POMIŃ'; o.agents = Object.fromEntries(AG.map(g => [g.id, 0]).concat([['router', 0]])); o.parts = {}; o.offProfile = true; o.probs = { tp: 0, sl: 0, none: 1 }; o.armed = false; o.grade = null;
       o.inputs = { sprR: 0, score: a.score, vscore: 0, x: {}, xTxt: {}, vwapVol: false, prof: prof.id };
-      o.reason = `${a.sym}: instrument dodatkowy — tylko w strategiach Swing H4, Price Action i Daytrading`; return o; }
+      o.reason = `${a.sym}: instrument dodatkowy — tylko w strategiach Swing H4, Scalping M1, Price Action i Daytrading`; return o; }
     st(a.sym).offProfile = false;
     if (prof.id === 'pa') return evalPA(S, a, st(a.sym));
     if (prof.id === 'sx') return evalSx(S, a, st(a.sym));

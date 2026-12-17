@@ -120,7 +120,7 @@ function createBroker({ dir, crypt, openExternal = () => {}, WebSocketImpl, fetc
     const tr = (await c.send(PT.TRADER_REQ, { ctidTraderAccountId: pick.id })).payload.trader || {};
     const assets = (await c.send(PT.ASSET_LIST_REQ, { ctidTraderAccountId: pick.id })).payload.asset || [];
     const dep = assets.find(a => num(a.assetId) === num(tr.depositAssetId)); B.ccy = dep ? (dep.displayName || dep.name) : null; setTrader(tr);
-    // 3) symbole: nasze 8 par po nazwie + instrumenty dodatkowe wybrane przez użytkownika (inne pary, surowce, indeksy — tylko Swing H4, PA i Daytrading)
+    // 3) symbole: nasze 8 par po nazwie + instrumenty dodatkowe wybrane przez użytkownika (inne pary, surowce, indeksy — tylko Swing H4, Scalping M1, PA i Daytrading)
     const list = (await c.send(PT.SYMBOLS_LIST_REQ, { ctidTraderAccountId: pick.id })).payload.symbol || [];
     const ids = []; B.symbols = {}; B.bySymId = {}; B.missing = [];
     const keyOf = x => FX.symKey(x.symbolName);
@@ -142,8 +142,8 @@ function createBroker({ dir, crypt, openExternal = () => {}, WebSocketImpl, fetc
     // 4) kwotowania na żywo
     await c.send(PT.SUBSCRIBE_SPOTS_REQ, { ctidTraderAccountId: pick.id, symbolId: ids });
     // 5) historia świec: interwał sygnałów, M1 (scalping), M5 (CPR w sieci), H4 (filtr) i D1 (otwarcie dnia)
-    // instrumenty dodatkowe: bez M1 i M5 (używają ich tylko scalping i CPR; mniej zapytań do cTradera)
-    for (const sym of Object.keys(B.symbols)) for (const [k, cnt] of [...new Set([tf, ...(B.symbols[sym].extra ? [] : ['M1', 'M5'])])].map(k => [k, KEEP(k)]).concat([['H4', 300], ['D1', 3]])) {
+    // instrumenty dodatkowe: z M1 (Scalping M1, od 17.12.2026), bez M5 (używa go tylko CPR; mniej zapytań do cTradera)
+    for (const sym of Object.keys(B.symbols)) for (const [k, cnt] of [...new Set([tf, 'M1', ...(B.symbols[sym].extra ? [] : ['M5'])])].map(k => [k, KEEP(k)]).concat([['H4', 300], ['D1', 3]])) {
       const bars = await B.history(sym, k, now() - TF_MS[k] * (k === 'D1' ? 5 : cnt * 1.6), now()); B.bars[sym + k] = closedOnly(bars, k).slice(-cnt); B.emit('bars', { sym, tf: k, bars: B.bars[sym + k] });
     }
     await B.reconcile().catch(() => {});
@@ -170,7 +170,7 @@ function createBroker({ dir, crypt, openExternal = () => {}, WebSocketImpl, fetc
       if (lastBarFetch[k] === boundary || now() - boundary < 2500) continue;
       lastBarFetch[k] = boundary;
       for (const sym of Object.keys(B.symbols)) {
-        if (B.symbols[sym].extra && k !== tf && (k === 'M1' || k === 'M5')) continue;
+        if (B.symbols[sym].extra && k !== tf && k === 'M5') continue;
         const fresh = closedOnly(await B.history(sym, k, boundary - TF_MS[k] * 4, now()), k), old = B.bars[sym + k] || [];
         const m = new Map(old.map(b => [b.t, b])); for (const b of fresh) m.set(b.t, b);
         B.bars[sym + k] = [...m.values()].sort((a, b) => a.t - b.t).slice(-KEEP(k));

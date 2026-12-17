@@ -9,7 +9,7 @@
    pozycja w przeciwną stronę, przycisk „zamknij …” tylko ją zamyka (fx.cmd('close-position'), też z potwierdzeniem) — nowej nie otwiera.
    Kliknięcie wiersza wybiera parę dla wykresu i panelu oceny.
    ＋ instrumenty (prośba użytkownika 16.12.2026): wybór instrumentów dodatkowych (inne pary walutowe, ropa WTI/Brent, gaz, srebro, indeksy)
-   z katalogu FX.EXTRA. Działają tylko w strategiach Swing H4, Price Action i Daytrading; w pozostałych wiersz pokazuje „tylko Swing H4 / PA / Daytrading”.
+   z katalogu FX.EXTRA. Działają tylko w strategiach Swing H4, Scalping M1, Price Action i Daytrading; w pozostałych wiersz pokazuje „tylko Swing / M1 / PA / DT”.
    Zapis: w aplikacji fx.cmd('set-extras') → proces główny łączy się ponownie z cTraderem i przeładowuje stronę; poza aplikacją localStorage. */
 {
   let root, rows = {}, last = 0;
@@ -46,7 +46,7 @@
   // werdykt sieci decyzyjnej aktywnej strategii
   function netState(sym) {
     const o = typeof VERD !== 'undefined' && VERD.by ? VERD.by[sym] : null;
-    if (o && o.offProfile) return [`<span class="m" title="${UI.esc(o.reason || '')}">tylko Swing / PA / DT</span>`, ''];
+    if (o && o.offProfile) return [`<span class="m" title="${UI.esc(o.reason || '')}">tylko Swing / M1 / PA / DT</span>`, ''];
     if (!o || !o.agents) return ['<span class="m">czeka</span>', ''];
     const up = o.dir > 0, side = up ? '▲ KUP' : '▼ SPRZ.', dec = o.decision, tip = UI.esc(`Sieć decyzyjna · ${VERD.profile().name}: ${dec === 'OBSERWUJ' ? '' : dec + ' '}${o.verdict} · ${up ? 'KUP' : 'SPRZEDAJ'} — ${o.reason || ''}`);
     const pos = posOf(sym), want = up ? 'BUY' : 'SELL', pl = s => s === 'BUY' ? 'KUP' : 'SPRZEDAJ';
@@ -87,7 +87,7 @@
       const st = SIM.mode === 'live' && !a.open ? ['<span class="m">zamknięty</span>', ''] : a.muted ? [`<span class="w" title="${UI.esc(a.muted.title)}">wyciszony</span>`, ''] : netState(a.sym);
       r.className = UI.focus === a.sym ? 'f' : '';
       // komórki tworzone raz i aktualizowane tylko przy zmianie — przycisk w kolumnie stan nie znika pod kursorem
-      const cells = [[`<span class="sym"><i style="background:${a.color}"></i>${a.sym}</span>`, '', a.extra ? `${a.label ? a.label + ' · ' : ''}instrument dodatkowy: sygnały tylko w strategiach Swing H4, Price Action i Daytrading` : ''], [UI.px(a, a.bid), ''], [UI.px(a, a.ask), ''],
+      const cells = [[`<span class="sym"><i style="background:${a.color}"></i>${a.sym}</span>`, '', a.extra ? `${a.label ? a.label + ' · ' : ''}instrument dodatkowy: sygnały tylko w strategiach Swing H4, Scalping M1, Price Action i Daytrading` : ''], [UI.px(a, a.bid), ''], [UI.px(a, a.ask), ''],
         [a.spread.toFixed(1).replace('.', ','), a.spread > FX.pair(a.sym).spread * 3 ? 'w' : ''], [UI.pips(ch), ch >= 0 ? 'u' : 'd'],
         [`<span class="bar"><s></s><b style="${sc >= 0 ? 'left:50%' : 'right:50%'};width:${w}%;background:${sc >= 0 ? C.buy : C.sell}"></b></span>`, '', `ocena ${sc.toFixed(2)} (próg ±${FX.CFG.threshold})`],
         [a.trend ? (a.trend.up ? '▲' : '▼') : '?', a.trend ? (a.trend.up ? 'u' : 'd') : 'm']];
@@ -131,16 +131,16 @@
     bg.addEventListener('click', e => { if (e.target === bg) close(); });
     const miss = () => new Set([...(SIM.missing || []), ...((SIM.conn && SIM.conn.missing) || [])]);
     const info = () => { const n = SIM.assets.filter(a => a.extra).length, m = miss();
-      bar.innerHTML = `<span>${FX.PAIRS.length} par${n ? ` + ${n} dodatkowych <span title="instrumenty dodatkowe działają tylko w strategiach Swing H4, Price Action i Daytrading">(Swing H4 / PA / Daytrading)</span>` : ''}${m.size ? ` · <span class="w" title="cTrader nie ma tych symboli na tym koncie">brak u brokera: ${UI.esc([...m].join(', '))}</span>` : ''}</span><button type="button" aria-haspopup="dialog">＋ instrumenty</button>`;
+      bar.innerHTML = `<span>${FX.PAIRS.length} par${n ? ` + ${n} dodatkowych <span title="instrumenty dodatkowe działają tylko w strategiach Swing H4, Scalping M1, Price Action i Daytrading">(Swing H4 / M1 / PA / Daytrading)</span>` : ''}${m.size ? ` · <span class="w" title="cTrader nie ma tych symboli na tym koncie">brak u brokera: ${UI.esc([...m].join(', '))}</span>` : ''}</span><button type="button" aria-haspopup="dialog">＋ instrumenty</button>`;
       const em = body.parentElement && body.parentElement.querySelector('header em'); if (em) em.textContent = `${FX.PAIRS.length + n} instr.`;
       bar.querySelector('button').onclick = open; };
     function open() {
       const on = new Set(SIM.extras || []), m = miss();
-      pk.innerHTML = `<h4>Instrumenty dodatkowe <small>tylko strategie Swing H4, Price Action i Daytrading</small></h4>` +
+      pk.innerHTML = `<h4>Instrumenty dodatkowe <small>tylko strategie Swing H4, Scalping M1, Price Action i Daytrading</small></h4>` +
         FX.GROUPS.map(g => { const list = FX.EXTRA.filter(p => (KIND[p.kind] || p.kind) === g.id); if (!list.length) return '';
           return `<div><h4>${UI.esc(g.name)} <small><button type="button" class="qx-all" data-all="${g.id}" style="font:inherit;background:none;border:0;color:var(--acc);cursor:pointer;padding:0">zaznacz wszystkie</button></small></h4><div class="g">` +
             list.map(p => `<label${m.has(p.sym) ? ' class="miss" title="cTrader nie ma tego symbolu na tym koncie"' : ''}><input type="checkbox" value="${UI.esc(p.sym)}" data-g="${g.id}"${on.has(p.sym) ? ' checked' : ''}><i style="background:${p.color}"></i>${UI.esc(p.sym)}${p.label ? ` <small>${UI.esc(p.label)}</small>` : ''}</label>`).join('') + '</div></div>'; }).join('') +
-        `<p>Podstawowe 8 par działa jak dotąd we wszystkich strategiach. Instrumenty dodatkowe dostają sygnały, werdykt sieci i handel tylko w Swing H4, Price Action i Daytrading (także z harmonogramu, gdy wybierze Swing H4). Zlecenie ręczne z panelu Handel działa na każdym. Wielkość pozycji liczona jest z ryzyka % i waluty kwotowania instrumentu (np. DAX w EUR).</p>` +
+        `<p>Podstawowe 8 par działa jak dotąd we wszystkich strategiach. Instrumenty dodatkowe dostają sygnały, werdykt sieci i handel tylko w Swing H4, Scalping M1, Price Action i Daytrading (także z harmonogramu, gdy wybierze Swing H4). Zlecenie ręczne z panelu Handel działa na każdym. Wielkość pozycji liczona jest z ryzyka % i waluty kwotowania instrumentu (np. DAX w EUR).</p>` +
         `<p>${window.fx ? 'Po zapisaniu aplikacja połączy się ponownie z cTraderem i przeładuje widok. Otwarte pozycje zostają u brokera z SL/TP.' : 'Poza aplikacją: dane symulowane, wybór zapamiętuje przeglądarka.'}</p>` +
         `<div class="qx-bt"><button type="button" class="qx-ok">Zapisz</button><button type="button" class="qx-cn">Anuluj</button><button type="button" class="qx-ln" data-none>wyczyść</button></div>`;
       bg.hidden = false; const f = pk.querySelector('input'); if (f) f.focus();

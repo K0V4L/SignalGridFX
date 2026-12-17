@@ -240,21 +240,24 @@ test('scalping: pozycje zamykane o 16:55 NY (5 min przed zamknięciem sesji), od
   assert.match(r3.skip, /5 min przed zamknięciem sesji NY/);
 });
 
-// ===== instrumenty dodatkowe (inne pary, surowce, indeksy): tylko Swing H4, Price Action i Daytrading (16.12.2026) =====
+// ===== instrumenty dodatkowe (inne pary, surowce, indeksy): tylko Swing H4, Scalping M1, Price Action i Daytrading (16–17.12.2026) =====
 function brokerX() { const B = stubBroker();
   B.symbols['DE40'] = { id: 60, digits: 2, pip: 1, minVolume: 100, stepVolume: 100, maxVolume: 1e9 }; B.bySymId[60] = 'DE40'; B.quotes['DE40'] = { bid: 20000, ask: 20001 };
   B.symbols['XTI/USD'] = { id: 61, digits: 2, pip: 0.01, minVolume: 100, stepVolume: 100, maxVolume: 1e9 }; B.bySymId[61] = 'XTI/USD'; B.quotes['XTI/USD'] = { bid: 70, ask: 70.03 };
   return B; }
 const sigX = (B, sym, o = {}) => { const q = B.quotes[sym], pip = B.symbols[sym].pip; return sig({ sym, price: q.ask, bid: q.bid, ask: q.ask, sl: q.ask - 50 * pip, tp: q.ask + 150 * pip, slPips: 50, tpPips: 150, ...o }); };
-test('instrumenty dodatkowe: sieć tylko w profilu Swing H4 / PA, sygnały strategii tylko grid / pa, ręcznie zawsze', async () => {
+test('instrumenty dodatkowe: sieć i sygnały strategii tylko w Swing H4 / Scalping M1 / PA / Daytrading, ręcznie zawsze', async () => {
   const B = brokerX(), T = mk(B); T.setSettings({ enabled: true, exec: 'auto' });
-  assert.match((await T.onSignal(sigX(B, 'DE40', { profile: 'sx' }))).skip, /tylko strategie Swing H4, Price Action i Daytrading/);
   assert.match((await T.onSignal(sigX(B, 'DE40', { profile: 'london' }))).skip, /tylko strategie Swing H4/);
   assert.ok(!/instrument dodatkowy/.test((await T.onSignal(sigX(B, 'XTI/USD', { profile: 'dt' }))).skip || ''), 'Daytrading obsługuje instrumenty dodatkowe');
   const r = await T.onSignal(sigX(B, 'DE40', { profile: 'swing' })); assert.ok(r.ok, JSON.stringify(r));
   // DAX kwotowany w EUR: ryzyko 1% z 10 000 USD = 100 USD; SL 50 pkt × 1 EUR/pkt × kurs EUR/USD
   const eur = 1.10001, units = B.orders[0].units; assert.ok(Math.abs(units * 50 * eur - 100) <= 50 * eur, 'wielkość z ryzyka w walucie konta: ' + units);
   T.setSettings({ source: 'strat' });
-  assert.match((await T.onSignal(sigX(B, 'XTI/USD', { src: undefined, strat: 'sx' }))).skip, /tylko strategie Swing H4/);
+  assert.match((await T.onSignal(sigX(B, 'XTI/USD', { src: undefined, strat: 'london' }))).skip, /tylko strategie Swing H4/);
   assert.ok((await T.onSignal(sigX(B, 'XTI/USD', { src: undefined, strat: 'pa' }))).ok);
+  // Scalping M1 bez ograniczenia par (17.12.2026): sieć i sygnały strategii także na instrumentach dodatkowych
+  const B2 = brokerX(), T2 = mk(B2); T2.setSettings({ enabled: true, exec: 'auto' });
+  const r2 = await T2.onSignal(sigX(B2, 'DE40', { profile: 'sx' })); assert.ok(!/instrument dodatkowy/.test(r2.skip || ''), JSON.stringify(r2));
+  T2.setSettings({ source: 'strat' }); const r3 = await T2.onSignal(sigX(B2, 'XTI/USD', { src: undefined, strat: 'sx' })); assert.ok(!/instrument dodatkowy/.test(r3.skip || ''), JSON.stringify(r3));
 });

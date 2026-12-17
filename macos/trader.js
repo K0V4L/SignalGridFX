@@ -164,8 +164,8 @@ function createTrader({ dir, broker, origin = '', confirm = async () => false, n
     if (!manual && src !== s.source) return { skip: `źródło wejść: ${SOURCES[s.source]}` }; // bez wpisu w dzienniku — to normalne
     const a = acct(), skip = why => { hist('pominięto', `${sig.side === 'BUY' ? 'KUP' : 'SPRZEDAJ'} ${sig.sym}: ${why}`); return { skip: why }; };
     if (!sig.live) return skip('sygnał z symulacji');
-    // instrumenty dodatkowe (inne pary, surowce, indeksy): tylko Swing H4, Price Action i Daytrading; zlecenie ręczne zawsze dozwolone
-    if (!manual && FX.isExtra(sig.sym) && !(src === 'net' ? ['swing', 'pa', 'dt'].includes(sig.profile) : STRAT.allows(sig.strat, sig.sym))) return skip('instrument dodatkowy: tylko strategie Swing H4, Price Action i Daytrading');
+    // instrumenty dodatkowe (inne pary, surowce, indeksy): tylko Swing H4, Scalping M1, Price Action i Daytrading; zlecenie ręczne zawsze dozwolone
+    if (!manual && FX.isExtra(sig.sym) && !(src === 'net' ? ['swing', 'sx', 'pa', 'dt'].includes(sig.profile) : STRAT.allows(sig.strat, sig.sym))) return skip('instrument dodatkowy: tylko strategie Swing H4, Scalping M1, Price Action i Daytrading');
     if (!broker.connected() || !a) return skip('brak połączenia z cTraderem');
     if (s.accountId !== a.id) return skip('zmieniono konto: włącz handel ponownie');
     if (sig.closed || !MARKET.isOpen(sig.sym, now())) return skip('rynek zamknięty');

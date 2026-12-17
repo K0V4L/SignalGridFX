@@ -64,8 +64,8 @@ test('wybicie londyńskie: za wąski albo za szeroki zakres nocy = brak sygnału
   assert.strictEqual(narrow.bars.map((_, i) => STRAT.prepare('london', narrow.bars)(i)).filter(Boolean).length, 0, 'za wąski względem ATR');
 });
 
-test('scalping M1: sygnały tylko na głównych parach, o każdej porze, od 70 pkt; SL 1,2×ATR i 2,5–5 pips, TP ≥ 1,5R', () => {
-  let n = 0; const hours = new Set();
+test('scalping M1: sygnały na wszystkich parach (bez ograniczenia par), o każdej porze, od 70 pkt; SL 1,2×ATR i 2,5–5 pips, TP ≥ 1,5R', () => {
+  let n = 0, nx = 0; const hours = new Set();
   for (const seed of [3, 4, 9]) {
     const bars = BT.synthBars('EUR/USD', 'M1', Date.UTC(2026, 1, 2), Date.UTC(2026, 1, 20), seed), at = STRAT.prepare('sx', bars, 'M1', { sym: 'EUR/USD' }), A = FX.atr(bars, 14);
     for (let i = 0; i < bars.length; i++) { const s = at(i); if (!s) continue; n++; hours.add(MARKET.local('Europe/Warsaw', bars[i].t).min / 60 | 0);
@@ -74,8 +74,9 @@ test('scalping M1: sygnały tylko na głównych parach, o każdej porze, od 70 p
       assert.ok(Math.abs(s.score) >= 0.7); assert.strictEqual(s.grade, Math.abs(s.score) >= 0.85 ? 'A+' : 'B'); assert.strictEqual(s.riskMult, s.grade === 'A+' ? 1 : 0.5);
       assert.strictEqual(s.exp, bars[i].t + 60e3 + 60 * 60e3); }
     const cross = BT.synthBars('EUR/JPY', 'M1', Date.UTC(2026, 1, 2), Date.UTC(2026, 1, 6), seed), atX = STRAT.prepare('sx', cross, 'M1', { sym: 'EUR/JPY' });
-    assert.strictEqual(cross.map((_, i) => atX(i)).filter(Boolean).length, 0, 'EUR/JPY to nie główna para');
+    nx += cross.map((_, i) => atX(i)).filter(Boolean).length;
   }
+  assert.ok(nx > 0, 'EUR/JPY też dostaje sygnały (prośba użytkownika 17.12.2026)');
   assert.ok(n >= 20, 'za mało sygnałów: ' + n); assert.ok(hours.size >= 8, 'sygnały o różnych porach dnia (bez limitu godzin): ' + [...hours]);
 });
 

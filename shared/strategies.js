@@ -34,7 +34,7 @@
   const LON = 'Europe/London';
   // ===== Scalping M1 (id sx): parametry ze specyfikacji użytkownika (16.12.2026); oznaczone „zał.” = moje założenia =====
   const SX = {
-    syms: ['EUR/USD', 'GBP/USD', 'USD/JPY', 'USD/CHF', 'AUD/USD', 'USD/CAD', 'NZD/USD'], // tylko główne pary (bez krzyżowych i złota)
+    // bez ograniczenia par (prośba użytkownika 17.12.2026): 8 par podstawowych + wybrane instrumenty dodatkowe; o wejściu decydują bramki spreadu i ATR
     maxSpread: 0.2, minAtrPips: 1.2, newsMin: 5,     // bramki M1: spread ≤ 0,2 pips, ATR(14) ≥ 1,2 pips, dane makro ±5 min (bez limitu godzin — decyzje użytkownika 16.12.2026)
     ema: [21, 200], stoch: [5, 3, 3], stLo: 20, stHi: 80, stMid: [30, 60], bb: [20, 2], atrN: 14,
     W: { ctx: 25, str: 35, mom: 20, vol: 20 }, entry: 70, aplus: 85, riskB: 0.5,                     // macierz wejścia M1 (użytkownik 16.12.2026: struktura 35, kontekst 25, wolumen/zmienność 20, momentum 20; części wag jak w pierwszej macierzy, zaokrąglone) i progi: 70–84 połowa ryzyka (0,5%), ≥ 85 A+ pełne (1%)
@@ -46,7 +46,7 @@
     X: { hard: 100, wick: 45, stoch: 30, decay: 25 }, exitFull: 75, exitHalf: 50, stExit: 85, wickPct: 0.6, wickLook: 5, decayBars: 4, // macierz wyjścia; brak ruchu: 4 świece M1 (użytkownik: 3–5 min)
     holdMin: 60, minVwapMin: 60, maxCostShare: null, lookback: 1500 // zał.: awaryjne wyjście po 60 min; VWAP od 1 h dnia handlowego; bramka kosztów = tylko spread i ATR (spec. użytkownika; prowizja ~0,7 pips to 14–28% SL); 1500 × M1 = 25 h (cały dzień dla VWAP)
   };
-  const SX_DESC = 'Interwał M1. Tylko główne pary, o każdej porze (bez limitu godzin), spread ≤ 0,2 pips, ATR(14) ≥ 1,2 pips, bez wejść ±5 min od ważnych danych. Macierz wejścia na zamkniętej świecy M1: struktura Price Action: odbicie od wsparcia/EMA21 z objęciem lub pin barem (35), kontekst VWAP + EMA21/200 (25), wolumen tickowy + Bollinger squeeze (20), Stochastic(5,3,3) z wyprzedania (20). Wejście od 70 pkt (połowa ryzyka), A+ od 85 (pełne). SL pod świecą sygnalną (min. 1,2 × ATR i 2,5 pips, maks. 5 pips), TP na lokalnym szczycie (min. 1,5R). Wyjście z macierzy: zamknięcie za EMA21/VWAP, knot odrzucenia, Stochastic > 85 w dół, brak ruchu 4 świece; ≥ 75 całość, 50–74 połowa + stop na wejście.';
+  const SX_DESC = 'Interwał M1. Wszystkie pary i instrumenty z Kwotowań, o każdej porze (bez limitu godzin), spread ≤ 0,2 pips, ATR(14) ≥ 1,2 pips, bez wejść ±5 min od ważnych danych. Macierz wejścia na zamkniętej świecy M1: struktura Price Action: odbicie od wsparcia/EMA21 z objęciem lub pin barem (35), kontekst VWAP + EMA21/200 (25), wolumen tickowy + Bollinger squeeze (20), Stochastic(5,3,3) z wyprzedania (20). Wejście od 70 pkt (połowa ryzyka), A+ od 85 (pełne). SL pod świecą sygnalną (min. 1,2 × ATR i 2,5 pips, maks. 5 pips), TP na lokalnym szczycie (min. 1,5R). Wyjście z macierzy: zamknięcie za EMA21/VWAP, knot odrzucenia, Stochastic > 85 w dół, brak ruchu 4 świece; ≥ 75 całość, 50–74 połowa + stop na wejście.';
 
   const DT = { // 8 par podstawowych + instrumenty dodatkowe (extras, prośba użytkownika 16.12.2026)
     // okna sesji (czas lokalny miasta): Londyn 07:00–11:00 (8:00–12:00 w Polsce, otwarcie Frankfurtu/Londynu), Nowy Jork 09:30–12:30 (15:30–18:30 w Polsce, otwarcie USA)
@@ -72,7 +72,7 @@
   const LIST = [
     { id: 'grid', name: 'Swing H4 (ocena wskaźników)', short: 'Swing H4', tf: 'M15', extras: true, btTfs: ['M15', 'H1', 'H4'], rr: FX.CFG.rr, maxCostShare: null,
       desc: `6 wskaźników → ocena −1…+1, sygnał po przekroczeniu ±${String(FX.CFG.threshold).replace('.', ',')} na zamkniętej świecy M15. SL ${String(FX.CFG.slAtr).replace('.', ',')}×ATR, TP ${FX.CFG.rr}×SL.` },
-    { id: 'sx', name: 'Scalping M1 (VWAP, EMA, Stochastic, BB, Price Action)', short: 'Scalping M1', tf: 'M1', h4: false, noTrail: true, btTfs: ['M1'], btDays: 90, rr: SX.minRr, maxCostShare: SX.maxCostShare, maxSpread: SX.maxSpread, syms: SX.syms, lookback: SX.lookback,
+    { id: 'sx', name: 'Scalping M1 (VWAP, EMA, Stochastic, BB, Price Action)', short: 'Scalping M1', tf: 'M1', extras: true, h4: false, noTrail: true, btTfs: ['M1'], btDays: 90, rr: SX.minRr, maxCostShare: SX.maxCostShare, maxSpread: SX.maxSpread, lookback: SX.lookback,
       desc: SX_DESC },
     { id: 'london', name: 'Wybicie sesji londyńskiej (rano)', short: 'London breakout', tf: 'M15', btTfs: ['M15'], rr: CFG.london.rr, maxCostShare: CFG.london.maxCostShare,
       desc: 'Zakres z nocy 00:00–07:00 czasu Londynu. Pierwsze zamknięcie świecy M15 nad zakresem (KUP) albo pod nim (SPRZEDAJ) między 07:00 a 10:00, najwyżej raz dziennie na parę. SL w środku zakresu, TP 2×SL, wyjście o 16:00 czasu Londynu. Pomija sygnał, gdy spread + prowizja > 15% SL.' },
@@ -88,7 +88,7 @@
   const get = id => BY[id] || BY[ALIAS[id]] || BY[DEFAULT];
   const forTf = tf => LIST.filter(s => s.tf === tf);
   // Czy strategia liczy sygnały dla instrumentu. Instrumenty dodatkowe (FX.EXTRA: inne pary, ropa, gaz, srebro, indeksy)
-  // tylko w strategiach z extras: true — Swing H4, Price Action i Daytrading (prośby użytkownika 16.12.2026). 8 par podstawowych bez zmian we wszystkich.
+  // tylko w strategiach z extras: true — Swing H4, Scalping M1, Price Action i Daytrading (prośby użytkownika 16–17.12.2026). 8 par podstawowych bez zmian we wszystkich.
   const allows = (id, sym) => !FX.isExtra(sym) || !!get(id).extras;
   const EXTRA_IDS = LIST.filter(s => s.extras).map(s => s.id);
 
@@ -131,7 +131,7 @@
     return lv;
   }
   // ===== 2) Scalping M1 (sx; do 16.12.2026 na M5) — specyfikacja użytkownika 16.12.2026 =====
-  // Bramki 0/1 (G): główna para, ATR(14) ≥ 1,2 pips; na żywo także spread ≤ 0,2 pips i dane makro ±5 min (sieć/handel). Bez limitu godzin (decyzja użytkownika).
+  // Bramki 0/1 (G): ATR(14) ≥ 1,2 pips; na żywo także spread ≤ 0,2 pips i dane makro ±5 min (sieć/handel). Bez limitu godzin (decyzja użytkownika).
   // Ocena = G × (kontekst 25 + struktura 35 + momentum 20 + zmienność 20) — wagi M1 (pierwotnie 30/30/25/15 dla M5).
   // Wybór: wszystko liczone na samym M1 (kontekst = VWAP + EMA200 na M1 ≈ EMA40 na M5), bez wersji wieloprzedziałowej. Kierunek wyznacza strona VWAP (cena po przeciwnej stronie = blokada).
   //   Kontekst (M1): nad VWAP, EMA21 > EMA200, obie rosną, cena nad EMA200 → 25; nad VWAP, średnie płaskie → 13; inaczej 0.
@@ -157,7 +157,6 @@
     const swingsAt = i => SW.filter(s => s.m + K.swingK < i && s.m >= i - K.swingLook);
     const gates = i => {
       const g = [];
-      if (ctx.sym && !K.syms.includes(ctx.sym)) g.push('nie jest główną parą');
       if (!(A[i] >= K.minAtrPips * pip)) g.push(`ATR(14) ${r1(A[i] / pip)} pips < ${r1(K.minAtrPips)}`);
       return g;
     };

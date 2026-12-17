@@ -81,7 +81,7 @@
   }
   // Scalping M1: bramki i macierz wejścia na ostatniej zamkniętej świecy M1
   function nowSx(a) {
-    const K = STRAT.SX, B = a.m1 || [], pip = a.cost.pip || a.pip; if (!K.syms.includes(a.sym)) return `<div class="l"><span>${a.sym} <b class="no">nie jest główną parą</b> — scalping tylko na: ${K.syms.join(', ')}</span></div>`;
+    const K = STRAT.SX, B = a.m1 || [], pip = a.cost.pip || a.pip;
     const z = STRAT.sxState(B, { sym: a.sym }); if (!z) return `<div class="l"><span>czekam na historię M1 (${B.length}/60 świec)</span></div>`;
     const s = z.s, sp = a.spread <= K.maxSpread + 1e-9, G = [...s.gates, ...(sp ? [] : [`spread > ${String(K.maxSpread).replace('.', ',')} pips`])], tot = G.length ? 0 : s.total;
     return `<div class="l"><span>bramki ${yn(!G.length, G.length ? G.join('; ') : 'otwarte')}</span><span>spread ${yn(sp, (+a.spread).toFixed(2).replace('.', ','))} <em>(≤ ${String(K.maxSpread).replace('.', ',')})</em></span>`
