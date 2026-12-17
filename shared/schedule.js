@@ -1,11 +1,12 @@
 /* ===== HARMONOGRAM STRATEGII: automatyczne przełączanie wg pory dnia =====
    Prośba użytkownika (15.12.2026):
-     06:55 czasu Londynu → London breakout (tuż przed oknem wybicia 07:00–10:00),
-     10:05 czasu Londynu → Scalping M1 (od 16.12.2026 nowy scalping),
+     07:55 czasu Londynu → London breakout (tuż przed otwarciem sesji londyńskiej 08:00, okno wybicia 08:00–11:00;
+       prośba użytkownika 17.12.2026: start razem z sesją Londynu, wcześniej 06:55 i okno 07–10),
+     11:05 czasu Londynu → Scalping M1 (od 16.12.2026 nowy scalping),
      17:00 czasu Nowego Jorku (zamknięcie sesji NY, koniec dnia handlowego FX) → Swing H4.
-   Godziny liczone w lokalnym czasie miasta, więc same uwzględniają czas letni/zimowy (w Polsce zwykle 7:55, 11:05 i 23:00).
-   Przełączenia 06:55 i 10:05 tylko w dni robocze Londynu; zamknięcie NY tylko od poniedziałku do piątku czasu NY.
-   Od piątkowego zamknięcia do poniedziałku 06:55 działa więc Swing H4.
+   Godziny liczone w lokalnym czasie miasta, więc same uwzględniają czas letni/zimowy (w Polsce zwykle 8:55, 12:05 i 23:00).
+   Przełączenia 07:55 i 11:05 tylko w dni robocze Londynu; zamknięcie NY tylko od poniedziałku do piątku czasu NY.
+   Od piątkowego zamknięcia do poniedziałku 07:55 działa więc Swing H4.
    Ręczny wybór strategii przy włączonym harmonogramie obowiązuje do najbliższego przełączenia.
    Otwarte pozycje przy przełączeniu zostają z własnym SL, TP i wyjściem po czasie (nic nie jest zamykane).
    Wyjątek: pozycje ze scalpingu (Scalping M1 i sieć w profilu scalpingu) zamykane są o 16:55 czasu Nowego Jorku,
@@ -17,8 +18,8 @@
   const LON = 'Europe/London', NY = 'America/New_York';
 
   const STEPS = [
-    { id: 'london', tz: LON, h: 6, m: 55, label: '06:55 Londyn' },
-    { id: 'sx', tz: LON, h: 10, m: 5, label: '10:05 Londyn' },
+    { id: 'london', tz: LON, h: 7, m: 55, label: '07:55 Londyn' },
+    { id: 'sx', tz: LON, h: 11, m: 5, label: '11:05 Londyn' },
     { id: 'grid', tz: NY, h: 17, m: 0, label: 'zamknięcie NY (17:00 Nowy Jork)' }
   ];
 

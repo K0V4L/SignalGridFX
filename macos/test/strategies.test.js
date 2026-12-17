@@ -8,14 +8,14 @@ const { JOURNAL: J } = require('../../web/journal.js');
 const { createTrader } = require('../trader');
 
 const M15 = 15 * 60e3, M5x = 5 * 60e3;
-// Dzień londyński: noc 00:00–07:00 w zakresie [lo, hi], potem świece według funkcji close(k) (k = numer świecy od 07:00).
+// Dzień londyński: noc 00:00–08:00 w zakresie [lo, hi], potem świece według funkcji close(k) (k = numer świecy od 08:00, otwarcia sesji).
 function londonDay(y, m, d, { lo = 1.1000, hi = 1.1020, after = k => 1.1010, prevDays = 1, flat = false } = {}) {
   const day0 = MARKET.at('Europe/London', y, m, d, 0, 0), bars = [];
   let t = day0 - prevDays * 86400e3, px = 1.1010;
   for (; t < day0; t += M15) { const c = 1.1010 + Math.sin(t / 3.6e6) * 0.0006; bars.push({ t, o: px, h: Math.max(px, c) + 0.0002, l: Math.min(px, c) - 0.0002, c }); px = c; }
-  for (let k = 0; k < 28; k++, t += M15) { const c = flat ? 1.1010 + 0.0004 * Math.sin(k) : lo + (hi - lo) * (0.5 + 0.45 * Math.sin(k)); bars.push({ t, o: px, h: k === 3 ? hi : Math.min(hi, Math.max(px, c) + 0.0001), l: k === 5 ? lo : Math.max(lo, Math.min(px, c) - 0.0001), c }); px = c; }
+  for (let k = 0; k < 32; k++, t += M15) { const c = flat ? 1.1010 + 0.0004 * Math.sin(k) : lo + (hi - lo) * (0.5 + 0.45 * Math.sin(k)); bars.push({ t, o: px, h: k === 3 ? hi : Math.min(hi, Math.max(px, c) + 0.0001), l: k === 5 ? lo : Math.max(lo, Math.min(px, c) - 0.0001), c }); px = c; }
   for (let k = 0; k < 40; k++, t += M15) { const c = after(k); bars.push({ t, o: px, h: Math.max(px, c) + 0.0001, l: Math.min(px, c) - 0.0001, c }); px = c; }
-  return { bars, day0, i07: bars.findIndex(b => b.t === day0 + 7 * 3600e3) };
+  return { bars, day0, i07: bars.findIndex(b => b.t === day0 + 8 * 3600e3) };
 }
 
 test('lista strategii: Swing H4 domyślna, scalping na M1, wybicie na M15', () => {
@@ -42,7 +42,7 @@ test('wybicie londyńskie (zima): pierwsze zamknięcie nad zakresem nocy, SL w �
   assert.strictEqual(i, i07 + 2); assert.strictEqual(s.side, 'BUY');
   assert.ok(Math.abs(s.slDist - Math.max(bars[i].c - 1.1010, s.atr)) < 1e-9); assert.ok(Math.abs(s.atr - FX.atr(bars, 14)[i07 - 1]) < 1e-12, 'ATR z końca nocy'); assert.ok(Math.abs(s.tpDist - 2 * s.slDist) < 1e-12);
   assert.strictEqual(new Date(s.exp).toISOString(), '2026-12-15T16:00:00.000Z');
-  // nic przed 07:00 ani po 10:00
+  // nic przed 08:00 ani po 11:00
   const late = londonDay(2026, 11, 15, { after: k => k < 12 ? 1.1012 : 1.1030 }), atL = STRAT.prepare('london', late.bars);
   assert.strictEqual(late.bars.map((_, i) => atL(i)).filter(Boolean).length, 0);
 });
@@ -51,7 +51,7 @@ test('wybicie londyńskie (lato, czas BST): zakres liczony od 23:00 UTC, SPRZEDA
   const { bars, day0, i07 } = londonDay(2026, 6, 14, { after: k => 1.0994 - k * 0.00005 });
   assert.strictEqual(new Date(day0).toISOString(), '2026-07-13T23:00:00.000Z');
   const at = STRAT.prepare('london', bars), s = at(i07);
-  assert.ok(s, 'sygnał na pierwszej świecy po 07:00'); assert.strictEqual(s.side, 'SELL'); assert.strictEqual(new Date(s.exp).toISOString(), '2026-07-14T15:00:00.000Z');
+  assert.ok(s, 'sygnał na pierwszej świecy po 08:00 (otwarcie sesji)'); assert.strictEqual(s.side, 'SELL'); assert.strictEqual(new Date(s.exp).toISOString(), '2026-07-14T15:00:00.000Z');
   for (let i = i07 + 1; i < bars.length; i++) assert.strictEqual(at(i), null);
 });
 
@@ -136,7 +136,7 @@ test('backtest wybicia: najwyżej jedna transakcja dziennie na parę, wejście w
   const r = BT.run({ strat: 'london', sym: 'GBP/USD', tf: 'M15', bars, h4, from });
   assert.ok(r.A.all > 3, String(r.A.all));
   const days = r.trades.A.map(t => { const L = MARKET.local('Europe/London', t.t); return `${L.y}-${L.m}-${L.d}`; }); assert.strictEqual(new Set(days).size, days.length);
-  for (const t of r.trades.A) { const L = MARKET.local('Europe/London', t.t); assert.ok(L.min >= 7 * 60 + 15 && L.min <= 10 * 60, String(L.min));
+  for (const t of r.trades.A) { const L = MARKET.local('Europe/London', t.t); assert.ok(L.min >= 8 * 60 + 15 && L.min <= 11 * 60, String(L.min));
     const LE = MARKET.local('Europe/London', t.exitT - 1); assert.ok(LE.min < 16 * 60 + 15 || t.res === 'KONIEC'); }
   const rows = BT.summaryRows([r]); assert.ok(rows.length === 4 && rows[0].strat === 'london' && rows[2].v === 'AT');
 });
