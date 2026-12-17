@@ -62,7 +62,7 @@
       else if (r.skip === 'handel wyłączony') add('m', 'handel: wyłączony (menu Handel albo ⌥⌘T)');
       else add('no', `handel: ${r.error ? 'błąd — ' + UI.esc(r.error) : 'pominięto — ' + UI.esc(r.skip || '?')}`); }
     const r = RES[s.id];
-    const fin = r && r.ok ? ['ok', 'WESZŁO DO HANDLU'] : fail ? ['no', 'ODPADŁO: ' + UI.esc(fail.replace(/^[^:]+: /, ''))] : s.live ? ['w', 'PRZESZŁO FILTRY · próbna transakcja w dzienniku'] : ['w', 'PRZESZŁO FILTRY · symulacja'];
+    const fin = r && r.ok ? ['ok', 'WESZŁO DO HANDLU'] : fail ? ['no', 'ODPADŁO: ' + UI.esc(fail.replace(/^[^:]+: /, ''))] : s.live ? ['ok', 'PRZESZŁO FILTRY · próbna transakcja w dzienniku'] : ['ok', 'PRZESZŁO FILTRY · symulacja'];
     return { L, fin };
   }
   // stan „teraz” dla wybranej pary — według strategii aktualnie wybranej w nagłówku (ręcznie albo z harmonogramu)
