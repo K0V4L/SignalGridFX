@@ -12,7 +12,7 @@ const { runBacktest } = require('./backtest-run');
 const STRAT = require('./shared/strategies.js');
 const SCHED = require('./shared/schedule.js');
 const SLTP = require('./shared/sltp.js');
-const { createVpsSync, normCfg: vpsNorm } = require('./vps');
+const { createVpsSync, normCfg: vpsNorm, limitDiff, LIMIT_KEYS, describe: vpsDescribe } = require('./vps');
 
 const cfgFile = () => path.join(app.getPath('userData'), 'ustawienia.json');
 let cfg = { bounds: { width: 1600, height: 1000 }, source: 'ctrader', notify: true, minConf: 0.6, autoUpdate: true };
@@ -40,11 +40,37 @@ function setSource(id) { cfg.source = id; save(); load(); buildMenu(); }
 
 // ===== serwer VPS: ręczna zmiana strategii i harmonogramu idzie też na serwer (macos/vps.js) =====
 const vps = createVpsSync({ getCfg: () => cfg.vps, log,
-  onResult: r => { if (!r.ok && /^konto /.test(r.cmd)) vpsAccId = null; /* ponowi przy następnym połączeniu */ if (tradeWin) tradeWin.webContents.send('sg:vps', vpsState()); if (!r.ok) toPage({ type: 'update', k: 'err', text: 'Serwer VPS: ' + r.text, ms: 12000 }); else toPage({ type: 'update', k: 'ok', text: 'Serwer VPS: ' + r.cmd.replace('strategia ', 'strategia → ').replace('harmonogram ', 'harmonogram → ').replace(/^konto (\d+) auto$/, 'konto → $1'), ms: 4000 }); } });
+  onResult: r => { if (!r.ok && /^konto /.test(r.cmd)) vpsAccId = null; /* ponowi przy następnym połączeniu */ if (tradeWin) tradeWin.webContents.send('sg:vps', vpsState()); if (!r.ok) toPage({ type: 'update', k: 'err', text: 'Serwer VPS: ' + r.text, ms: 12000 }); else toPage({ type: 'update', k: 'ok', text: 'Serwer VPS: ' + vpsDescribe(r.cmd), ms: 4000 }); } });
 // konto wybrane w aplikacji idzie na serwer (prośba użytkownika 17.12.2026); wysyłane tylko przy zmianie (i raz po starcie aplikacji)
 let vpsAccId = null;
 function vpsAccount(force) { const a = broker && broker.account; if (!a || (!force && a.id === vpsAccId)) return; if (vps.account(a.id)) vpsAccId = a.id; }
 const vpsState = () => ({ target: (cfg.vps && cfg.vps.target) || '', port: (cfg.vps && cfg.vps.port) || 22, last: vps.last });
+// przycisk „Serwer” na belce (prośba użytkownika 17.12.2026): stan automatu na serwerze z `sgfx status` co minutę;
+// po błędzie (np. SSH nie wpuszcza) rzadziej — co 10 min, żeby serwer nie zablokował Maca za powtarzane nieudane logowania
+let vpsBusy = false, vpsTimer = null;
+const pushVps = () => toPage({ type: 'vps', data: { configured: vps.enabled(), busy: vpsBusy, ...(vps.serverState || {}) } });
+async function vpsPoll() {
+  clearTimeout(vpsTimer); vpsTimer = null;
+  if (!vps.enabled()) { vps.serverState = null; pushVps(); return; }
+  const s = await vps.status().catch(() => null); pushVps();
+  vpsTimer = setTimeout(vpsPoll, s && !s.error ? 60e3 : 600e3);
+}
+async function vpsAutoToggle() {
+  if (!vps.enabled()) return { error: 'Najpierw podaj adres serwera w oknie Handel (⌥⌘T), sekcja 4. Serwer VPS.' };
+  if (vpsBusy) return { error: 'Czekam na odpowiedź serwera.' };
+  const cur = vps.serverState, on = !(cur && cur.auto);
+  if (on) {
+    const mac = trader && trader.status().settings.enabled;
+    const r = await dialog.showMessageBox(win, { type: 'warning', buttons: ['Włącz automat na serwerze', 'Anuluj'], defaultId: 1, cancelId: 1,
+      message: 'Włączyć handel automatyczny na serwerze?',
+      detail: `Serwer ${cfg.vps.target} będzie składał zlecenia bez pytania na swoim koncie demo${cur && cur.account ? ` (${cur.account})` : ''}, także gdy Mac jest wyłączony. Limity serwera: te zapisane w aplikacji (⌥⌘T).` +
+        (mac ? '\n\nUwaga: handel w tej aplikacji też jest włączony. Jeśli Mac i serwer są na tym samym koncie, będą sobie przeszkadzać.' : '') + '\n\nReguły sygnałów nie mają potwierdzonej przewagi. To nie jest porada inwestycyjna.' });
+    if (r.response !== 0) return { error: 'Anulowano.' };
+  }
+  vpsBusy = true; pushVps();
+  try { const r = await vps.auto(on); if (tradeWin) tradeWin.webContents.send('sg:vps', vpsState()); return r; }
+  finally { vpsBusy = false; pushVps(); clearTimeout(vpsTimer); vpsTimer = setTimeout(vpsPoll, 60e3); }
+}
 
 // ===== cTrader, kalendarz, handel =====
 function initServices() {
@@ -119,14 +145,20 @@ async function setTrade(patch) {
       message: a.isLive ? 'Włączyć handel prawdziwymi pieniędzmi?' : autoNow ? 'Włączyć handel automatyczny na koncie demo?' : 'Włączyć handel na koncie demo?',
       detail: `Konto ${a.isLive ? 'LIVE' : 'demo'} ${a.login}. ${autoNow && !a.isLive ? 'Zlecenia rynkowe będą składane bez pytania przy każdym wejściu spełniającym warunki (źródło: ' + (cur.settings.source === 'net' ? 'sieć decyzyjna, werdykt ALERT' : 'sygnały strategii') + '). Przy pełnym limicie pozycji słabsza pozycja może zostać zamknięta na rzecz silniejszego sygnału.' : 'Start w trybie z potwierdzeniem każdego zlecenia.'} Ryzyko ${cur.settings.riskPct}% salda na transakcję, dzienny limit straty ${cur.settings.dailyLossPct}%, maks. pozycji: ${cur.settings.maxOpen}, dźwignia do 1:${cur.settings.maxLeverage}. Trailing stop: ${cur.settings.trailOn ? `włączony (break-even po ${cur.settings.trailBeR} × SL, potem ${cur.settings.trailAtr} × ATR za ceną)` : 'wyłączony'}. Wyłącznik awaryjny: ⌥⌘K.\n\nReguły sygnałów nie mają potwierdzonej przewagi. To nie jest porada inwestycyjna.` });
     if (r.response !== 0) return { error: 'Anulowano.' };
-    if (autoNow && !a.isLive) { const res = trader.setSettings(patch); pushTrade(); return res; } // jedno okienko zamiast dwóch
+    if (autoNow && !a.isLive) return applyTrade(patch); // jedno okienko zamiast dwóch
   }
   if (autoNow) {
     const r = await dialog.showMessageBox(tradeWin || win, { type: 'warning', buttons: ['Włącz automat', 'Anuluj'], defaultId: 1, cancelId: 1,
       message: `Włączyć automat${a && a.isLive ? ' na koncie LIVE' : ''}?`, detail: `Zlecenia będą składane bez pytania przy każdym sygnale spełniającym warunki. Limity zostają: ryzyko ${cur.settings.riskPct}%, dzienna strata ${cur.settings.dailyLossPct}%, maks. pozycji: ${cur.settings.maxOpen}, dźwignia do 1:${cur.settings.maxLeverage}. Wyłącznik awaryjny: ⌥⌘K.` });
     if (r.response !== 0) return { error: 'Anulowano.' };
   }
-  const res = trader.setSettings(patch); pushTrade(); return res;
+  return applyTrade(patch);
+}
+// zapis ustawień; zmienione limity (ryzyko, dzienna strata, maks. pozycji, dźwignia, trailing…) idą też na serwer VPS
+function applyTrade(patch) {
+  const before = { ...trader.status().settings }, res = trader.setSettings(patch); pushTrade();
+  if (res && res.ok) { const d = limitDiff(before, res.settings); if (Object.keys(d).length) vps.limits(d); }
+  return res;
 }
 async function emergencyStop() {
   if (!trader) return;
@@ -329,18 +361,19 @@ ipcMain.handle('sg:ct:app', (e, id, secret) => fromTradeWin(e) ? broker.setApp(i
 ipcMain.handle('sg:ct:login', e => fromTradeWin(e) ? broker.login() : null);
 ipcMain.handle('sg:ct:logout', e => { if (!fromTradeWin(e)) return null; trader.kill({ close: false }); broker.logout(); return { ok: true }; });
 ipcMain.handle('sg:vps:get', e => fromTradeWin(e) ? vpsState() : null);
-ipcMain.handle('sg:vps:set', (e, target, port) => { if (!fromTradeWin(e)) return null; try { cfg.vps = vpsNorm({ target, port }); save(); return { ok: true, ...vpsState() }; } catch (err) { return { error: err.message }; } });
+ipcMain.handle('sg:vps:set', (e, target, port) => { if (!fromTradeWin(e)) return null; try { cfg.vps = vpsNorm({ target, port }); save(); vpsPoll(); return { ok: true, ...vpsState() }; } catch (err) { return { error: err.message }; } });
 ipcMain.handle('sg:vps:test', async e => { if (!fromTradeWin(e)) return null; const r = await vps.test(); return r.ok ? { ok: true, out: r.out.split('\n').slice(0, 6).join('\n') } : { error: r.error }; });
-ipcMain.handle('sg:vps:push', e => { if (!fromTradeWin(e)) return null; if (!vps.enabled()) return { error: 'Najpierw zapisz adres serwera.' }; vps.strategy(cfg.strategy || STRAT.DEFAULT); vps.schedule(cfg.schedule !== false); vpsAccount(true); return { ok: true }; });
+ipcMain.handle('sg:vps:push', e => { if (!fromTradeWin(e)) return null; if (!vps.enabled()) return { error: 'Najpierw zapisz adres serwera.' }; vps.strategy(cfg.strategy || STRAT.DEFAULT); vps.schedule(cfg.schedule !== false); vpsAccount(true); if (trader) { const st = trader.status().settings; vps.limits(Object.fromEntries(LIMIT_KEYS.map(k => [k, st[k]]))); } return { ok: true }; });
 ipcMain.handle('sg:ct:account', (e, id) => { if (!fromTradeWin(e)) return null; trader.setSettings({ enabled: false }); broker.setAccount(id); return { ok: true }; });
 
 // dashboard
 const fromMain = e => win && e.sender === win.webContents;
 ipcMain.handle('fx:cmd', async (e, name, args) => {
   if (!fromMain(e)) return null;
-  if (name === 'hello') { setTimeout(() => { broker.replay(); const c = calendar.get(); toPage({ type: 'calendar', ...c }); if (lastBacktest) toPage({ type: 'backtest', data: lastBacktest }); pushTrade(); }, 50); return broker.status(); }
+  if (name === 'hello') { setTimeout(() => { broker.replay(); const c = calendar.get(); toPage({ type: 'calendar', ...c }); if (lastBacktest) toPage({ type: 'backtest', data: lastBacktest }); pushTrade(); pushVps(); if (!vpsTimer) vpsPoll(); }, 50); return broker.status(); }
   if (name === 'account' || name === 'trade-open') return openTradeWindow();
   if (name === 'kill') return emergencyStop();
+  if (name === 'vps-auto') return vpsAutoToggle(); // przycisk „Serwer” na belce: automat na serwerze VPS on/off
   if (name === 'auto') { // przycisk „Automat” na belce (prośba użytkownika 16.12.2026): to samo co menu Handel → Handel automatyczny
     if (!trader) return { error: 'Handel niedostępny.' };
     if (!broker.connected() || !broker.account) return { error: 'Najpierw zaloguj się do cTradera i wybierz konto (⌥⌘L).' };

@@ -87,7 +87,7 @@ html.fit,html.fit body{overflow-y:hidden}
 .lyd button[type=submit]{background:var(--acc);border-color:var(--acc);color:#07090f}
 .lgb{font:600 13px var(--mono);color:var(--ink);background:#111827;border:1px solid var(--line);border-radius:8px;padding:8px 12px;min-height:36px;cursor:pointer}
 .lgb:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.lgb.ab.on{background:#37e2a622;border-color:var(--buy);color:var(--buy)}.lgb.ab.on.live{background:#ff5d7322;border-color:var(--sell);color:var(--sell)}.lgb.ab:disabled{opacity:.45;cursor:default}
+.lgb.ab.on{background:#37e2a622;border-color:var(--buy);color:var(--buy)}.lgb.ab.on.live{background:#ff5d7322;border-color:var(--sell);color:var(--sell)}.lgb.ab:disabled{opacity:.45;cursor:default}#vpsbtn.err{border-color:#ffb547;color:#ffb547}#vpsbtn[hidden]{display:none}
 .leg{position:fixed;inset:0;z-index:70;background:#000a;display:grid;place-items:center;padding:16px}
 .leg[hidden]{display:none}
 .leg article{background:#0e1320;border:1px solid var(--line);border-radius:12px;width:min(760px,96vw);max-height:calc(100vh - 32px);overflow:auto;padding:20px 24px;box-shadow:0 24px 60px #000c;font:13px/1.55 var(--sans);color:var(--ink)}
@@ -128,6 +128,7 @@ html.fit,html.fit body{overflow-y:hidden}
   <span class="sess" id="sess"></span>
   <div id="trade" role="button" tabindex="0" title="Handel — kliknij, aby otworzyć ustawienia i pozycje (⌥⌘T)"><span id="tradetxt"></span><button id="tradestop" title="Wyłącznik awaryjny (⌥⌘K)">STOP</button></div>
   <button class="lgb ab" id="autobtn" type="button" aria-pressed="false" title="Handel automatyczny: zlecenia bez pytania przy każdym wejściu spełniającym warunki (to samo co menu Handel → Handel automatyczny). Kliknij ponownie, aby wyłączyć handel.">○ Automat</button>
+  <button class="lgb ab" id="vpsbtn" type="button" aria-pressed="false" hidden>○ Serwer</button>
   <button class="lgb" id="legbtn" title="Jak działa aplikacja (w aplikacji: Pomoc → Legenda, ⇧⌘/)">? Legenda</button>
   <div class="kpis" id="kpis"></div>
   <div class="clock" id="clock">--:--:--</div>

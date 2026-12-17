@@ -54,6 +54,6 @@ const V = T.vps, vpsDraw = v => { if (!v) return; if (document.activeElement !==
 const vpsOut = t => { const o = $('vpsOut'); o.textContent = t || ''; o.style.display = t ? 'block' : 'none'; };
 $('vpsSave').onclick = async () => { const r = await V.set($('vpsTarget').value, $('vpsPort').value); if (r && r.error) return msg(r.error, 9000); vpsDraw(r); msg(r.target ? 'Zapisano. Sprawdź połączenie.' : 'Wysyłanie na serwer wyłączone.'); };
 $('vpsTest').onclick = async () => { $('vpsTest').disabled = true; vpsOut('Łączę…'); const r = await V.test(); $('vpsTest').disabled = false; vpsOut(r && r.error ? 'Błąd: ' + r.error : r.out); };
-$('vpsPush').onclick = async () => { const r = await V.push(); msg(r && r.error ? r.error : 'Wysyłam strategię, harmonogram i konto na serwer…'); };
+$('vpsPush').onclick = async () => { const r = await V.push(); msg(r && r.error ? r.error : 'Wysyłam strategię, harmonogram, konto i limity na serwer…'); };
 V.onState(vpsDraw); V.get().then(vpsDraw);
 refresh(); setInterval(refresh, 5000);
