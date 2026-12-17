@@ -23,5 +23,7 @@ jobs:
       - name: Testy
         working-directory: macos
         run: npm test
+      - name: Testy serwera (VPS, bez okna)
+        run: node --test --test-force-exit server/test/*.test.js
       - name: Złożenie dashboardu
         run: web/build.sh /tmp/dist.html && test -s /tmp/dist.html
