@@ -42,6 +42,9 @@ const SCHED = require('./shared/schedule.js');
 const STRAT = require('./shared/strategies.js');
 
 const LABEL = 'SGFX';
+// Zlecenia ręczne przy WYŁĄCZONYM handlu aplikacji (prośba użytkownika 17.12.2026, gdy handluje serwer VPS): osobna etykieta,
+// więc ani handel aplikacji, ani serwer (server/) nie liczą ich do limitów, nie zamieniają i nie prowadzą trailingiem — chronią je SL i TP u brokera.
+const LABEL_M = 'SGFX-M';
 const LIVE_LEV = 100;
 const DEF = { v: 4, source: 'net', enabled: false, exec: 'confirm', riskPct: 1, dailyLossPct: 5, maxOpen: 5, maxLeverage: 100, useH4: true, minConf: 0.6, confirmSec: 30, maxSlipPips: 3, accountId: null, trailOn: TRAIL.DEF.on, trailBeR: TRAIL.DEF.beR, trailAtr: TRAIL.DEF.atrK };
 const CAP = { riskPct: [0.05, 2], dailyLossPct: [0.5, 10], maxOpen: [1, 5], maxLeverage: [1, 100], minConf: [0, 0.99], confirmSec: [5, 120], maxSlipPips: [0.2, 20], trailBeR: TRAIL.CAP.beR, trailAtr: TRAIL.CAP.atrK };
@@ -157,7 +160,7 @@ function createTrader({ dir, broker, origin = '', confirm = async () => false, n
   }
 
   async function onSignal(sig) {
-    const s = st.settings; if (!s.enabled) return { skip: 'handel wyłączony' };
+    const s = st.settings; if (!s.enabled) return sig.src === 'manual' && !origin ? manualOff(sig) : { skip: 'handel wyłączony' };
     if (dtStorageFault) return { skip: 'błąd zapisu lub odczytu stanu Daytradingu' };
     const manual = sig.src === 'manual'; // kliknięcie w Kwotowaniach: zawsze z okienkiem potwierdzenia, bez filtrów źródła, pewności i H4
     const src = sig.src === 'net' ? 'net' : 'strat';
@@ -289,11 +292,54 @@ function createTrader({ dir, broker, origin = '', confirm = async () => false, n
     } finally { busy = false; changed(); }
   }
 
+  // zlecenie ręczne przy wyłączonym handlu (LABEL_M): okienko potwierdzenia, ryzyko z ustawień, SL/TP u brokera, bez trailingu i zarządzania
+  async function manualOff(sig) {
+    const s = st.settings, a = acct(), skip = why => { hist('pominięto', `${sig.side === 'BUY' ? 'KUP' : 'SPRZEDAJ'} ${sig.sym} (ręcznie): ${why}`); return { skip: why }; };
+    if (!sig.live) return skip('sygnał z symulacji');
+    if (!broker.connected() || !a) return skip('brak połączenia z cTraderem');
+    if (a.isLive && !gates().liveUnlocked) return skip('konto live jeszcze zablokowane');
+    if (sig.closed || !MARKET.isOpen(sig.sym, now())) return skip('rynek zamknięty');
+    if (!(sig.price > 0 && sig.sl > 0 && sig.tp > 0)) return skip('brak ceny, SL albo TP');
+    if (checkDailyLoss()) return skip('dzienny limit straty — blokada do północy');
+    if (asking || busy) return skip('trwa inne zlecenie');
+    busy = true;
+    try {
+      await broker.reconcile().catch(() => {});
+      const mine = (broker.positions || []).filter(p => p.label === LABEL_M && p.sym);
+      if (mine.some(p => p.sym === sig.sym)) return skip('para ma już otwartą pozycję ręczną');
+      if (mine.length >= s.maxOpen) return skip(`ręcznych pozycji ${mine.length}/${s.maxOpen} — zamknij którąś`);
+      const drift = () => { const q = broker.quotes[sig.sym], S = broker.symbols[sig.sym]; if (!q || !S) return Infinity; return Math.abs((sig.side === 'BUY' ? q.ask : q.bid) - sig.price) / S.pip; };
+      if (drift() > s.maxSlipPips) return skip(`cena uciekła o ${drift().toFixed(1)} pips`);
+      const z = size(sig); if (z.error) return skip(z.error);
+      const text = `${sig.side === 'BUY' ? 'Kupić' : 'Sprzedać'} ${sig.sym}: ${z.units.toLocaleString('pl-PL')} jedn. (ryzyko ok. ${z.riskAmt.toFixed(2)} ${broker.ccy}, dźwignia ${z.lev.toFixed(1)}:1)? Handel aplikacji jest wyłączony: pozycję chronią tylko SL i TP u brokera (bez trailingu), serwer jej nie rusza.`;
+      asking = true; changed();
+      let ok = false; try { ok = await confirm(sig, text, { ...s, isLive: a.isLive, units: z.units, ccy: broker.ccy, riskAmt: z.riskAmt }); } finally { asking = false; changed(); }
+      if (!ok) return skip('nie potwierdzono');
+      if (drift() > s.maxSlipPips) return skip(`po potwierdzeniu cena uciekła o ${drift().toFixed(1)} pips`);
+      const slDist = Math.abs(sig.price - sig.sl), tpDist = Math.abs(sig.tp - sig.price);
+      let pos;
+      try { pos = await broker.placeMarket({ sym: sig.sym, side: sig.side, units: z.units, slDist, tpDist, label: LABEL_M, comment: `SGFX M ${sig.id || now()}` }); }
+      catch (e) { hist('błąd', `Zlecenie ręczne ${sig.sym} nie przeszło: ${e.message}`); notify('Błąd zlecenia', `${sig.sym}: ${e.message}`); return { error: e.message }; }
+      if (!pos.sl || !pos.tp) {
+        const d = sig.side === 'BUY' ? 1 : -1, dg = broker.symbols[sig.sym].digits, sl = +(pos.price - d * slDist).toFixed(dg), tp = +(pos.price + d * tpDist).toFixed(dg);
+        try { await broker.amendSLTP(pos.id, sl, tp); pos.sl = sl; pos.tp = tp; hist('uwaga', `${sig.sym}: broker nie potwierdził SL/TP, dopisano je osobno.`); }
+        catch (e) {
+          let closed = false; try { await broker.closePosition(pos.id, pos.units); closed = true; } catch {}
+          hist('błąd', `${sig.sym}: nie udało się ustawić SL/TP (${e.message}), ${closed ? 'pozycja zamknięta' : 'sprawdź pozycję u brokera'}.`); notify('Brak SL/TP', sig.sym); return { error: 'brak SL/TP' };
+        }
+      }
+      hist('zlecenie', `${sig.side === 'BUY' ? 'KUP' : 'SPRZEDAJ'} ${sig.sym} ${pos.units} jedn. @ ${pos.price} · SL ${pos.sl} · TP ${pos.tp} (${a.isLive ? 'LIVE' : 'demo'}, ręcznie przy wyłączonym handlu aplikacji: tylko SL/TP u brokera)`, { sym: sig.sym });
+      notify(`Zlecenie: ${sig.side === 'BUY' ? 'KUP' : 'SPRZEDAJ'} ${sig.sym}`, `${pos.units} jedn. @ ${pos.price} · SL ${pos.sl} · TP ${pos.tp}`);
+      await broker.reconcile().catch(() => {});
+      return { ok: true, pos };
+    } finally { busy = false; changed(); }
+  }
+
   // zamknięcie pozycji (z dowolnego powodu) — zdarzenie wykonania z cTradera
   function onExecution(p) {
     const pos = p.position, deal = p.deal;
     const fresh = () => Promise.all([broker.reconcile(), broker.refreshTrader && broker.refreshTrader()]).then(changed).catch(() => {});
-    if (!pos || !pos.tradeData || pos.tradeData.label !== LABEL) return void fresh(); // pozycja otwarta ręcznie: tylko odśwież portfel
+    if (!pos || !pos.tradeData || !(pos.tradeData.label === LABEL || (pos.tradeData.label === LABEL_M && !origin))) return void fresh(); // pozycja otwarta poza aplikacją: tylko odśwież portfel
     const cpd = deal && deal.closePositionDetail;
     if (cpd) {
       const md = Number(cpd.moneyDigits || broker.moneyDigits || 2), v = (Number(cpd.grossProfit || 0) + Number(cpd.swap || 0) + Number(cpd.commission || 0)) / 10 ** md;
@@ -561,7 +607,7 @@ function createTrader({ dir, broker, origin = '', confirm = async () => false, n
       const gross = p.sym && broker.quotes[p.sym] && broker.quotes[p.sym].bid > 0 ? upnl(p) : null; if (gross == null) missing++;
       const q = p.sym && broker.quotes[p.sym], nowPx = q ? (p.side === 'BUY' ? q.bid : q.ask) : null;
       return { id: p.id, sym: p.sym || null, symbolId: p.symbolId, side: p.side, units: p.units, price: p.price, now: nowPx, sl: p.sl, tp: p.tp, openT: p.openT,
-        app: p.label === LABEL, by: p.label !== LABEL ? 'ręcznie' : / VPS( |$)/.test(p.comment || '') ? 'serwer' : 'aplikacja', swap: p.swap || 0, commission: p.commission || 0, usedMargin: p.usedMargin || 0, pnl: gross == null ? null : gross + (p.swap || 0) + (p.commission || 0) };
+        app: p.label === LABEL || p.label === LABEL_M, by: p.label === LABEL_M ? 'aplikacja (ręcznie)' : p.label !== LABEL ? 'ręcznie' : / VPS( |$)/.test(p.comment || '') ? 'serwer' : 'aplikacja', swap: p.swap || 0, commission: p.commission || 0, usedMargin: p.usedMargin || 0, pnl: gross == null ? null : gross + (p.swap || 0) + (p.commission || 0) };
     });
     const open = positions.reduce((s, p) => s + (p.pnl || 0), 0), margin = positions.reduce((s, p) => s + p.usedMargin, 0);
     const balance = broker.balance != null ? broker.balance : null, equity = balance == null ? null : balance + open;
@@ -577,4 +623,4 @@ function createTrader({ dir, broker, origin = '', confirm = async () => false, n
   return { onSignal, setSettings, kill, poll, expire, status, wallet, size, trailCfg, trailTick, paTick, paManage, sxManage, dtManage, dtTick, amendManual, trailActive, _st: () => st, LABEL, GATE };
 }
 
-module.exports = { createTrader, DEF, CAP, GATE, LABEL, ROT, SOURCES, LIVE_LEV };
+module.exports = { createTrader, DEF, CAP, GATE, LABEL, LABEL_M, ROT, SOURCES, LIVE_LEV };
