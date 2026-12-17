@@ -85,7 +85,7 @@ Komendy wpisujesz na VPS jako swój zwykły użytkownik z `sudo`.
 | `sudo systemctl restart sgfx` | restart usługi |
 
 Ustawienia i limity są takie same jak w aplikacji (`macos/trader.js`): ryzyko 0,05–2% na transakcję, dzienna strata
-z blokadą do północy (czas polski), maks. 5 pozycji, dźwignia do 1:100, SL/TP zawsze u brokera razem ze zleceniem.
+z blokadą do północy (czas polski), maks. 5 pozycji, dźwignia do 1:500, SL/TP zawsze u brokera razem ze zleceniem.
 Gdy usługa nie działa (restart, awaria VPS), otwarte pozycje zostają u brokera ze swoim SL i TP.
 
 ## Zmiana strategii z Maca

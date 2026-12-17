@@ -56,7 +56,7 @@ test('wielkość pozycji z ryzyka % i odległości SL; dźwignia najwyżej 1:10'
   const big = T.size(sig({ sl: 1.09992 })); assert.ok(big.capped); assert.ok(big.notional <= 100000 + 1e-6, String(big.notional)); assert.ok(big.lev <= 10 + 1e-9);
   // ryzyko przycinane do 2%, dźwignia do 10
   T.setSettings({ riskPct: 9, maxLeverage: 50, maxOpen: 9 }); const s = T.status().settings; assert.deepStrictEqual([s.riskPct, s.maxLeverage, s.maxOpen], [2, 50, 5]);
-  T.setSettings({ maxLeverage: 500 }); assert.strictEqual(T.status().settings.maxLeverage, 100);
+  T.setSettings({ maxLeverage: 900 }); assert.strictEqual(T.status().settings.maxLeverage, 500);
 });
 
 test('zlecenie z potwierdzeniem: SL/TP u brokera, pominięcia z powodem', async () => {
@@ -214,14 +214,16 @@ test('zamiana: błąd zamknięcia — nowej pozycji nie otwieramy', async () => 
   assert.ok(r.error); assert.strictEqual(B.orders.length, 5);
 });
 
-test('dźwignia: demo i live domyślnie do 1:100; stare ustawienia 1:10 → 1:100', () => {
-  const D = stubBroker(), T = mk(D); assert.strictEqual(T.status().settings.maxLeverage, 100);
-  const z = T.size(sig({ sl: 1.09992 })); assert.ok(z.notional > 100000 && z.lev <= 100 + 1e-9, String(z.lev)); // SL 1 pips przy 0,5%: ok. 500 000 jedn.
+test('dźwignia: demo i live domyślnie do 1:500; stare ustawienia (1:10, 1:100) → 1:500', () => {
+  const D = stubBroker(), T = mk(D); assert.strictEqual(T.status().settings.maxLeverage, 500);
+  const z = T.size(sig({ sl: 1.099998 })); assert.ok(z.capped && z.lev > 100 && z.lev <= 500 + 1e-9, String(z.lev)); // SL 0,02 pipsa: bez limitu dźwignia byłaby > 1:500
   const L = stubBroker({ account: { id: 222, login: 7001, isLive: true } }), U = mk(L);
-  const y = U.size(sig({ sl: 1.09992 })); assert.ok(y.lev > 10 && y.lev <= 100 + 1e-9, String(y.lev));
+  const y = U.size(sig({ sl: 1.099998 })); assert.ok(y.lev > 100 && y.lev <= 500 + 1e-9, String(y.lev));
   U.setSettings({ maxLeverage: 10 }); assert.ok(U.size(sig({ sl: 1.09992 })).lev <= 10 + 1e-9, 'niższy limit z ustawień działa');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sgfx-t-')); fs.writeFileSync(path.join(dir, 'handel.json'), JSON.stringify({ settings: { v: 2, maxOpen: 4, maxLeverage: 10 } }));
-  const s = createTrader({ dir, broker: stubBroker(), now: () => NOW }).status().settings; assert.deepStrictEqual([s.maxLeverage, s.maxOpen], [100, 4]);
+  for (const old of [{ v: 2, maxOpen: 4, maxLeverage: 10 }, { v: 4, maxOpen: 4, maxLeverage: 100 }]) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sgfx-t-')); fs.writeFileSync(path.join(dir, 'handel.json'), JSON.stringify({ settings: old }));
+    const s = createTrader({ dir, broker: stubBroker(), now: () => NOW }).status().settings; assert.deepStrictEqual([s.maxLeverage, s.maxOpen], [500, 4]);
+  }
 });
 
 test('scalping: pozycje zamykane o 16:55 NY (5 min przed zamknięciem sesji), od 16:55 bez nowych; Swing bez zmian', async () => {
