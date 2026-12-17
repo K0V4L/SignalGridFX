@@ -49,7 +49,7 @@ const GATE = { demoClosed: 10, confirmed: 5 };
 const ROT = { minEdge: 10, tie: 3, minHoldMin: 5, gapSec: 60 };
 const SOURCES = { net: 'sieć decyzyjna (ALERT)', strat: 'sygnały strategii' };
 
-function createTrader({ dir, broker, confirm = async () => false, notify = () => {}, onChange = () => {}, now = () => Date.now(), log = () => {}, calendar = () => [] }) {
+function createTrader({ dir, broker, origin = '', confirm = async () => false, notify = () => {}, onChange = () => {}, now = () => Date.now(), log = () => {}, calendar = () => [] }) {
   const file = path.join(dir, 'handel.json');
   let dtStorageFault = false;
   let st = { settings: { ...DEF }, counters: { demoClosed: 0, confirmed: {} }, day: null, history: [], expiry: {}, trail: {}, closed: [] };
@@ -229,7 +229,7 @@ function createTrader({ dir, broker, confirm = async () => false, notify = () =>
       }
       const slDist = Math.abs(sig.price - sig.sl), tpDist = Math.abs(sig.tp - sig.price);
       let pos, dtInitialized = false;
-      const comment = L ? `SGFX DT ${now()} ${sig.id}` : `SGFX ${sig.id}`;
+      const tag = origin ? `SGFX ${origin}` : 'SGFX', comment = L ? `${tag} DT ${now()} ${sig.id}` : `${tag} ${sig.id}`; // origin 'VPS' = serwer (server/core.js), podpis „serwer” w kolumnie „kto”
       if (L) {
         const event = MARKET.mutedBy(sig.sym, now(), calendar(), STRAT.DT.calMin, FX.CFG.muteAfterMin);
         if (event) return skip('wyciszony przed wysłaniem zlecenia: ' + event.title);
@@ -561,7 +561,7 @@ function createTrader({ dir, broker, confirm = async () => false, notify = () =>
       const gross = p.sym && broker.quotes[p.sym] && broker.quotes[p.sym].bid > 0 ? upnl(p) : null; if (gross == null) missing++;
       const q = p.sym && broker.quotes[p.sym], nowPx = q ? (p.side === 'BUY' ? q.bid : q.ask) : null;
       return { id: p.id, sym: p.sym || null, symbolId: p.symbolId, side: p.side, units: p.units, price: p.price, now: nowPx, sl: p.sl, tp: p.tp, openT: p.openT,
-        app: p.label === LABEL, swap: p.swap || 0, commission: p.commission || 0, usedMargin: p.usedMargin || 0, pnl: gross == null ? null : gross + (p.swap || 0) + (p.commission || 0) };
+        app: p.label === LABEL, by: p.label !== LABEL ? 'ręcznie' : / VPS( |$)/.test(p.comment || '') ? 'serwer' : 'aplikacja', swap: p.swap || 0, commission: p.commission || 0, usedMargin: p.usedMargin || 0, pnl: gross == null ? null : gross + (p.swap || 0) + (p.commission || 0) };
     });
     const open = positions.reduce((s, p) => s + (p.pnl || 0), 0), margin = positions.reduce((s, p) => s + p.usedMargin, 0);
     const balance = broker.balance != null ? broker.balance : null, equity = balance == null ? null : balance + open;

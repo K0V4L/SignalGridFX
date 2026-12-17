@@ -1,0 +1,32 @@
+# Signal Grid FX — usługa systemd (serwer bez okna). Instaluje ją server/install.sh.
+[Unit]
+Description=Signal Grid FX (sygnały i handel na koncie demo cTrader)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=sgfx
+Group=sgfx
+WorkingDirectory=/opt/sgfx
+Environment=SGFX_DIR=/var/lib/sgfx/dane
+# ta sama strefa co aplikacja na Macu: „dzień handlowy” i limit dziennej straty liczone od północy czasu polskiego
+Environment=TZ=Europe/Warsaw
+ExecStart=/usr/bin/node /opt/sgfx/server/sgfx.js serwer
+Restart=always
+RestartSec=10
+# ograniczenia: usługa pisze tylko do swoich danych i do kopii shared/ w kodzie
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/sgfx /opt/sgfx/macos
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryMax=600M
+
+[Install]
+WantedBy=multi-user.target
