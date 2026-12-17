@@ -50,6 +50,9 @@
   ];
   function sessionOpen(s, t) { if (!isOpen('EUR/USD', t)) return false; const L = local(s.tz, t); return L.dow >= 1 && L.dow <= 5 && L.min >= s.from && L.min < s.to; }
   const activeSessions = t => SESSIONS.filter(s => sessionOpen(s, t));
+  // „między sesjami”: rynek otwarty, ale żadna z sesji (Tokio, Londyn, Nowy Jork) nie trwa — ok. 23:00–01:00 Warszawa zimą (latem do 02:00).
+  // Prośba użytkownika 17.12.2026: w tym czasie automat nie otwiera nowych pozycji (macos/trader.js).
+  const betweenSessions = t => isOpen('EUR/USD', t) && !activeSessions(t).length;
   // przedziały sesji (UTC ms) w oknie [t0, t1] — do rysowania osi czasu
   function sessionSpans(s, t0, t1) {
     const out = []; for (let d = t0 - 86400e3; d < t1 + 86400e3; d += 86400e3) {
@@ -161,7 +164,7 @@
     return null;
   }
 
-  const MARKET = { NY, tzOffset, local, at, isOpen, nextOpen, nextClose, SESSIONS, sessionOpen, activeSessions, sessionSpans, normalizeFeed, nfpRule, mutedBy, ccysOf,
+  const MARKET = { NY, tzOffset, local, at, isOpen, nextOpen, nextClose, SESSIONS, sessionOpen, activeSessions, betweenSessions, sessionSpans, normalizeFeed, nfpRule, mutedBy, ccysOf,
     normalizeActuals, mergeActuals, matchScore, vsForecast, ACTUALS_URL,
     FEED_URL: 'https://nfs.faireconomy.media/ff_calendar_thisweek.json' };
   if (typeof module !== 'undefined' && module.exports) module.exports = MARKET; else root.MARKET = MARKET;

@@ -15,7 +15,7 @@
     const now = Date.now(), t0 = now - before, t1 = t0 + span, x = t => ((t - t0) / span * 100).toFixed(2) + '%';
     const open = MARKET.isOpen('EUR/USD', now), act = MARKET.activeSessions(now);
     const dd = t => { const m = Math.round((t - now) / 60e3); return m >= 1440 ? `${Math.floor(m / 1440)} d ${Math.floor(m % 1440 / 60)} h` : `${Math.floor(m / 60)} h ${m % 60} min`; };
-    let head = open ? `<div class="st o">Rynek otwarty${act.length ? ' · ' + act.map(s => s.name).join(' + ') : ' · między sesjami (mała płynność)'}</div><div class="m">zamknięcie tygodnia za ${dd(MARKET.nextClose(now))} (piątek 17:00 Nowy Jork)</div>`
+    let head = open ? `<div class="st o">Rynek otwarty${act.length ? ' · ' + act.map(s => s.name).join(' + ') : ' · między sesjami (mała płynność)'}</div>${act.length ? '' : '<div class="m">Automat nie otwiera teraz nowych pozycji (otwarte i ich SL/TP działają dalej). Zlecenie ręczne jest dozwolone.</div>'}<div class="m">zamknięcie tygodnia za ${dd(MARKET.nextClose(now))} (piątek 17:00 Nowy Jork)</div>`
       : `<div class="st c">Rynek zamknięty (weekend)</div><div class="m">otwarcie za ${dd(MARKET.nextOpen(now))} · ${new Date(MARKET.nextOpen(now)).toLocaleString('pl-PL', { weekday: 'long', hour: '2-digit', minute: '2-digit' })}. Sygnały i handel czekają.</div>`;
     if (act.length > 1) head += '<div class="m">Nakładanie sesji: zwykle największy ruch i najwęższe spready.</div>';
     let tl = '';

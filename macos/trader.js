@@ -174,6 +174,8 @@ function createTrader({ dir, broker, origin = '', confirm = async () => false, n
     if (!broker.connected() || !a) return skip('brak połączenia z cTraderem');
     if (s.accountId !== a.id) return skip('zmieniono konto: włącz handel ponownie');
     if (sig.closed || !MARKET.isOpen(sig.sym, now())) return skip('rynek zamknięty');
+    // prośba użytkownika 17.12.2026: między sesjami (po zamknięciu NY, przed Tokio) automat nie otwiera nowych pozycji; otwarte i ich SL/TP bez zmian, zlecenie ręczne dozwolone
+    if (!manual && MARKET.betweenSessions(now())) return skip('między sesjami (po zamknięciu Nowego Jorku, przed Tokio): mała płynność, nowych pozycji nie otwieram');
     if (sig.muted) return skip('wyciszony: ' + sig.muted);
     if (sig.costly) return skip(`spread + prowizja to ${Math.round((sig.costShare || 0) * 100)}% SL — za drogo dla tej strategii`);
     if (SCHED.isIntraday(sig) && SCHED.inScalpCutoff(now())) return skip(`${SCHED.isDay(sig) ? 'daytrading' : 'scalping'}: 5 min przed zamknięciem sesji NY nie otwieram nowych pozycji`);
