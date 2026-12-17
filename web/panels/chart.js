@@ -5,9 +5,9 @@
    (1m…1M, shared/charttf.js). Interwał wykresu służy tylko do oglądania: sygnały liczą się dalej na interwałach strategii.
    15m to te same świece, na których działa Swing H4; inne interwały aplikacja pobiera z cTradera osobno
    (3h i 3D sklejone z H1 i D1), a w symulacji są wygenerowane.
-   Wsparcia i opory (prośba użytkownika 17.12.2026, przycisk „S/R”): strefy H4 z modelu Price Action (STRAT.paState → key: skupiska
-   ≥ 2 szczytów/dołków fraktalnych H4 z ostatnich 120 świec H4) — te same, których używa strategia Price Action. Strefa pod ceną = wsparcie
-   (zielona), nad ceną = opór (czerwony); zależy tylko od ceny, nie od wybranego interwału wykresu. */
+   Wsparcia i opory (prośba użytkownika 17.12.2026, przycisk „S/R”): poziomy AKTYWNEJ strategii (STRAT.srLevels): Price Action = strefy H4,
+   Scalping M1 = lokalne szczyty/dołki M1 i poziomy okrągłe, Daytrading = szczyty/dołki M15 i ekstrema dnia/wczoraj, London = zakres 00–07;
+   Swing H4 nie używa wsparć i oporów. Poziom pod ceną = wsparcie (zielony), nad ceną = opór (czerwony); nie zależy od interwału wykresu. */
 {
   let O, ctx, tabs, cwEl, last = 0, tf = CHART_TF.DEFAULT;
   // zlecenia oczekujące z konta cTrader (proces główny → SG_ORDERS); hits = miejsca przycisków ✕ z ostatniego rysowania
@@ -27,11 +27,14 @@
   // wsparcia / opory: włączone domyślnie; SRC[sym] = strefy liczone raz na zamkniętą świecę M15 / H4
   let srOn = true; const SRC = {};
   try { srOn = localStorage.getItem('sgfx-wykres-sr') !== '0'; } catch (e) {}
+  // liczone ponownie po nowej świecy (M15, M1, H4), zmianie strategii albo przejściu ceny przez poziom (wtedy inne „najbliższe” poziomy)
   function srZones(a) {
-    const n = a.bars.length, h4n = (a.h4 || []).length; if (n < 60) return [];
-    const t = a.bars[n - 1].t, h4t = h4n ? a.h4[h4n - 1].t : 0; let c = SRC[a.sym];
-    if (!c || c.t !== t || c.h4t !== h4t) { let st = null; try { st = STRAT.paState(a.bars, 'M15', { h4: a.h4 }); } catch (e) {} c = SRC[a.sym] = { t, h4t, key: st && st.key ? st.key : [] }; }
-    return c.key;
+    const lt = x => x && x.length ? x[x.length - 1].t : 0, id = SIM.strategy, k = [id, lt(a.bars), id === 'sx' ? lt(a.m1) : 0, lt(a.h4)].join('|');
+    let c = SRC[a.sym];
+    const crossed = c && c.r && c.r.levels.some(z => (c.bid < (z.lo + z.hi) / 2) !== (a.bid < (z.lo + z.hi) / 2));
+    if (!c || c.k !== k || (crossed && id !== 'pa')) { let r = null; try { r = STRAT.srLevels(id, a); } catch (e) {} c = SRC[a.sym] = { k, r, bid: a.bid }; }
+    else c.bid = a.bid;
+    return c.r;
   }
   UI.css('ch-css', `.ch-t{position:absolute;left:0;right:0;top:0;display:flex;gap:4px;padding:6px 8px;flex-wrap:wrap;z-index:2;align-items:center}
 .ch-t button{font:600 10.5px var(--mono);color:var(--dim);background:#111827;border:1px solid var(--line);border-radius:6px;padding:3px 7px;cursor:pointer}
@@ -137,15 +140,23 @@
       ctx.font = `600 ${fs * 0.32}px "JetBrains Mono",monospace`; ctx.fillText(X.name, L + pw / 2, T + ph / 2 + fs * 0.72); ctx.restore(); }
     ctx.save(); ctx.beginPath(); ctx.rect(0, 0, w - R, HB); ctx.clip(); // świece i linie tylko w polu wykresu (po przesunięciu w pionie nie wchodzą na opisy)
     // wsparcia (zielone) i opory (czerwone) H4 pod świecami: pas strefy + linia środka + opis przy prawej krawędzi
-    const zones = srOn ? srZones(a).filter(z => y(z.hi) < HB && y(z.lo) > T) : [];
+    const srr = srOn ? srZones(a) : null, zones = srr ? srr.levels.filter(z => y(z.hi) < HB && y(z.lo) > T) : [];
+    const labs = [];
     for (const z of zones) {
       const mid = (z.lo + z.hi) / 2, sup = mid < a.bid, col = sup ? C.buy : C.sell, y0 = y(z.hi), y1 = y(z.lo), ym = y(mid);
       ctx.fillStyle = col + '1f'; ctx.fillRect(L, y0, w - R - L, Math.max(2, y1 - y0));
       ctx.strokeStyle = col + 'cc'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(L, ym); ctx.lineTo(w - R, ym); ctx.stroke(); ctx.lineWidth = 1;
-      const f = v => v.toFixed(a.digits).replace('.', ','), lab = `${sup ? 'wsparcie' : 'opór'} H4 ${z.hi - z.lo > a.pip * 0.5 ? f(z.lo) + '–' + f(z.hi) : f(mid)} · ${z.n}×${z.flip ? ' · zmiana roli' : ''}`;
-      const ly = Math.max(T + 6, y0 - 7), lw = ctx.measureText(lab).width + 8; ctx.fillStyle = '#0b101acc'; ctx.fillRect(w - R - 4 - lw + 4, ly - 7, lw, 14);
-      ctx.fillStyle = col; ctx.textAlign = 'right'; ctx.fillText(lab, w - R - 4, ly);
+      const f = v => v.toFixed(a.digits).replace('.', ','), lab = `${sup ? 'wsparcie' : 'opór'} ${z.hi - z.lo > a.pip * 0.5 ? f(z.lo) + '–' + f(z.hi) : f(mid)} · ${z.txt}`;
+      labs.push({ ly: Math.max(T + 6, y0 - 7), lab, col });
     }
+    // opisy bez nakładania: od góry, każdy co najmniej 14 px pod poprzednim
+    labs.sort((p, q) => p.ly - q.ly).forEach((l, i) => { if (i) l.ly = Math.max(l.ly, labs[i - 1].ly + 14);
+      const lw = ctx.measureText(l.lab).width + 8; ctx.fillStyle = '#0b101add'; ctx.fillRect(w - R - lw, l.ly - 7, lw, 14);
+      ctx.fillStyle = l.col; ctx.textAlign = 'right'; ctx.fillText(l.lab, w - R - 4, l.ly); });
+    if (srOn) { const nm = (STRAT.BY[SIM.strategy] || {}).short || 'ta strategia';
+      const txt = !srr ? `S/R: ${nm} nie używa wsparć i oporów` : `S/R ${nm}: ${srr.src}${zones.length ? '' : ' (brak poziomów w widoku)'}`;
+      ctx.font = '600 10px "JetBrains Mono",monospace'; const tw = ctx.measureText(txt).width + 12; ctx.fillStyle = '#0b101acc'; ctx.fillRect(L, HB - 18, tw, 16);
+      ctx.fillStyle = C.dim; ctx.textAlign = 'left'; ctx.fillText(txt, L + 6, HB - 10); ctx.font = '10px "JetBrains Mono",monospace'; }
     ctx.textAlign = 'left';
     // świece
     bars.forEach((b, i) => { const up = b.c >= b.o, col = up ? C.buy : C.sell, xx = x(i);
@@ -220,14 +231,14 @@
       ctx.font = '600 10px "JetBrains Mono",monospace'; const tw = ctx.measureText(txt).width + 12; ctx.fillStyle = '#0b101acc'; ctx.fillRect(L, T, tw, 17);
       ctx.fillStyle = C.warn; ctx.textBaseline = 'middle'; ctx.fillText(txt, L + 6, T + 9); ctx.font = '10px "JetBrains Mono",monospace'; ctx.textBaseline = 'bottom';
     }
-    ctx.fillText(`${a.sym} · ${X.name}${note} · ${bars.length} świec · EMA${pf} ━ EMA${ps} ━ · ▲ KUP ▼ SPRZEDAJ (szare: wyciszone)${zones.length ? ' · ▬ wsparcie / ▬ opór H4' : ''}${mine.length ? ' · ┅ zlecenia oczekujące (✕ = skasuj)' : ''}${poss.length ? ' · ━ pozycja (✕ zamknij · ⇕ SL/TP)' : ''}`, L, h - 2);
+    ctx.fillText(`${a.sym} · ${X.name}${note} · ${bars.length} świec · EMA${pf} ━ EMA${ps} ━ · ▲ KUP ▼ SPRZEDAJ (szare: wyciszone)${mine.length ? ' · ┅ zlecenia oczekujące (✕ = skasuj)' : ''}${poss.length ? ' · ━ pozycja (✕ zamknij · ⇕ SL/TP)' : ''}`, L, h - 2);
   }
   Panels.register('chart', {
     init(body) {
       tabs = document.createElement('div'); tabs.className = 'ch-t';
       // pary nie są tu pokazywane: parę wybiera się kliknięciem wiersza w Kwotowaniach (UI.setFocus)
       tabs.innerHTML = CHART_TF.LIST.map(x => `<button type="button" data-tf="${x.id}" title="Interwał wykresu: ${x.name}${x.n > 1 ? ' (sklejony z ' + x.n + ' świec ' + x.base + ')' : ''}">${x.label}</button>`).join('')
-        + '<button type="button" data-sr="1" title="Wsparcia (zielone) i opory (czerwone) ze struktury H4, te same co w strategii Price Action">S/R</button>';
+        + '<button type="button" data-sr="1" title="Wsparcia (zielone) i opory (czerwone) aktywnej strategii">S/R</button>';
       const mark = () => tabs.querySelectorAll('button').forEach(b => { const on = b.dataset.sr ? srOn : b.dataset.s ? b.dataset.s === UI.focus : b.dataset.tf === tf; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
       tabs.addEventListener('click', e => { const d = e.target.dataset || {};
         if (d.sr) { srOn = !srOn; try { localStorage.setItem('sgfx-wykres-sr', srOn ? '1' : '0'); } catch (err) {} mark(); draw(); }

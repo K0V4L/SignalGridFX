@@ -751,6 +751,32 @@
   const h4Pass = (id, side, tr) => usesH4(id) ? FX.passH4(side, tr) : true;
   const costShare = (slPips, costPips) => slPips > 0 ? costPips / slPips : null;
 
-  const STRAT = { LIST, BY, CFG, DEFAULT, get, forTf, allows, EXTRA_IDS, prepare, evaluateLast, costOk, costShare, tradingDay, sxState, sxModel, sxExit, sxTrack, sxExits, cprNow, SX, londonRange, usesH4, h4Pass, aggregate, swings, paState, NETPA, DT, dtModel, dtState, dtExit, dtExits, dtCutoff, dtSession };
+  // poziomy wsparcia/oporu aktywnej strategii do rysowania na wykresie (prośba użytkownika 17.12.2026); a = instrument z SIM (bars M15, m1, h4)
+  // zwraca { levels: [{ lo, hi, n, txt }], src } albo null, gdy strategia nie używa wsparć i oporów; kolor (wsparcie/opór) wybiera wykres wg ceny
+  function srLevels(id, a) {
+    const px0 = a.bid || 0, near = (L, k) => { // po k najbliższych poziomów pod i nad ceną
+      const dn = L.filter(x => (x.lo + x.hi) / 2 < px0).sort((x, y) => y.hi - x.hi).slice(0, k), up = L.filter(x => (x.lo + x.hi) / 2 >= px0).sort((x, y) => x.lo - y.lo).slice(0, k);
+      const out = []; for (const x of dn.concat(up)) { const d = out.find(o => o.lo === x.lo && o.hi === x.hi); if (d) d.txt += ' + ' + x.txt; else out.push({ ...x }); } // ten sam poziom z dwóch źródeł = jeden opis
+      return out;
+    };
+    const sw = (bars, K, look, tfn) => { const n = bars.length; if (n < 2 * K + 2) return [];
+      return swings(bars.slice(-(look + 2 * K + 2)), K).filter(x => x.m + K < Math.min(n, look + 2 * K + 2)).map(x => ({ lo: x.px, hi: x.px, n: 1, txt: `lokalny ${x.type === 'H' ? 'szczyt' : 'dołek'} ${tfn}` })); };
+    if (id === 'pa') { if (!(a.bars && a.bars.length >= 60)) return { levels: [], src: 'strefy H4' };
+      const st = paState(a.bars, 'M15', { h4: a.h4 }); return { levels: (st && st.key || []).map(z => ({ lo: z.lo, hi: z.hi, n: z.n, txt: `H4 · ${z.n}×${z.flip ? ' · zmiana roli' : ''}` })), src: 'strefy H4' }; }
+    if (id === 'sx') { const b = a.m1 || [], P = FX.pair(a.sym), pip = P ? P.pip : (px0 < 20 ? 1e-4 : 1e-2), step = SX.roundPips * pip, L = sw(b, SX.swingK, SX.swingLook, 'M1');
+      if (px0 > 0) { const r = Math.floor(px0 / step) * step; for (const v of [r, r + step]) L.push({ lo: v, hi: v, n: 0, txt: 'poziom okrągły' }); }
+      return { levels: near(L, 3), src: 'lokalne szczyty/dołki M1 i poziomy okrągłe' }; }
+    if (id === 'dt') { const b = a.bars || [], L = sw(b, DT.swingK, DT.swingLook, 'M15'), n = b.length;
+      if (n) { const today = tradingDay(b[n - 1].t), H = new Map(); for (const x of b) { const d = tradingDay(x.t), v = H.get(d) || { h: -Infinity, l: Infinity }; v.h = Math.max(v.h, x.h); v.l = Math.min(v.l, x.l); H.set(d, v); }
+        const days = [...H.keys()], k = days.indexOf(today), t = H.get(today), y = k > 0 ? H.get(days[k - 1]) : null;
+        L.push({ lo: t.h, hi: t.h, n: 0, txt: 'maksimum dnia' }, { lo: t.l, hi: t.l, n: 0, txt: 'minimum dnia' });
+        if (y) L.push({ lo: y.h, hi: y.h, n: 0, txt: 'maksimum wczoraj' }, { lo: y.l, hi: y.l, n: 0, txt: 'minimum wczoraj' }); }
+      return { levels: near(L, 4), src: 'szczyty/dołki M15 i ekstrema dnia' }; }
+    if (id === 'london') { const b = a.bars || [], R = b.length ? londonRange(b, b[b.length - 1].t) : null;
+      return { levels: R ? [{ lo: R.h, hi: R.h, n: 0, txt: 'góra zakresu 00–07 Londyn' }, { lo: R.l, hi: R.l, n: 0, txt: 'dół zakresu 00–07 Londyn' }] : [], src: 'zakres nocny przed Londynem' }; }
+    return null;
+  }
+
+  const STRAT = { LIST, srLevels, BY, CFG, DEFAULT, get, forTf, allows, EXTRA_IDS, prepare, evaluateLast, costOk, costShare, tradingDay, sxState, sxModel, sxExit, sxTrack, sxExits, cprNow, SX, londonRange, usesH4, h4Pass, aggregate, swings, paState, NETPA, DT, dtModel, dtState, dtExit, dtExits, dtCutoff, dtSession };
   if (isNode) module.exports = STRAT; else root.STRAT = STRAT;
 })(typeof window !== 'undefined' ? window : globalThis);
