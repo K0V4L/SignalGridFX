@@ -200,7 +200,7 @@ function createTrader({ dir, broker, origin = '', confirm = async () => false, n
         if (event) return skip('wyciszony: ' + event.title);
       }
       const open = appPositions();
-      if (open.some(p => p.sym === sig.sym)) return skip('para ma już otwartą pozycję');
+      if (!manual && open.some(p => p.sym === sig.sym)) return skip('para ma już otwartą pozycję'); // ręcznie wolno dobierać (prośba użytkownika 17.12.2026)
       let rot = null;
       if (manual && open.length >= s.maxOpen) return skip(`otwartych pozycji ${open.length}/${s.maxOpen} — zamknij którąś ręcznie`);
       if (open.length >= s.maxOpen) {
@@ -308,7 +308,6 @@ function createTrader({ dir, broker, origin = '', confirm = async () => false, n
     try {
       await broker.reconcile().catch(() => {});
       const mine = (broker.positions || []).filter(p => p.label === LABEL_M && p.sym);
-      if (mine.some(p => p.sym === sig.sym)) return skip('para ma już otwartą pozycję ręczną');
       if (mine.length >= s.maxOpen) return skip(`ręcznych pozycji ${mine.length}/${s.maxOpen} — zamknij którąś`);
       const drift = () => { const q = broker.quotes[sig.sym], S = broker.symbols[sig.sym]; if (!q || !S) return Infinity; return Math.abs((sig.side === 'BUY' ? q.ask : q.bid) - sig.price) / S.pip; };
       if (drift() > s.maxSlipPips) return skip(`cena uciekła o ${drift().toFixed(1)} pips`);

@@ -93,7 +93,8 @@ test('ręcznie z Kwotowań: zawsze z potwierdzeniem (także w automacie), bez fi
   assert.ok(!T3.status().positions.some(p => p.id === m3.id), 'nie jest pozycją handlu aplikacji (limity, zamiana)');
   assert.deepStrictEqual(T3.wallet().positions.map(p => p.by).sort(), ['aplikacja (ręcznie)', 'serwer']);
   assert.strictEqual(T3.status().settings.enabled, false, 'handel aplikacji dalej wyłączony');
-  assert.match((await T3.onSignal(paSig({ src: 'manual', pa: undefined, riskMult: undefined }))).skip, /ręczn/, 'druga ręczna na tej samej parze');
+  assert.ok((await T3.onSignal(paSig({ src: 'manual', pa: undefined, riskMult: undefined }))).ok, 'dobranie: druga ręczna na tej samej parze');
+  assert.strictEqual(B3.positions.filter(p => p.label === 'SGFX-M').length, 2);
   // sygnał strategii albo sieci przy wyłączonym handlu: nadal nic
   assert.strictEqual((await T3.onSignal(paSig())).skip, 'handel wyłączony');
   // serwer (origin VPS) nie przyjmuje zleceń ręcznych przy wyłączonym handlu
@@ -124,6 +125,8 @@ test('zlecenia ręczne bez potwierdzenia: tylko demo, przy włączonym i wyłąc
   const B2 = stub(), T2 = createTrader({ dir: fs.mkdtempSync(path.join(os.tmpdir(), 'sgfx-nc-')), broker: B2, now: () => B2.clock.get(), confirm: async () => { asked++; return true; } });
   T2.setSettings({ enabled: true, manualNoConfirm: true });
   assert.ok((await T2.onSignal(paSig({ src: 'manual', pa: undefined, riskMult: undefined }))).ok); assert.strictEqual(asked, 0, 'bez okienka (demo, włączony handel)');
+  assert.ok((await T2.onSignal(paSig({ id: 2, src: 'manual', pa: undefined, riskMult: undefined }))).ok, 'dobranie przy włączonym handlu');
+  assert.match((await T2.onSignal(paSig({ id: 3 }))).skip || '', /otwartą pozycję|źródło|pewność/, 'sygnał automatu nadal: jedna pozycja na parę');
   // sygnał nie-ręczny przy wykonaniu „potwierdzaj” dalej pyta
   const B3 = stub(), T3 = createTrader({ dir: fs.mkdtempSync(path.join(os.tmpdir(), 'sgfx-nc-')), broker: B3, now: () => B3.clock.get(), confirm: async () => { asked++; return false; } });
   T3.setSettings({ enabled: true, manualNoConfirm: true, exec: 'confirm' });

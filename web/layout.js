@@ -7,18 +7,18 @@ const Layout=(()=>{
   let U=U0, fit=false; // fit: wysokość wiersza dobierana tak, by wszystkie panele mieściły się w oknie bez przewijania
   const DEF={
     quotes:{x:0,y:0,w:3,h:17}, chart:{x:3,y:0,w:6,h:17}, wallet:{x:9,y:0,w:3,h:17},
-    trace:{x:0,y:17,w:4,h:17}, feed:{x:4,y:17,w:5,h:17}, latency:{x:9,y:17,w:3,h:17},
-    tape:{x:0,y:34,w:7,h:21}, cone:{x:7,y:34,w:5,h:21},
-    network:{x:0,y:55,w:12,h:30},
-    model:{x:0,y:85,w:6,h:19}, sessions:{x:6,y:85,w:3,h:19}, calendar:{x:9,y:85,w:3,h:19},
-    journal:{x:0,y:104,w:8,h:22}, backtest:{x:8,y:104,w:4,h:22}
+    trace:{x:0,y:17,w:3,h:20}, feed:{x:3,y:17,w:3,h:20}, ticket:{x:6,y:17,w:3,h:20}, latency:{x:9,y:17,w:3,h:20},
+    tape:{x:0,y:37,w:7,h:21}, cone:{x:7,y:37,w:5,h:21},
+    network:{x:0,y:58,w:12,h:30},
+    model:{x:0,y:88,w:6,h:19}, sessions:{x:6,y:88,w:3,h:19}, calendar:{x:9,y:88,w:3,h:19},
+    journal:{x:0,y:107,w:8,h:22}, backtest:{x:8,y:107,w:4,h:22}
   };
   // układ „Jeden ekran”: 4 pasy po 10 wierszy — mieści się na ekranie laptopa po dopasowaniu wysokości
   const COMPACT={
     quotes:{x:0,y:0,w:3,h:10}, chart:{x:3,y:0,w:6,h:10}, wallet:{x:9,y:0,w:3,h:10},
     trace:{x:0,y:10,w:3,h:10}, feed:{x:3,y:10,w:3,h:10}, tape:{x:6,y:10,w:3,h:10}, cone:{x:9,y:10,w:3,h:10},
     network:{x:0,y:20,w:5,h:10}, model:{x:5,y:20,w:4,h:10}, latency:{x:9,y:20,w:3,h:10},
-    sessions:{x:0,y:30,w:2,h:10}, calendar:{x:2,y:30,w:2,h:10}, journal:{x:4,y:30,w:5,h:10}, backtest:{x:9,y:30,w:3,h:10}
+    sessions:{x:0,y:30,w:2,h:10}, calendar:{x:2,y:30,w:2,h:10}, ticket:{x:4,y:30,w:3,h:10}, journal:{x:7,y:30,w:3,h:10}, backtest:{x:10,y:30,w:2,h:10}
   };
   const UMIN=14; // poniżej tej wysokości wiersza panele są nieczytelne
   const MIN={w:2,h:7};

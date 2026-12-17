@@ -1,13 +1,14 @@
-/* Panel „Handel” na belce obok Legendy (prośba użytkownika 16.12.2026): ręczne otwarcie pozycji rynkowej.
+/* Panel transakcyjny (prośba użytkownika 17.12.2026: wyodrębniony z okienka „⇅ Handel” na belce jako osobny panel układu).
+   Ręczne otwarcie pozycji rynkowej (od 16.12.2026).
    Para (domyślnie wybrana na wykresie), kierunek KUP po ask / SPRZEDAJ po bid, SL i TP w pipsach — podpowiedź wg profilu
    aktywnej strategii (VERD.levels), można zmienić. Wielkość pozycji liczy proces główny z ryzyka % w ustawieniach handlu,
-   limitów i dźwigni; zawsze systemowe okienko potwierdzenia (fx.cmd('manual-trade') → trader.onSignal, src 'manual', via 'ticket').
+   limitów i dźwigni; okienko potwierdzenia, chyba że włączono „bez potwierdzenia” na demo (fx.cmd('manual-trade') → trader.onSignal, src 'manual', via 'ticket').
+   Otwarta pozycja na parze nie blokuje: ta sama strona = dobranie (osobna pozycja), przeciwna = proces główny pyta: nowa czy zamknąć część.
+   Pod przyciskiem lista otwartych pozycji wybranej pary z ✕ (zamknięcie jak na wykresie). ⌥⌘O otwiera panel, jeśli był zamknięty.
    Bez wyjścia po czasie; trailing stop wg ustawień (ATR z podpowiedzi). Działa tylko w aplikacji, na prawdziwych cenach z cTradera. */
 {
   UI.css('tk-css', `
-.tk{position:relative}
-.tk .tkp{position:absolute;left:0;top:calc(100% + 6px);z-index:30;width:320px;background:#0e1320;border:1px solid var(--line);border-radius:10px;padding:12px;box-shadow:0 18px 50px #000a;display:grid;gap:9px;font:12px/1.35 var(--mono)}
-.tk .tkp[hidden]{display:none}
+.tk{position:absolute;inset:0;overflow:auto;padding:10px 12px;display:grid;gap:9px;align-content:start;font:12px/1.35 var(--mono)}
 .tk h3{margin:0;font:700 14px var(--sans);display:flex;align-items:center;gap:8px}.tk h3 small{margin-left:auto;color:var(--dim);font:400 11px var(--mono)}
 .tk select,.tk input{font:600 13px var(--mono);color:var(--ink);background:#111827;border:1px solid var(--line);border-radius:8px;padding:7px 9px;min-height:34px;width:100%}
 .tk select:focus-visible,.tk input:focus-visible,.tk button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
@@ -22,9 +23,12 @@
 .tk .msg{font-size:11px;color:var(--warn);min-height:14px}.tk .msg.ok{color:var(--dim)}
 .tk .go{font:700 13px var(--mono);border-radius:8px;padding:9px;min-height:38px;cursor:pointer;border:0;color:#07090f;background:var(--acc)}
 .tk .go.b{background:var(--buy)}.tk .go.s{background:var(--sell)}.tk .go:disabled{opacity:.45;cursor:default}
-.tk .nt{color:var(--dim);font-size:10.5px;margin:0}`);
-  const wrap = document.getElementById('tk'), btn = document.getElementById('tkbtn');
-  const pop = document.createElement('div'); pop.className = 'tkp'; pop.hidden = true; pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', 'Otwarcie pozycji');
+.tk .nt{color:var(--dim);font-size:10.5px;margin:0}
+.tk .ps{display:grid;gap:4px}.tk .ps div{display:flex;gap:8px;align-items:center;border-top:1px solid #141b29;padding-top:4px;font-size:11px}.tk .ps .u{color:var(--buy)}.tk .ps .d{color:var(--sell)}.tk .ps .m{color:var(--dim)}
+.tk .ps button{margin-left:auto;background:none;border:1px solid var(--line);border-radius:6px;color:var(--sell);font:600 11px var(--mono);padding:2px 8px;cursor:pointer}`);
+  let pop, tick = () => {}, lastFocus = null;
+  function build(body) {
+  pop = document.createElement('div'); pop.className = 'tk'; pop.setAttribute('aria-label', 'Panel transakcyjny');
   pop.innerHTML = `<h3>Otwórz pozycję <small id="tkacc"></small></h3>
 <label>Para <select id="tksym"></select></label>
 <div class="sd"><button type="button" class="s" data-side="SELL">SPRZEDAJ<b id="tkbid">—</b></button><i id="tksp">—</i><button type="button" class="b" data-side="BUY">KUP<b id="tkask">—</b></button></div>
@@ -33,8 +37,9 @@
 <div class="lv" id="tklv"></div>
 <div class="msg" id="tkmsg"></div>
 <button type="button" class="go" id="tkgo" disabled>Wybierz kierunek</button>
-<p class="nt">Wielkość pozycji z ryzyka w ustawieniach handlu (⌥⌘T). Przed zleceniem zawsze okienko potwierdzenia. To nie jest porada inwestycyjna.</p>`;
-  wrap.appendChild(pop);
+<div class="ps" id="tkps"></div>
+<p class="nt">Wielkość pozycji z ryzyka w ustawieniach handlu (⌥⌘T). Przed zleceniem okienko potwierdzenia (bez niego tylko na demo, gdy włączysz to w ⌥⌘T). To nie jest porada inwestycyjna.</p>`;
+  body.appendChild(pop);
   const $ = id => pop.querySelector('#' + id), sel = $('tksym'), slI = $('tksl'), tpI = $('tktp'), go = $('tkgo'), msg = $('tkmsg');
   let side = null, sym = null, touched = false, busy = false, t = null;
   const pl = s => s === 'BUY' ? 'KUP' : 'SPRZEDAJ', num = x => Number(String(x).replace(',', '.'));
@@ -52,13 +57,20 @@
     if (T.halted) return 'Dzienny limit straty — blokada do północy.';
     if (!a || !a.open) return `${sym}: rynek zamknięty.`;
     if (a.muted) return `${sym}: wyciszony (${a.muted.title}).`;
-    const p = ((SIM.W && SIM.W.connected && SIM.W.positions) || []).find(x => x.sym === sym);
-    if (p) return `${sym}: pozycja ${pl(p.side)} już otwarta (zamknij ją na wykresie ✕).`;
     if (T.enabled && T.open >= T.maxOpen) return `Otwartych pozycji ${T.open}/${T.maxOpen} — zamknij którąś.`;
     return '';
   }
+  const posAt = () => ((SIM.W && SIM.W.connected && SIM.W.positions) || []).filter(x => x.sym === sym);
+  let psKey = '';
+  function plist(a) { // otwarte pozycje wybranej pary
+    const P = posAt(), k = P.map(p => p.id + ':' + p.units + ':' + (p.pnl != null ? p.pnl.toFixed(2) : '')).join('|') + side;
+    if (k === psKey) return; psKey = k;
+    const opp = side && P.some(p => p.side !== side), same = side && P.some(p => p.side === side);
+    $('tkps').innerHTML = !P.length ? '' : `<span class="m">Otwarte na ${sym}${opp ? ` · ${pl(side)} zapyta: nowa pozycja czy zamknąć część przeciwnej` : same ? ` · ${pl(side)} dobierze osobną pozycję` : ''}</span>`
+      + P.map(p => `<div><b class="${p.side === 'BUY' ? 'u' : 'd'}">${pl(p.side)}</b> ${Math.round(p.units).toLocaleString('pl-PL')} @ ${UI.px(a, p.price)}${p.pnl != null ? ` <span class="${p.pnl >= 0 ? 'u' : 'd'}">${p.pnl >= 0 ? '+' : '−'}${Math.abs(p.pnl).toFixed(2)}</span>` : ''} <span class="m">${UI.esc(p.by || '')}</span><button type="button" data-close="${p.id}" title="Zamknij całą pozycję nr ${p.id}">✕</button></div>`).join('');
+  }
   function upd() {
-    if (pop.hidden || !sym) return;
+    if (!sym) return;
     const a = SIM.asset(sym); if (!a) return;
     const T = window.SG_TRADE_ST || {};
     $('tkbid').textContent = UI.px(a, a.bid); $('tkask').textContent = UI.px(a, a.ask); $('tksp').textContent = fmt1(a.spread);
@@ -70,17 +82,14 @@
     msg.textContent = busy ? 'Czeka na potwierdzenie w okienku…' : w || bad; msg.className = 'msg';
     go.disabled = busy || !side || !!w || !!bad;
     go.className = 'go' + (side === 'BUY' ? ' b' : side === 'SELL' ? ' s' : '');
-    go.textContent = side ? `${pl(side)} ${sym}${side ? ' @ ' + UI.px(a, e) : ''}` : 'Wybierz kierunek';
+    go.textContent = side ? `${posAt().some(p => p.side === side) ? '＋ ' : ''}${pl(side)} ${sym}${side ? ' @ ' + UI.px(a, e) : ''}` : 'Wybierz kierunek';
+    plist(a);
   }
-  const open = () => { if (!pop.hidden) return; pop.hidden = false; btn.setAttribute('aria-expanded', 'true'); setSym(UI.focus); clearInterval(t); t = setInterval(upd, 300); sel.focus(); };
-  const close = () => { if (pop.hidden) return; pop.hidden = true; btn.setAttribute('aria-expanded', 'false'); clearInterval(t); side = null; };
-  window.SG_TICKET = () => pop.hidden ? open() : close();
+  window.SG_TICKET = () => { if (typeof Layout !== 'undefined') Layout.open('ticket'); pop.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); sel.focus(); };
   for (const a of SIM.assets) { const o = document.createElement('option'); o.value = o.textContent = a.sym; sel.appendChild(o); }
-  btn.addEventListener('click', () => pop.hidden ? open() : close());
-  document.addEventListener('click', e => { if (!wrap.contains(e.target)) close(); });
-  addEventListener('keydown', e => { if (e.key === 'Escape' && !pop.hidden) { close(); btn.focus(); }
-    if (!window.fx && e.altKey && e.metaKey && e.code === 'KeyO') { e.preventDefault(); window.SG_TICKET(); } });
-  sel.addEventListener('change', () => { setSym(sel.value); UI.setFocus(sel.value); });
+  addEventListener('keydown', e => { if (!window.fx && e.altKey && e.metaKey && e.code === 'KeyO') { e.preventDefault(); window.SG_TICKET(); } });
+  $('tkps').addEventListener('click', async e => { const b = e.target.closest('[data-close]'); if (!b || !window.fx) return; b.disabled = true; try { await window.fx.cmd('close-position', { id: +b.dataset.close }); } finally { psKey = ''; upd(); } });
+  sel.addEventListener('change', () => { lastFocus = sel.value; setSym(sel.value); UI.setFocus(sel.value); });
   pop.querySelectorAll('.sd button').forEach(b => b.addEventListener('click', () => { side = b.dataset.side; if (!touched) fill(); upd(); }));
   [slI, tpI].forEach(i => i.addEventListener('input', () => { touched = true; upd(); }));
   $('tkdef').addEventListener('click', () => { touched = false; fill(); upd(); });
@@ -91,9 +100,15 @@
     busy = true; upd();
     try {
       const r = await window.fx.cmd('manual-trade', m.sig) || {};
-      if (r.ok) { say('ok', `${sym}: ${pl(side)} ${r.pos ? r.pos.units + ' jedn. @ ' + r.pos.price + ' · SL ' + r.pos.sl + ' · TP ' + r.pos.tp : ''}`); close(); }
+      if (r.ok && r.closed) say('ok', `${sym}: zamknięto ${r.closed}`);
+      else if (r.ok) { say('ok', `${sym}: ${pl(side)} ${r.pos ? r.pos.units + ' jedn. @ ' + r.pos.price + ' · SL ' + r.pos.sl + ' · TP ' + r.pos.tp : ''}`); side = null; }
       else say('err', `${sym}: zlecenie nie zostało złożone — ${r.skip || r.error || 'brak odpowiedzi'}${r.skip === 'handel wyłączony' ? ' (włącz: menu Handel → Handel włączony)' : ''}`);
     } catch (e) { say('err', `${sym}: ${e && e.message || e}`); }
-    finally { busy = false; upd(); }
+    finally { busy = false; psKey = ''; upd(); }
   });
+  setSym(UI.focus); lastFocus = UI.focus;
+  tick = () => { if (UI.focus !== lastFocus) { lastFocus = UI.focus; if (!busy && UI.focus !== sym) { side = null; setSym(UI.focus); } } upd(); };
+  }
+  let last = 0;
+  Panels.register('ticket', { init(body) { build(body); }, frame(now) { if (now - last > 300) { last = now; tick(); } } });
 }

@@ -2,7 +2,7 @@
 const test = require('node:test'), assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
 
-test('kwotowania ukrywają OBSERWUJ i pokazują ALERT zamiast pozycji', async () => {
+test('kwotowania ukrywają OBSERWUJ, pokazują ALERT i pozwalają dobierać przy otwartej pozycji', async () => {
   const elements = [];
   function element(tag) {
     const el = { tag, children: [], style: {}, classList: { add() {}, remove() {} },
@@ -41,22 +41,22 @@ test('kwotowania ukrywają OBSERWUJ i pokazują ALERT zamiast pozycji', async ()
   click(); await new Promise(resolve => setImmediate(resolve));
   assert.equal(commands[0][0], 'manual-trade');
 
+  // otwarta pozycja nie blokuje (17.12.2026): ta sama strona = „＋” dobranie, przeciwna = zwykły przycisk, pytanie robi proces główny
   SIM.W.positions = [{ sym: asset.sym, side: 'BUY' }];
   panel.frame(1000);
-  assert.match(row._btn.innerHTML, /pozycja KUP/);
+  assert.match(row._btn.innerHTML, /＋ KUP/);
   assert.doesNotMatch(row._btn.innerHTML, /obserwuj/i);
   SIM.W.positions = [{ sym: asset.sym, side: 'SELL', id: 42 }];
   panel.frame(2000);
-  assert.match(row._btn.innerHTML, /zamknij SPRZEDAJ/);
+  assert.match(row._btn.innerHTML, /▲ KUP/); assert.match(row._btn.innerHTML, /zapytam/);
   click(); await new Promise(resolve => setImmediate(resolve));
-  assert.equal(commands[1][0], 'close-position');
-  assert.equal(commands[1][1].id, 42);
+  assert.equal(commands[1][0], 'manual-trade');
 
   verdict.decision = 'ALERT'; verdict.grade = 'A+';
   SIM.W.positions = [{ sym: asset.sym, side: 'BUY' }];
   panel.frame(3000);
   assert.match(row._lab.innerHTML, /ALERT.*55 A\+/);
-  assert.equal(row._btn.innerHTML, '');
+  assert.match(row._btn.innerHTML, /＋ KUP/);
   SIM.W.positions = [];
   panel.frame(4000);
   assert.match(row._lab.innerHTML, /ALERT/);
@@ -66,10 +66,9 @@ test('kwotowania ukrywają OBSERWUJ i pokazują ALERT zamiast pozycji', async ()
   SIM.W.positions = [{ sym: asset.sym, side: 'SELL', id: 43 }];
   panel.frame(5000);
   assert.match(row._lab.innerHTML, /ALERT/);
-  assert.match(row._btn.innerHTML, /zamknij SPRZEDAJ/);
+  assert.match(row._btn.innerHTML, /▲ KUP/);
   click(); await new Promise(resolve => setImmediate(resolve));
-  assert.equal(commands[3][0], 'close-position');
-  assert.equal(commands[3][1].id, 43);
+  assert.equal(commands[3][0], 'manual-trade');
 
   let now = 6000;
   for (const [decision, label] of [['POMIŃ', /pomiń/], ['BLOKADA', /blokada/]]) {

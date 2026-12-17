@@ -191,6 +191,29 @@ async function closePositionFromChart(id) {
   catch (e) { broker.reconcile().then(pushTrade).catch(() => {}); const text = `Nie udało się zamknąć pozycji ${p.sym}: ${e.message}`; toPage({ type: 'update', k: 'err', text, ms: 12000 }); return { error: text }; }
 }
 
+// zlecenie ręczne przeciwne do otwartej pozycji (prośba użytkownika 17.12.2026): zawsze pytanie (także przy „bez potwierdzenia”),
+// czy otworzyć nową pozycję, czy zamknąć część (50%) albo całość najstarszej przeciwnej. null = brak przeciwnej albo wybrano „Otwórz nową”.
+async function oppositeChoice(sig) {
+  if (!broker || !broker.positions) return null;
+  const P = broker.positions.filter(p => p.sym === sig.sym && p.side && p.side !== sig.side && p.units > 0);
+  if (!P.length) return null;
+  const p = P[0], S = broker.symbols[p.sym] || {}, d = S.digits != null ? S.digits : 5, a = broker.account, pl = x => x === 'BUY' ? 'KUP' : 'SPRZEDAJ';
+  const step = (S.stepVolume || S.minVolume || 100000) / 100, min = (S.minVolume || 100000) / 100;
+  let half = Math.floor(p.units / 2 / step + 1e-9) * step; if (!(half >= min) || p.units - half < min) half = 0;
+  const buttons = ['Otwórz nową pozycję', ...(half ? [`Zamknij 50% (${Math.round(half).toLocaleString('pl-PL')} jedn.)`] : []), 'Zamknij całą', 'Anuluj'];
+  const r = await dialog.showMessageBox(win, { type: 'question', buttons, defaultId: 0, cancelId: buttons.length - 1,
+    message: `${a && a.isLive ? '⚠︎ KONTO LIVE · ' : '[DEMO] '}${sig.sym}: masz otwartą pozycję ${pl(p.side)}. Co zrobić ze zleceniem ${pl(sig.side)}?`,
+    detail: `${posDesc(p, d)}${P.length > 1 ? `\n(przeciwnych pozycji na parze: ${P.length}; zamknięcie dotyczy najstarszej)` : ''}\n\nNowa pozycja otworzy się obok otwartej (obie zostaną na koncie). Zamknięcie dzieje się po cenie rynkowej i nie da się go cofnąć.` });
+  const b = buttons[r.response] || 'Anuluj';
+  if (b === 'Anuluj') return { ok: false, skip: 'anulowano' };
+  if (b.startsWith('Otwórz')) return null;
+  const units = b.startsWith('Zamknij 50%') ? half : p.units;
+  try { await broker.closePosition(p.id, units); broker.reconcile().then(pushTrade).catch(() => {});
+    const txt = `${units === p.units ? 'całą pozycję' : '50% pozycji'} ${pl(p.side)} (${Math.round(units).toLocaleString('pl-PL')} jedn., nr ${p.id})`;
+    return { ok: true, closed: txt }; }
+  catch (e) { broker.reconcile().then(pushTrade).catch(() => {}); return { ok: false, error: `nie udało się zamknąć: ${e.message}` }; }
+}
+
 // ===== backtest =====
 async function backtest(real) {
   if (btRunning) return;
@@ -332,8 +355,9 @@ ipcMain.handle('fx:cmd', async (e, name, args) => {
   if (name === 'close-position') return closePositionFromChart(args && args.id);
   if (name === 'manual-trade') { // kliknięcie KUP/SPRZEDAJ w Kwotowaniach albo panel Handel na belce (zawsze z okienkiem potwierdzenia w trader.onSignal)
     if (!trader || !args || typeof args.sym !== 'string') return { error: 'Handel niedostępny.' };
+    const opp = await oppositeChoice(args); if (opp) return opp; // przeciwna pozycja na parze: nowa czy zamknąć część
     const r = await trader.onSignal({ ...args, src: 'manual' }).catch(e => ({ error: e.message }));
-    return { ok: !!(r && r.ok), skip: r && r.skip || null, error: r && r.error || null, pos: r && r.pos ? { price: r.pos.price, units: r.pos.units, sl: r.pos.sl, tp: r.pos.tp } : null };
+    return { ok: !!(r && r.ok), skip: r && r.skip || null, error: r && r.error || null, closed: null, pos: r && r.pos ? { price: r.pos.price, units: r.pos.units, sl: r.pos.sl, tp: r.pos.tp } : null };
   }
   if (name === 'set-extras') return setExtras(args && args.list);
   if (name === 'pa-manage') { if (trader) trader.paManage(args); return; }

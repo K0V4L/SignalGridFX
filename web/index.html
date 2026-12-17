@@ -31,7 +31,7 @@ body{background:radial-gradient(1200px 600px at 70% -10%,#16123a55,transparent),
 .tape .rail{flex:none;display:inline-flex;gap:34px;font-size:12px;will-change:transform}.tape .rail>span{flex:none}
 .tape .rail i{font-style:normal;color:var(--dim)}.tape .b{color:var(--buy)}.tape .s{color:var(--sell)}
 main{display:grid;gap:10px;padding:10px;grid-template-columns:repeat(4,minmax(0,1fr));
-  grid-template-areas:"quotes chart chart wallet" "trace feed feed latency" "tape tape cone cone" "network network network network" "model model sessions calendar" "journal journal journal backtest";
+  grid-template-areas:"quotes chart chart wallet" "trace feed ticket latency" "tape tape cone cone" "network network network network" "model model sessions calendar" "journal journal journal backtest";
   grid-template-rows:340px 340px 440px 600px 400px 440px}
 .panel{grid-area:var(--a);background:linear-gradient(180deg,#0e1320,#0a0e17);border:1px solid var(--line);border-radius:10px;display:flex;flex-direction:column;overflow:hidden;position:relative}
 .panel>header{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line);font-size:11px;font-weight:600;color:#aab6cc;text-transform:none}
@@ -39,8 +39,8 @@ main{display:grid;gap:10px;padding:10px;grid-template-columns:repeat(4,minmax(0,
 .panel>header em{margin-left:auto;font-style:normal;color:var(--dim);font-weight:400}
 .panel .body{flex:1;position:relative;overflow:hidden}
 .foot{display:flex;flex-wrap:wrap;gap:6px 22px;padding:10px 16px 18px;color:var(--dim);font-size:11px;border-top:1px solid var(--line)}
-@media(max-width:1100px){main{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-areas:"quotes quotes" "chart chart" "wallet wallet" "trace latency" "feed feed" "tape tape" "cone cone" "network network" "model model" "sessions calendar" "journal journal" "backtest backtest";grid-template-rows:330px 340px 380px 380px 320px 400px 400px 440px 420px 440px 460px 380px}}
-@media(max-width:640px){main{grid-template-columns:minmax(0,1fr);grid-template-areas:"quotes" "chart" "wallet" "trace" "feed" "tape" "cone" "latency" "sessions" "calendar" "network" "model" "journal" "backtest";grid-template-rows:330px 320px 420px 400px 320px 420px 380px 340px 300px 360px 460px 560px 520px 420px}
+@media(max-width:1100px){main{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-areas:"quotes quotes" "chart chart" "wallet wallet" "trace latency" "feed ticket" "tape tape" "cone cone" "network network" "model model" "sessions calendar" "journal journal" "backtest backtest";grid-template-rows:330px 340px 380px 380px 440px 400px 400px 440px 420px 440px 460px 380px}}
+@media(max-width:640px){main{grid-template-columns:minmax(0,1fr);grid-template-areas:"quotes" "chart" "wallet" "ticket" "trace" "feed" "tape" "cone" "latency" "sessions" "calendar" "network" "model" "journal" "backtest";grid-template-rows:330px 320px 420px 470px 400px 320px 420px 380px 340px 300px 360px 460px 560px 520px 420px}
   .kpis{margin-left:0}}
 @media(prefers-reduced-motion:reduce){.live:before{animation:none}}
 .panel>header{cursor:default;user-select:none}
@@ -127,7 +127,6 @@ html.fit,html.fit body{overflow-y:hidden}
   <span class="acct" id="acct" role="button" tabindex="0" title="Konto cTrader: logowanie i wybór konta (⌥⌘L)" hidden></span>
   <span class="sess" id="sess"></span>
   <div id="trade" role="button" tabindex="0" title="Handel — kliknij, aby otworzyć ustawienia i pozycje (⌥⌘T)"><span id="tradetxt"></span><button id="tradestop" title="Wyłącznik awaryjny (⌥⌘K)">STOP</button></div>
-  <div class="tk" id="tk"><button class="lgb" id="tkbtn" type="button" aria-expanded="false" aria-haspopup="dialog" title="Otwórz pozycję ręcznie: para, kierunek, SL i TP (⌥⌘O)">⇅ Handel</button></div>
   <button class="lgb ab" id="autobtn" type="button" aria-pressed="false" title="Handel automatyczny: zlecenia bez pytania przy każdym wejściu spełniającym warunki (to samo co menu Handel → Handel automatyczny). Kliknij ponownie, aby wyłączyć handel.">○ Automat</button>
   <button class="lgb" id="legbtn" title="Jak działa aplikacja (w aplikacji: Pomoc → Legenda, ⇧⌘/)">? Legenda</button>
   <div class="kpis" id="kpis"></div>
@@ -143,6 +142,7 @@ html.fit,html.fit body{overflow-y:hidden}
   <section class="panel" style="--a:sessions" data-panel="sessions"><header>Sesje · Azja / Londyn / Nowy Jork<em>Twój czas</em></header><div class="body"></div></section>
   <section class="panel" style="--a:tape" data-panel="tape"><header>Taśma transakcji · wejście, SL, TP, wynik<em>konto albo dziennik</em></header><div class="body"></div></section>
   <section class="panel" style="--a:cone" data-panel="cone"><header>Stożek zmienności · cena względem SL i TP<em>otwarta pozycja</em></header><div class="body"></div></section>
+  <section class="panel" style="--a:ticket" data-panel="ticket"><header>Panel transakcyjny<em>ręcznie</em></header><div class="body"></div></section>
   <section class="panel" style="--a:latency" data-panel="latency"><header>Opóźnienie danych · ceny z cTradera<em>ms</em></header><div class="body"></div></section>
   <section class="panel" style="--a:model" data-panel="model"><header>Model w liczbach · strategie z dziennika<em>próbne transakcje</em></header><div class="body"></div></section>
   <section class="panel" style="--a:network" data-panel="network"><header>Sieć decyzyjna · wskaźniki → agenci → werdykt<em>wybrana para</em></header><div class="body"></div></section>
@@ -201,10 +201,11 @@ html.fit,html.fit body{overflow-y:hidden}
 <li>Limity: <b>ryzyko na transakcję</b> w % konta (domyślnie 0,5%, wielkość pozycji liczona z odległości SL), <b>dzienna strata</b> (domyślnie 2%, potem blokada do północy), <b>najwyżej 3 pozycje</b>, <b>dźwignia najwyżej 1:10</b> (łączna wartość pozycji ≤ 10 × kapitał), jedna pozycja na parę.</li>
 <li><b>SL i TP są ustawiane u brokera razem ze zleceniem.</b> Jeśli broker ich nie potwierdzi, aplikacja próbuje je dopisać, a gdy się nie uda, od razu zamyka pozycję.</li>
 <li>Zlecenia tylko z sygnałów na prawdziwych danych, nigdy z symulacji, nie w weekend i nie w oknie wyciszenia. <b>STOP</b> w nagłówku albo <b>⌥⌘K</b> to wyłącznik awaryjny.</li></ul>
-<h3>8d. Ręczne otwarcie pozycji (przycisk „⇅ Handel” na belce)</h3>
-<ul><li>Przycisk <b>⇅ Handel</b> obok Legendy (albo <b>⌥⌘O</b>, menu Handel → Otwórz pozycję ręcznie) otwiera mały panel: <b>para</b>, kierunek <span class="k">KUP</span> po ask albo <span class="s">SPRZEDAJ</span> po bid (ceny na żywo), <b>SL i TP w pipsach</b>.</li>
+<h3>8d. Panel transakcyjny (ręczne otwieranie, dobieranie i zamykanie)</h3>
+<ul><li><b>Panel transakcyjny</b> to osobny panel układu (można go przesuwać, zmieniać rozmiar i zamykać jak inne; <b>⌥⌘O</b> albo menu Handel → Otwórz pozycję ręcznie pokazuje go z powrotem): <b>para</b> (idzie za parą wybraną w Kwotowaniach), kierunek <span class="k">KUP</span> po ask albo <span class="s">SPRZEDAJ</span> po bid (ceny na żywo), <b>SL i TP w pipsach</b>.</li>
 <li>SL i TP są podpowiadane wg profilu aktywnej strategii (gdy profil nie daje poziomów, np. Price Action bez formacji: SL 1,5 × ATR M15, TP 3 × SL). Można je zmienić; ↺ przywraca podpowiedź. Panel pokazuje ceny SL/TP, R:R i udział kosztów w SL.</li>
-<li><b>Wielkość pozycji</b> liczy aplikacja z ryzyka % w ustawieniach handlu, z limitem dźwigni. Przed zleceniem jest okienko potwierdzenia, chyba że w oknie Konto i handel (⌥⌘T) włączysz <b>Zlecenia ręczne bez potwierdzenia</b> — wtedy otwieranie i zamykanie ✕ dzieje się od razu, tylko na koncie demo (na live okienko zostaje). Działają te same blokady co przy sygnałach: prawdziwe ceny, rynek otwarty, bez wyciszenia, jedna pozycja na parę, limit pozycji, dzienna strata. Pozycja nie ma wyjścia po czasie; trailing stop działa wg ustawień.</li>
+<li><b>Wielkość pozycji</b> liczy aplikacja z ryzyka % w ustawieniach handlu, z limitem dźwigni. Przed zleceniem jest okienko potwierdzenia, chyba że w oknie Konto i handel (⌥⌘T) włączysz <b>Zlecenia ręczne bez potwierdzenia</b> — wtedy otwieranie i zamykanie ✕ dzieje się od razu, tylko na koncie demo (na live okienko zostaje). Działają blokady: prawdziwe ceny, rynek otwarty, bez wyciszenia, limit pozycji, dzienna strata.</li>
+<li><b>Otwarta pozycja na parze nie blokuje.</b> Zlecenie w tę samą stronę <b>dobiera</b> osobną pozycję (przycisk z „＋”). Zlecenie w przeciwną stronę pyta w okienku: <b>otworzyć nową pozycję</b>, <b>zamknąć 50%</b> albo <b>zamknąć całą</b> otwartą przeciwną (ta sama ścieżka działa z przycisków KUP/SPRZEDAJ w Kwotowaniach). Pod przyciskiem panel pokazuje otwarte pozycje wybranej pary z ✕. Pozycja nie ma wyjścia po czasie; trailing stop działa wg ustawień.</li>
 <li><b>Przy wyłączonym handlu</b> (np. gdy handluje serwer VPS) zlecenie ręczne też działa, z okienkiem potwierdzenia. Taka pozycja ma osobne oznaczenie, w kolumnie „kto” jest <b>aplikacja (ręcznie)</b>. Ani aplikacja, ani serwer nie liczą jej do limitu pozycji, nie zamieniają jej i nie prowadzą trailingiem — chronią ją SL i TP u brokera.</li></ul>
 <h3>8e. Przycisk „Automat” na belce</h3>
 <ul><li>Przycisk <b>Automat</b> obok Legendy włącza handel automatyczny jednym kliknięciem, bez menu Handel (to samo co menu Handel → Handel automatyczny). Przed włączeniem jest jedno okienko z limitami do potwierdzenia.</li>
