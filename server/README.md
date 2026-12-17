@@ -88,12 +88,35 @@ Ustawienia i limity są takie same jak w aplikacji (`macos/trader.js`): ryzyko 0
 z blokadą do północy (czas polski), maks. 5 pozycji, dźwignia do 1:100, SL/TP zawsze u brokera razem ze zleceniem.
 Gdy usługa nie działa (restart, awaria VPS), otwarte pozycje zostają u brokera ze swoim SL i TP.
 
+## Zmiana strategii z Maca
+
+Ręczna zmiana strategii w aplikacji na Macu (lista w nagłówku albo menu Sygnały → Strategia) oraz włączenie albo wyłączenie
+harmonogramu może od razu przełączać to samo na serwerze. Aplikacja wysyła wtedy przez SSH polecenie
+`sgfx strategia <id>` albo `sgfx harmonogram on|off`. Przełączeń z harmonogramu nie wysyła, bo serwer ma ten sam harmonogram
+i przełącza się sam o tej samej porze. Serwer nie otwiera żadnego nowego portu.
+
+Jednorazowo:
+1. Na Macu logowanie SSH kluczem, bez hasła (jeśli `ssh login@adres-vps` pyta o hasło):
+   ```bash
+   ls ~/.ssh/id_ed25519.pub || ssh-keygen -t ed25519      # klucz na Macu (jeśli go nie ma)
+   ssh-copy-id login@adres-vps                             # z innym portem: ssh-copy-id -p PORT login@adres-vps
+   ```
+2. Na VPS Twój użytkownik musi móc sterować usługą bez sudo. Robi to `install.sh` (grupa `sgfx`), po czym trzeba się
+   wylogować i zalogować ponownie. Sprawdzenie z Maca: `ssh login@adres-vps sgfx status` ma pokazać stan bez pytania o hasło.
+3. W aplikacji: **Konto i handel** (⌥⌘T) → **4. Serwer VPS** → wpisz `login@adres-vps` i port → **Zapisz** →
+   **Sprawdź połączenie**. Przycisk **Wyślij obecną strategię** ustawia na serwerze to samo, co jest na Macu.
+
+Wynik każdej wysyłki pokazuje się na belce aplikacji (na czerwono przy błędzie) i w sekcji „4. Serwer VPS”.
+Ręczny wybór strategii obowiązuje (na Macu i na serwerze) do najbliższego przełączenia przez harmonogram.
+
 ## Aktualizacja
 
 Po scaleniu zmian na GitHubie:
 ```bash
 sudo -u sgfx git -C /opt/sgfx pull && sudo systemctl restart sgfx
 ```
+Jeśli zmiana dotyczy `install.sh` albo `sgfx.service` (np. wersja ze zmianą strategii z Maca), po `git pull` uruchom jeszcze raz
+`sudo bash /opt/sgfx/server/install.sh` (nie rusza tokenów ani ustawień), a potem wyloguj się z VPS i zaloguj ponownie.
 
 ## Co jest inne niż w aplikacji
 

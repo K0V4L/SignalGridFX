@@ -10,6 +10,10 @@ User=sgfx
 Group=sgfx
 WorkingDirectory=/opt/sgfx
 Environment=SGFX_DIR=/var/lib/sgfx/dane
+# gniazdo sterowania dostępne dla grupy sgfx (polecenie sgfx bez sudo, też przez ssh z aplikacji na Macu)
+Environment=SGFX_SOCK=/run/sgfx/sterowanie.sock
+RuntimeDirectory=sgfx
+RuntimeDirectoryMode=0750
 # ta sama strefa co aplikacja na Macu: „dzień handlowy” i limit dziennej straty liczone od północy czasu polskiego
 Environment=TZ=Europe/Warsaw
 ExecStart=/usr/bin/node /opt/sgfx/server/sgfx.js serwer

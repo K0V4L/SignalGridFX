@@ -5,7 +5,8 @@
 const net = require('net'), fs = require('fs'), path = require('path'), os = require('os');
 
 const DIR = process.env.SGFX_DIR || path.join(os.homedir(), '.signal-grid-fx');
-const SOCK = path.join(DIR, 'sterowanie.sock');
+// gniazdo sterowania: w usłudze /run/sgfx/sterowanie.sock (grupa sgfx może sterować bez sudo — też przez ssh z aplikacji na Macu)
+const SOCK = process.env.SGFX_SOCK || path.join(DIR, 'sterowanie.sock');
 
 const HELP = `Signal Grid FX — serwer (handel tylko na koncie demo)
 
@@ -46,7 +47,7 @@ function serve() {
       S.control(m.cmd, m.args || {}).then(r => c.end(JSON.stringify(r == null ? { ok: true } : r) + '\n'), e => c.end(JSON.stringify({ error: e.message }) + '\n')); });
     c.on('error', () => {});
   });
-  srv.listen(SOCK, () => { try { fs.chmodSync(SOCK, 0o600); } catch {} });
+  srv.listen(SOCK, () => { try { fs.chmodSync(SOCK, process.env.SGFX_SOCK ? 0o660 : 0o600); } catch {} });
   log(`Signal Grid FX (serwer) start · dane: ${DIR}`);
   S.start();
   const bye = sig => { log(`Zatrzymanie (${sig}). Pozycje zostają u brokera z SL/TP.`); S.stop(); srv.close(); try { fs.rmSync(SOCK, { force: true }); } catch {} setTimeout(() => process.exit(0), 300); };
@@ -61,7 +62,7 @@ function call(cmd, args) {
     c.on('connect', () => c.write(JSON.stringify({ cmd, args }) + '\n'));
     c.on('data', d => { buf += d; });
     c.on('end', () => { try { res(JSON.parse(buf)); } catch { rej(new Error('Brak odpowiedzi usługi.')); } });
-    c.on('error', e => rej(new Error(e.code === 'ENOENT' || e.code === 'ECONNREFUSED' ? `Usługa nie działa (brak ${SOCK}). Uruchom: sudo systemctl start sgfx` : e.code === 'EACCES' ? 'Brak dostępu do usługi. Użyj: sudo -u sgfx sgfx …' : e.message)));
+    c.on('error', e => rej(new Error(e.code === 'ENOENT' || e.code === 'ECONNREFUSED' ? `Usługa nie działa (brak ${SOCK}). Uruchom: sudo systemctl start sgfx` : e.code === 'EACCES' ? 'Brak dostępu do usługi. Twój użytkownik musi być w grupie sgfx (sudo bash /opt/sgfx/server/install.sh, potem wyloguj się i zaloguj ponownie).' : e.message)));
   });
 }
 const ask = (q, hidden) => new Promise(res => {

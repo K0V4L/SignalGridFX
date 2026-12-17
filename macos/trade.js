@@ -45,4 +45,13 @@ $('saveLim').onclick = async () => { const p = {}; for (const k of LIM) { const 
   formDirty = false; const r = await T.set(p); msg(r && r.error ? r.error : 'Limity zapisane.'); refresh(); };
 $('kill').onclick = () => T.kill();
 document.querySelectorAll('[data-url]').forEach(a => a.addEventListener('click', e => { e.preventDefault(); T.open(a.dataset.url); }));
+// serwer VPS (macos/vps.js)
+const V = T.vps, vpsDraw = v => { if (!v) return; if (document.activeElement !== $('vpsTarget')) $('vpsTarget').value = v.target || ''; if (document.activeElement !== $('vpsPort')) $('vpsPort').value = v.port || 22;
+  $('vpsTest').disabled = $('vpsPush').disabled = !v.target;
+  $('vpsSt').innerHTML = !v.target ? 'Wysyłanie wyłączone.' : v.last ? `Ostatnio ${new Date(v.last.t).toLocaleTimeString('pl-PL')}: sgfx ${esc(v.last.cmd)} → <span class="${v.last.ok ? 'u' : 'd'}">${esc(v.last.ok ? 'OK' : v.last.text)}</span>` : 'Jeszcze nic nie wysłano.'; };
+const vpsOut = t => { const o = $('vpsOut'); o.textContent = t || ''; o.style.display = t ? 'block' : 'none'; };
+$('vpsSave').onclick = async () => { const r = await V.set($('vpsTarget').value, $('vpsPort').value); if (r && r.error) return msg(r.error, 9000); vpsDraw(r); msg(r.target ? 'Zapisano. Sprawdź połączenie.' : 'Wysyłanie na serwer wyłączone.'); };
+$('vpsTest').onclick = async () => { $('vpsTest').disabled = true; vpsOut('Łączę…'); const r = await V.test(); $('vpsTest').disabled = false; vpsOut(r && r.error ? 'Błąd: ' + r.error : r.out); };
+$('vpsPush').onclick = async () => { const r = await V.push(); msg(r && r.error ? r.error : 'Wysyłam strategię i harmonogram na serwer…'); };
+V.onState(vpsDraw); V.get().then(vpsDraw);
 refresh(); setInterval(refresh, 5000);

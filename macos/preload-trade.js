@@ -9,5 +9,6 @@ contextBridge.exposeInMainWorld('trade', {
   setAccount: id => ipcRenderer.invoke('sg:ct:account', id),
   kill: () => ipcRenderer.invoke('sg:trade:kill'),
   open: url => ipcRenderer.invoke('sg:trade:open', url),
+  vps: { get: () => ipcRenderer.invoke('sg:vps:get'), set: (target, port) => ipcRenderer.invoke('sg:vps:set', String(target || ''), Number(port) || 22), test: () => ipcRenderer.invoke('sg:vps:test'), push: () => ipcRenderer.invoke('sg:vps:push'), onState: fn => ipcRenderer.on('sg:vps', (e, s) => fn(s)) },
   onStatus: fn => ipcRenderer.on('sg:trade:status', (e, s) => fn(s))
 });

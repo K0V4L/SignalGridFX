@@ -10,7 +10,7 @@
   const ss = $('strat');
   ss.innerHTML = STRAT.LIST.map(s => `<option value="${s.id}">${UI.esc(s.name)}</option>`).join(''); ss.value = SIM.strategy; ss.title = STRAT.get(SIM.strategy).desc;
   ss.addEventListener('change', () => SIM.setStrategy(ss.value));
-  SIM.on('strategy', id => { ss.value = id; ss.title = STRAT.get(id).desc; if (fx) fx.cmd('strategy', { id }); });
+  SIM.on('strategy', id => { ss.value = id; ss.title = STRAT.get(id).desc; if (fx) fx.cmd('strategy', { id, by: SIM.strategyBy }); });
   window.SG_STRATEGY = (id, by) => SIM.setStrategy(id, by);
   // harmonogram strategii: przełącznik w nagłówku (i w menu aplikacji: Sygnały → Harmonogram strategii)
   const sch = $('sched'), schN = $('schednext');
