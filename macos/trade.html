@@ -72,6 +72,14 @@ table{width:100%;border-collapse:collapse;font:12px ui-monospace,Menlo,monospace
   <div class="row"><button id="saveLim">Zapisz limity</button><span class="m">SL i TP są wysyłane do brokera razem ze zleceniem.</span></div>
 </div>
 
+<h2>4. Serwer VPS <small>opcjonalnie</small></h2>
+<div class="card">
+  <p>Jeśli strategia działa też na serwerze (server/README.md), ręczna zmiana strategii i włączenie albo wyłączenie harmonogramu tutaj zostanie wysłane na serwer przez SSH. Przełączeń z harmonogramu aplikacja nie wysyła, bo serwer ma ten sam harmonogram. Potrzebne jest logowanie SSH kluczem, bez hasła. Puste pole wyłącza wysyłanie.</p>
+  <div class="grid"><label>Login i adres serwera<input id="vpsTarget" autocomplete="off" spellcheck="false" placeholder="np. ubuntu@57.129.200.236"></label><label>Port SSH<input id="vpsPort" type="number" min="1" max="65535" step="1" placeholder="22"></label></div>
+  <div class="row"><button id="vpsSave">Zapisz</button><button id="vpsTest">Sprawdź połączenie</button><button id="vpsPush">Wyślij obecną strategię</button><span class="m" id="vpsSt"></span></div>
+  <pre id="vpsOut" class="m" style="white-space:pre-wrap;font:12px ui-monospace,Menlo,monospace;margin:8px 0 0;display:none"></pre>
+</div>
+
 <h2>Pozycje aplikacji <small id="day"></small></h2>
 <div class="card"><div id="pos"></div></div>
 <h2>Dziennik zdarzeń</h2>

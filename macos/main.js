@@ -12,6 +12,7 @@ const { runBacktest } = require('./backtest-run');
 const STRAT = require('./shared/strategies.js');
 const SCHED = require('./shared/schedule.js');
 const SLTP = require('./shared/sltp.js');
+const { createVpsSync, normCfg: vpsNorm } = require('./vps');
 
 const cfgFile = () => path.join(app.getPath('userData'), 'ustawienia.json');
 let cfg = { bounds: { width: 1600, height: 1000 }, source: 'ctrader', notify: true, minConf: 0.6, autoUpdate: true };
@@ -36,6 +37,11 @@ function setExtras(list) {
   return { ok: true, list: next };
 }
 function setSource(id) { cfg.source = id; save(); load(); buildMenu(); }
+
+// ===== serwer VPS: ręczna zmiana strategii i harmonogramu idzie też na serwer (macos/vps.js) =====
+const vps = createVpsSync({ getCfg: () => cfg.vps, log,
+  onResult: r => { if (tradeWin) tradeWin.webContents.send('sg:vps', vpsState()); if (!r.ok) toPage({ type: 'update', k: 'err', text: 'Serwer VPS: ' + r.text, ms: 12000 }); else toPage({ type: 'update', k: 'ok', text: 'Serwer VPS: ' + r.cmd.replace('strategia ', 'strategia → ').replace('harmonogram ', 'harmonogram → '), ms: 4000 }); } });
+const vpsState = () => ({ target: (cfg.vps && cfg.vps.target) || '', port: (cfg.vps && cfg.vps.port) || 22, last: vps.last });
 
 // ===== cTrader, kalendarz, handel =====
 function initServices() {
@@ -294,6 +300,10 @@ ipcMain.handle('sg:trade:open', (e, url) => { if (fromTradeWin(e) && /^https:\/\
 ipcMain.handle('sg:ct:app', (e, id, secret) => fromTradeWin(e) ? broker.setApp(id, secret) : null);
 ipcMain.handle('sg:ct:login', e => fromTradeWin(e) ? broker.login() : null);
 ipcMain.handle('sg:ct:logout', e => { if (!fromTradeWin(e)) return null; trader.kill({ close: false }); broker.logout(); return { ok: true }; });
+ipcMain.handle('sg:vps:get', e => fromTradeWin(e) ? vpsState() : null);
+ipcMain.handle('sg:vps:set', (e, target, port) => { if (!fromTradeWin(e)) return null; try { cfg.vps = vpsNorm({ target, port }); save(); return { ok: true, ...vpsState() }; } catch (err) { return { error: err.message }; } });
+ipcMain.handle('sg:vps:test', async e => { if (!fromTradeWin(e)) return null; const r = await vps.test(); return r.ok ? { ok: true, out: r.out.split('\n').slice(0, 6).join('\n') } : { error: r.error }; });
+ipcMain.handle('sg:vps:push', e => { if (!fromTradeWin(e)) return null; if (!vps.enabled()) return { error: 'Najpierw zapisz adres serwera.' }; vps.strategy(cfg.strategy || STRAT.DEFAULT); vps.schedule(cfg.schedule !== false); return { ok: true }; });
 ipcMain.handle('sg:ct:account', (e, id) => { if (!fromTradeWin(e)) return null; trader.setSettings({ enabled: false }); broker.setAccount(id); return { ok: true }; });
 
 // dashboard
@@ -312,8 +322,9 @@ ipcMain.handle('fx:cmd', async (e, name, args) => {
   }
   if (name === 'set-account') return switchAccount(args && args.id);
   if (name === 'backtest') return backtest(!!(args && args.real));
-  if (name === 'strategy') { const id = args && args.id; if (STRAT.BY[id] && cfg.strategy !== id) { cfg.strategy = id; save(); buildMenuSoon(); } return; }
-  if (name === 'schedule') { const on = !!(args && args.on); if (cfg.schedule !== on) { cfg.schedule = on; cfg.schedApplied = null; save(); buildMenuSoon(); schedTick(); } return; }
+  // ręczny wybór (nie z harmonogramu) idzie też na serwer VPS, jeśli jest ustawiony
+  if (name === 'strategy') { const id = args && args.id; if (STRAT.BY[id] && cfg.strategy !== id) { cfg.strategy = id; save(); buildMenuSoon(); if (args.by !== 'harmonogram') vps.strategy(id); } return; }
+  if (name === 'schedule') { const on = !!(args && args.on); if (cfg.schedule !== on) { cfg.schedule = on; cfg.schedApplied = null; save(); buildMenuSoon(); schedTick(); vps.schedule(on); } return; }
   if (name === 'cancel-order') return cancelOrder(args && args.id);
   if (name === 'amend-position') return amendPosition(args && args.id, args && args.kind, args && args.price);
   if (name === 'close-position') return closePositionFromChart(args && args.id);
