@@ -15,7 +15,7 @@ const C = {
   buy: '#37e2a6', sell: '#ff5d73', accent: '#8f7bff', warn: '#ffcc4d', cyan: '#4cc9f0', asset: {}
 };
 for (const p of FX.PAIRS.concat(FX.EXTRA)) C.asset[p.sym] = p.color;
-// Instrumenty dodatkowe wybrane przez użytkownika (FX.EXTRA, tylko Swing H4, Price Action i Daytrading). W aplikacji listę podaje proces główny
+// Instrumenty dodatkowe wybrane przez użytkownika (FX.EXTRA, tylko Swing H4, Scalping M1, Price Action i Daytrading). W aplikacji listę podaje proces główny
 // w adresie strony (?x=US500,XTI/USD), poza aplikacją zapamiętuje ją przeglądarka. Zmiana listy przeładowuje stronę.
 const SG_EXTRAS = (() => { let v = null;
   try { const q = new URLSearchParams(location.search); if (q.has('x')) v = q.get('x'); else if (!window.fx) v = localStorage.getItem('sgfx-instrumenty'); } catch (e) {}
@@ -72,7 +72,7 @@ const SIM = (() => {
   function checkTf(a, tf, tClose) {
     for (const st of STRAT.forTf(tf)) if (STRAT.allows(st.id, a.sym)) check(a, st.id, tClose, tf === 'M5' ? a.m5 : tf === 'M1' ? a.m1 : a.bars, tf);
     // Scalping M1: dane wyjścia z zamkniętej świecy M1 (macierz wyjścia w dzienniku i w handlu)
-    if (tf === 'M1' && STRAT.SX.syms.includes(a.sym)) { const z = STRAT.sxState(a.m1, { sym: a.sym }); a.sx = z; if (z) S.emit('sx-manage', { sym: a.sym, t: z.t, e: z.exit }); }
+    if (tf === 'M1' && a.m1) { const z = STRAT.sxState(a.m1, { sym: a.sym }); a.sx = z; if (z) S.emit('sx-manage', { sym: a.sym, t: z.t, e: z.exit }); }
     // Daytrading: dane wyjścia z zamkniętej świecy M15 (macierz wyjścia w dzienniku i w handlu)
     if (tf === 'M15' && !a.extra) { const z = STRAT.dtState(a.bars, { sym: a.sym, h4: a.h4 }); if (z) S.emit('dt-manage', { sym: a.sym, t: z.t, e: z.exit }); }
   }
