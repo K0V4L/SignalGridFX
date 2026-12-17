@@ -118,6 +118,11 @@
     // siatka
     ctx.font = '10px "JetBrains Mono",monospace'; ctx.fillStyle = C.dim; ctx.strokeStyle = C.grid; ctx.lineWidth = 1; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
     for (let k = 0; k <= 4; k++) { const p = lo - pad + (hi - lo + 2 * pad) * k / 4, yy = y(p); ctx.beginPath(); ctx.moveTo(L, yy); ctx.lineTo(w - R, yy); ctx.stroke(); ctx.fillText(p.toFixed(a.digits), w - R + 4, yy); }
+    // znak wodny: aktualna para (i interwał) duże, półprzezroczyste w tle, pod świecami
+    { const pw = w - L - R, ph = HB - T, fs = Math.max(18, Math.min(pw / 6, ph / 3.2)), wm = a.sym.length === 6 ? a.sym.slice(0, 3) + '/' + a.sym.slice(3) : a.sym;
+      ctx.save(); ctx.globalAlpha = 0.11; ctx.fillStyle = C.dim; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.font = `700 ${fs}px "JetBrains Mono",monospace`; ctx.fillText(wm, L + pw / 2, T + ph / 2);
+      ctx.font = `600 ${fs * 0.32}px "JetBrains Mono",monospace`; ctx.fillText(X.name, L + pw / 2, T + ph / 2 + fs * 0.72); ctx.restore(); }
     ctx.save(); ctx.beginPath(); ctx.rect(0, 0, w - R, HB); ctx.clip(); // świece i linie tylko w polu wykresu (po przesunięciu w pionie nie wchodzą na opisy)
     // świece
     bars.forEach((b, i) => { const up = b.c >= b.o, col = up ? C.buy : C.sell, xx = x(i);
