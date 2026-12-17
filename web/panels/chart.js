@@ -155,8 +155,8 @@
       ctx.fillStyle = l.col; ctx.textAlign = 'right'; ctx.fillText(l.lab, w - R - 4, l.ly); });
     if (srOn) { const nm = (STRAT.BY[SIM.strategy] || {}).short || 'ta strategia';
       const txt = !srr ? `S/R: ${nm} nie używa wsparć i oporów` : `S/R ${nm}: ${srr.src}${zones.length ? '' : ' (brak poziomów w widoku)'}`;
-      ctx.font = '600 10px "JetBrains Mono",monospace'; const tw = ctx.measureText(txt).width + 12; ctx.fillStyle = '#0b101acc'; ctx.fillRect(L, HB - 18, tw, 16);
-      ctx.fillStyle = C.dim; ctx.textAlign = 'left'; ctx.fillText(txt, L + 6, HB - 10); ctx.font = '10px "JetBrains Mono",monospace'; }
+      ctx.font = '600 10px "JetBrains Mono",monospace'; const tw = ctx.measureText(txt).width + 12; ctx.fillStyle = '#0b101acc'; ctx.fillRect(w - R - tw, HB - 18, tw, 16); // prawy dolny róg (prośba użytkownika 17.12.2026)
+      ctx.fillStyle = C.dim; ctx.textAlign = 'right'; ctx.fillText(txt, w - R - 6, HB - 10); ctx.textAlign = 'left'; ctx.font = '10px "JetBrains Mono",monospace'; }
     ctx.textAlign = 'left';
     // świece
     bars.forEach((b, i) => { const up = b.c >= b.o, col = up ? C.buy : C.sell, xx = x(i);
