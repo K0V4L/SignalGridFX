@@ -261,3 +261,16 @@ test('instrumenty dodatkowe: sieć i sygnały strategii tylko w Swing H4 / Scalp
   const r2 = await T2.onSignal(sigX(B2, 'DE40', { profile: 'sx' })); assert.ok(!/instrument dodatkowy/.test(r2.skip || ''), JSON.stringify(r2));
   T2.setSettings({ source: 'strat' }); const r3 = await T2.onSignal(sigX(B2, 'XTI/USD', { src: undefined, strat: 'sx' })); assert.ok(!/instrument dodatkowy/.test(r3.skip || ''), JSON.stringify(r3));
 });
+
+test('między sesjami (po NY, przed Tokio) automat nie otwiera; ręczne zlecenie przechodzi; otwarte bez zmian', async () => {
+  const MARKET = require('../shared/market.js');
+  const gap = Date.UTC(2026, 11, 17, 22, 30); // czwartek 23:30 Warszawa
+  assert.strictEqual(MARKET.betweenSessions(gap), true);
+  assert.strictEqual(MARKET.betweenSessions(Date.UTC(2026, 11, 17, 21, 30)), false, '22:30 PL: Nowy Jork jeszcze trwa');
+  assert.strictEqual(MARKET.betweenSessions(Date.UTC(2026, 11, 18, 0, 30)), false, '01:30 PL: Tokio już trwa');
+  assert.strictEqual(MARKET.betweenSessions(Date.UTC(2026, 6, 15, 23, 30)), true, 'latem 01:30 PL jeszcze przed Tokio');
+  assert.strictEqual(MARKET.betweenSessions(Date.UTC(2026, 11, 12, 12)), false, 'weekend to „rynek zamknięty”, nie przerwa');
+  const B = stubBroker(), T = mk(B, { now: () => gap }); T.setSettings({ enabled: true, exec: 'auto' });
+  const r = await T.onSignal(sig()); assert.ok(r.skip && r.skip.startsWith('między sesjami'), r.skip); assert.strictEqual(B.orders.length, 0);
+  assert.ok((await T.onSignal(sig({ src: 'manual' }))).ok, 'ręcznie dozwolone');
+});

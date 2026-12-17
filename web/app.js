@@ -30,7 +30,7 @@
       ...(a && a.balance != null ? [['Saldo', money(a.balance, a.ccy)]] : [])].map(([k, v]) => `<div class="kpi"><span>${k}</span><b>${v}</b></div>`).join('');
     $('clock').textContent = UI.time(new Date());
     const open = MARKET.isOpen('EUR/USD', Date.now());
-    sess.innerHTML = open ? (act.length ? 'sesja: <b>' + act.map(s => s.name.split(' ')[0]).join(' + ') + '</b>' : 'między sesjami') : 'rynek: <b class="c">zamknięty (weekend)</b>';
+    sess.innerHTML = open ? (act.length ? 'sesja: <b>' + act.map(s => s.name.split(' ')[0]).join(' + ') + '</b>' : 'między sesjami · <b class="c">automat wstrzymany</b>') : 'rynek: <b class="c">zamknięty (weekend)</b>';
   }
   setInterval(draw, 1000);
   const rail = $('rail');
