@@ -598,6 +598,8 @@ function createTrader({ dir, broker, origin = '', confirm = async () => false, n
       positions: appPositions().map(p => { const T = st.trail[p.id]; return { ...p, upnl: upnl(p), trail: T ? { be: T.be, stop: T.stop, manual: !!T.manual } : null }; }), trail: trailCfg(), others: (broker.positions || []).filter(p => p.label !== LABEL).length,
       day: { ...d, limit: (st.day.startBalance || broker.balance || 0) * st.settings.dailyLossPct / 100, halted: st.day.halted }, history: st.history.slice(0, 120), connected: broker.connected() };
   }
+  // kolumna „kto”: kto otworzył pozycję (etykieta i komentarz zlecenia)
+  const byOf = (label, comment) => label === LABEL_M ? 'aplikacja (ręcznie)' : label !== LABEL ? 'ręcznie' : / VPS( |$)/.test(comment || '') ? 'serwer' : 'aplikacja';
   // Portfel: stan całego konta (także pozycje otwarte ręcznie). Kapitał = saldo + wynik otwartych pozycji (z prowizją i swapem).
   function wallet() {
     const a = acct(), ccy = broker.ccy || '';
@@ -607,16 +609,19 @@ function createTrader({ dir, broker, origin = '', confirm = async () => false, n
       const gross = p.sym && broker.quotes[p.sym] && broker.quotes[p.sym].bid > 0 ? upnl(p) : null; if (gross == null) missing++;
       const q = p.sym && broker.quotes[p.sym], nowPx = q ? (p.side === 'BUY' ? q.bid : q.ask) : null;
       return { id: p.id, sym: p.sym || null, symbolId: p.symbolId, side: p.side, units: p.units, price: p.price, now: nowPx, sl: p.sl, tp: p.tp, openT: p.openT,
-        app: p.label === LABEL || p.label === LABEL_M, by: p.label === LABEL_M ? 'aplikacja (ręcznie)' : p.label !== LABEL ? 'ręcznie' : / VPS( |$)/.test(p.comment || '') ? 'serwer' : 'aplikacja', swap: p.swap || 0, commission: p.commission || 0, usedMargin: p.usedMargin || 0, pnl: gross == null ? null : gross + (p.swap || 0) + (p.commission || 0) };
+        app: p.label === LABEL || p.label === LABEL_M, by: byOf(p.label, p.comment), swap: p.swap || 0, commission: p.commission || 0, usedMargin: p.usedMargin || 0, pnl: gross == null ? null : gross + (p.swap || 0) + (p.commission || 0) };
     });
     const open = positions.reduce((s, p) => s + (p.pnl || 0), 0), margin = positions.reduce((s, p) => s + p.usedMargin, 0);
     const balance = broker.balance != null ? broker.balance : null, equity = balance == null ? null : balance + open;
     rollDay(); const d = dayPnl();
     // wynik transakcji aplikacji na tym koncie: dziś (zamknięte + otwarte) i od początku zapisu (tylko zamknięte)
-    const mine = st.closed.filter(c => c.acc === a.id), today = localDate(now()), T = mine.filter(c => localDate(c.t) === today);
+    // zamknięte: historia transakcji konta z cTradera (broker.refreshClosed — także pozycje serwera VPS i zamknięte, gdy aplikacja nie działała),
+    // a gdy jej jeszcze nie ma — zapis z tej aplikacji (st.closed). Wynik „aplikacji” = pozycje z etykietą SGFX (aplikacja i serwer) i SGFX-M (ręczne z aplikacji).
+    const H = Array.isArray(broker.closedHist) ? broker.closedHist.filter(c => c.acc === a.id).map(c => ({ ...c, by: byOf(c.label, c.comment), app: c.label === LABEL || c.label === LABEL_M })) : null;
+    const mine = H ? H.filter(c => c.app) : st.closed.filter(c => c.acc === a.id), today = localDate(now()), T = mine.filter(c => localDate(c.t) === today);
     const sum = L => ({ n: L.length, wins: L.filter(c => c.pnl > 0).length, pnl: +L.reduce((x, c) => x + (c.pnl || 0), 0).toFixed(2) });
     const stats = { today: { ...sum(T), open: appPositions().length, upnl: +d.upnl.toFixed(2), pnl: +d.pnl.toFixed(2) }, all: { ...sum(mine), since: mine.length ? mine[mine.length - 1].t : null } };
-    return { connected: true, stats, closed: mine.slice(0, 60), account: { id: a.id, login: a.login, isLive: !!a.isLive, broker: a.broker || '' }, ccy, balance, equity, open, margin,
+    return { connected: true, stats, closed: (H || mine).slice(0, 60), account: { id: a.id, login: a.login, isLive: !!a.isLive, broker: a.broker || '' }, ccy, balance, equity, open, margin,
       free: equity == null ? null : equity - margin, level: margin > 0 && equity != null ? equity / margin * 100 : null, leverage: broker.leverage || null,
       positions, missing, day: { pnl: d.pnl, limit: (st.day.startBalance || balance || 0) * st.settings.dailyLossPct / 100, halted: st.day.halted }, t: now() };
   }

@@ -24,6 +24,7 @@ function makeFake(opts = {}) {
       S.sent.push(m);
       switch (m.payloadType) {
         case PT.HEARTBEAT: return;
+        case PT.DEAL_LIST_REQ: return reply(PT.DEAL_LIST_RES, { deal: (S.deals || []).filter(d => d.executionTimestamp >= p.fromTimestamp && d.executionTimestamp <= p.toTimestamp), hasMore: false });
         case PT.APP_AUTH_REQ: return p.clientSecret === 'zly' ? reply(PT.OA_ERROR_RES, { errorCode: 'CH_CLIENT_AUTH_FAILURE', description: 'Zły sekret' }) : reply(PT.APP_AUTH_RES, {});
         case PT.GET_ACCOUNTS_BY_TOKEN_REQ: return reply(PT.GET_ACCOUNTS_BY_TOKEN_RES, { ctidTraderAccount: S.accounts });
         case PT.ACCOUNT_AUTH_REQ: return reply(PT.ACCOUNT_AUTH_RES, { ctidTraderAccountId: p.ctidTraderAccountId });

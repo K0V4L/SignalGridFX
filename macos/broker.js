@@ -47,7 +47,7 @@ function createBroker({ dir, crypt, openExternal = () => {}, WebSocketImpl, fetc
     on(e, f) { (listeners[e] = listeners[e] || []).push(f); },
     emit(e, d) { for (const f of listeners[e] || []) { try { f(d); } catch (err) { log('emit', e, err); } } }
   };
-  let client = null, retry = 0, retryT = null, barT = null, stopped = false, lastBarFetch = {};
+  let client = null, retry = 0, retryT = null, barT = null, closedT = null, closedI = null, stopped = false, lastBarFetch = {};
   const setState = (state, text = '') => { B.state = state; B.text = text; B.emit('status', B.status()); };
   B.status = () => ({ state: B.state, text: B.text, account: B.account ? { id: B.account.id, login: B.account.login, isLive: B.account.isLive, broker: B.account.broker, ccy: B.ccy, balance: B.balance } : null,
     accounts: B.accounts.map(a => ({ id: a.id, login: a.login, isLive: a.isLive, broker: a.broker })), extras: FX.extrasFrom(extras()), missing: B.missing ? B.missing.slice() : null, /* null = jeszcze nie sprawdzone w tej sesji */ hasApp: !!B.app(), hasToken: !!readEnc(tokFile), clientId: cfg.clientId || '', redirect: oauth.REDIRECT });
@@ -75,7 +75,7 @@ function createBroker({ dir, crypt, openExternal = () => {}, WebSocketImpl, fetc
   B.logout = () => { writeEnc(tokFile, null); cfg.accountId = null; saveCfg(); B.stop(); B.accounts = []; B.account = null; setState('need-login', 'Wylogowano.'); };
   B.setAccount = id => { cfg.accountId = Number(id); saveCfg(); B.start(); };
 
-  B.stop = () => { stopped = true; clearTimeout(retryT); clearInterval(barT); if (client) { try { client.close(); } catch {} } client = null; };
+  B.stop = () => { stopped = true; clearTimeout(retryT); clearInterval(barT); clearInterval(closedI); clearTimeout(closedT); if (client) { try { client.close(); } catch {} } client = null; };
   B.start = async () => {
     B.stop(); stopped = false; B.missing = null; if (B.orders.length) setOrders([]);
     if (!B.app()) return setState('need-app', 'Podaj Client ID i Client Secret aplikacji z openapi.ctrader.com.');
@@ -114,7 +114,7 @@ function createBroker({ dir, crypt, openExternal = () => {}, WebSocketImpl, fetc
     c.on(PT.ACCOUNT_DISCONNECT_EVENT, () => { if (client === c) { setState('error', 'Konto rozłączone przez serwer.'); schedule(); } });
     c.on(PT.CLIENT_DISCONNECT_EVENT, p => { if (client === c) { setState('error', 'Serwer rozłączył aplikację: ' + (p.reason || '')); } });
     c.on(PT.SPOT_EVENT, onSpot);
-    c.on(PT.EXECUTION_EVENT, p => { onOrderEvent(p); B.emit('execution', p); });
+    c.on(PT.EXECUTION_EVENT, p => { onOrderEvent(p); B.emit('execution', p); if (p.deal && p.deal.closePositionDetail) { clearTimeout(closedT); closedT = setTimeout(() => B.refreshClosed().catch(e => log('deals', e.message)), 1500); } });
     c.on(PT.TRADER_UPDATE_EVENT, p => { if (p.trader) setTrader(p.trader); });
     // 2) konto: saldo i waluta
     const tr = (await c.send(PT.TRADER_REQ, { ctidTraderAccountId: pick.id })).payload.trader || {};
@@ -148,6 +148,8 @@ function createBroker({ dir, crypt, openExternal = () => {}, WebSocketImpl, fetc
     }
     await B.reconcile().catch(() => {});
     setState('live', `Połączono: ${pick.isLive ? 'konto LIVE' : 'konto demo'} ${pick.login}`);
+    B.closedHist = null; setTimeout(() => B.refreshClosed().catch(e => log('deals', e.message)), 2000);
+    clearInterval(closedI); closedI = setInterval(() => B.refreshClosed().catch(e => log('deals', e.message)), 10 * 60e3);
     clearInterval(barT); barT = setInterval(() => refreshBars().catch(e => log('bars', e.message)), 3e3); // co 3 s: świeca M1 dociera najwyżej ~5 s po zamknięciu
   }
   function setTrader(tr) { B.moneyDigits = num(tr.moneyDigits) || 2; if (tr.balance != null) B.balance = num(tr.balance) / 10 ** B.moneyDigits; if (tr.leverageInCents) B.leverage = num(tr.leverageInCents) / 100; B.emit('account', B.status().account); }
@@ -248,6 +250,32 @@ function createBroker({ dir, crypt, openExternal = () => {}, WebSocketImpl, fetc
   const money = p => { const md = num(p.moneyDigits) || B.moneyDigits || 2, m = v => v == null || isNaN(num(v)) ? 0 : num(v) / 10 ** md;
     return { usedMargin: m(p.usedMargin), swap: m(p.swap), commission: m(p.commission) }; };
   // świeże saldo i dźwignia (np. po zamknięciu pozycji albo wpłacie)
+  // Historia zamkniętych pozycji konta z cTradera (ProtoOADealListReq), niezależnie od tego, który program je otworzył i czy aplikacja
+  // działała w chwili zamknięcia (np. pozycje serwera VPS). Etykieta i komentarz z transakcji otwierającej (ta sama pozycja).
+  // Zakres najwyżej tydzień na zapytanie, więc pobieramy po tygodniu wstecz.
+  B.closedHist = null;
+  B.refreshClosed = async (days = 14) => {
+    if (!client || !B.account) return null; const acc = accId(), c = client, end = now(), W = 7 * 86400e3, deals = [];
+    for (let to = end; to > end - days * 86400e3; to -= W) {
+      const r = (await c.send(PT.DEAL_LIST_REQ, { ctidTraderAccountId: acc, fromTimestamp: Math.max(0, to - W), toTimestamp: to, maxRows: 1000 })).payload;
+      deals.push(...(r.deal || []));
+    }
+    if (client !== c || !B.account || accId() !== acc) return null;
+    const opening = new Map(); for (const d of deals) if (!d.closePositionDetail && d.positionId != null) { const k = String(d.positionId), o = opening.get(k); if (!o || num(d.executionTimestamp) < num(o.executionTimestamp)) opening.set(k, d); }
+    const list = [];
+    for (const d of deals) {
+      const cpd = d.closePositionDetail; if (!cpd || (d.dealStatus != null && num(d.dealStatus) !== 2 && num(d.dealStatus) !== 3)) continue; // 2 FILLED, 3 PARTIALLY_FILLED
+      const sym = B.bySymId[num(d.symbolId)] || '?', S = B.symbols[sym], o = opening.get(String(d.positionId)) || null;
+      const side = num(d.tradeSide) === SIDE.BUY ? 'SELL' : 'BUY'; // transakcja zamykająca ma kierunek przeciwny do pozycji
+      const md = num(cpd.moneyDigits || d.moneyDigits || B.moneyDigits || 2), pnl = (num(cpd.grossProfit || 0) + num(cpd.swap || 0) + num(cpd.commission || 0)) / 10 ** md;
+      const entry = num(cpd.entryPrice) || null, exit = num(d.executionPrice) || null;
+      list.push({ t: num(d.executionTimestamp) || num(d.createTimestamp), id: num(d.positionId), acc, live: !!B.account.isLive, sym, side,
+        units: num(cpd.closedVolume || d.filledVolume || d.volume || 0) / 100 || null, entry, exit,
+        pips: S && S.pip && entry && exit ? +((exit - entry) * (side === 'BUY' ? 1 : -1) / S.pip).toFixed(1) : null, pnl: +pnl.toFixed(2),
+        openT: o ? num(o.executionTimestamp) : null, label: (o && o.label) || d.label || '', comment: (o && o.comment) || d.comment || '' });
+    }
+    list.sort((a, b) => b.t - a.t); B.closedHist = list; B.emit('closed', list); return list;
+  };
   B.refreshTrader = async () => { if (!client || !B.account) return; const tr = (await client.send(PT.TRADER_REQ, { ctidTraderAccountId: accId() })).payload.trader; if (tr) setTrader(tr); };
   // Zlecenie rynkowe z SL/TP od razu u brokera (dla zleceń rynkowych cTrader przyjmuje SL/TP jako odległość od ceny wejścia).
   B.placeMarket = async ({ sym, side, units, slDist, tpDist, label = 'SGFX', comment = '' }) => {
