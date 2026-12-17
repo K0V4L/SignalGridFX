@@ -56,6 +56,13 @@ test('serwer: połączenie, strona na żywo, automat na demo, blokada live, stop
   r = await S.control('strategy', { id: 'pa' }); assert.ok(r.ok, r.error);
   await wait(() => S.page().call('SG_STATE').strategy === 'pa');
   assert.ok((await S.control('strategy', { id: 'nie-ma' })).error);
+  // kolumna „kto”: serwer / aplikacja / ręcznie (po komentarzu zlecenia)
+  const keep = S.broker.positions;
+  S.broker.positions = [{ id: 1, sym: 'EUR/USD', side: 'BUY', units: 1000, price: 1.08, label: 'SGFX', comment: 'SGFX VPS 1001' },
+    { id: 2, sym: 'EUR/USD', side: 'BUY', units: 1000, price: 1.08, label: 'SGFX', comment: 'SGFX 1002' },
+    { id: 3, sym: 'EUR/USD', side: 'BUY', units: 1000, price: 1.08, label: '', comment: '' }];
+  assert.deepStrictEqual(S.trader.wallet().positions.map(p => p.by), ['serwer', 'aplikacja', 'ręcznie']);
+  S.broker.positions = keep;
   // stop
   await S.control('kill', {});
   st = await S.control('status'); assert.strictEqual(st.trade.enabled, false);

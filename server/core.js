@@ -38,7 +38,7 @@ function createServer({ dir, crypt, WebSocketImpl = globalThis.WebSocket, fetchI
   if (fetchImpl) brokerOpts.fetchImpl = fetchImpl;
   const broker = createBroker(brokerOpts);
   const calendar = createCalendar({ dir, log: (...a) => log('[kalendarz]', ...a), ...(fetchImpl ? { fetchImpl } : {}), onChange: c => page && page.emit({ type: 'calendar', ...c }) });
-  const trader = createTrader({ dir, broker, log: (...a) => log('[handel]', ...a), calendar: () => calendar.get().events, notify: note,
+  const trader = createTrader({ dir, broker, origin: 'VPS', log: (...a) => log('[handel]', ...a), calendar: () => calendar.get().events, notify: note,
     confirm: async sig => { note('Pominięto', `${sig.sym}: tryb z potwierdzeniem nie działa na serwerze — włącz automat (sgfx automat on)`); return false; },
     onChange: () => { clearTimeout(pushT); pushT = setTimeout(pushTrade, 150); } });
   let pushT = null, page = null;
