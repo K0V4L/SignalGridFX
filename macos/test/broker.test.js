@@ -123,11 +123,12 @@ test('OAuth: logowanie przez przeglądarkę i powrót na localhost', async () =>
   const tok = await p; assert.strictEqual(tok.accessToken, 'AT');
 });
 
-test('broker: instrumenty dodatkowe — subskrypcja po nazwie (też alternatywnej), brakujące zgłoszone, bez M1/M5', async () => {
+test('broker: instrumenty dodatkowe — subskrypcja po nazwie (też alternatywnej), brakujące zgłoszone, z M1 (Scalping M1), bez M5', async () => {
   const dir = tmp(), syms = [['EURUSD', 1, 5, 4], ['GBPUSD', 2, 5, 4], ['USDJPY', 3, 3, 2], ['USDCHF', 4, 5, 4], ['AUDUSD', 5, 5, 4], ['USDCAD', 6, 5, 4], ['EURJPY', 7, 3, 2], ['XAUUSD', 41, 2, 1],
     ['XTIUSD', 50, 3, 2], ['NAS100', 51, 2, 1], ['US30', 52, 2, 1], ['US3000', 53, 2, 1]];
   const { S, FakeWS } = makeFake({ symbols: syms });
   const b = createBroker({ dir, crypt, WebSocketImpl: FakeWS, extras: () => ['XTI/USD', 'USTEC', 'US30', 'JP225'] });
+  try {
   b.setApp('id1', 'sekret'); fs.writeFileSync(path.join(dir, 'ctrader-token.bin'), crypt.encrypt(JSON.stringify({ accessToken: 'T', refreshToken: 'R', expiresAt: Date.now() + 20 * 86400e3 })));
   await b.start(); assert.strictEqual(b.state, 'live', b.text);
   assert.strictEqual(b.symbols['USTEC'].name, 'NAS100'); assert.strictEqual(b.symbols['US30'].id, 52); assert.strictEqual(b.symbols['XTI/USD'].pip, 0.01);
@@ -136,6 +137,7 @@ test('broker: instrumenty dodatkowe — subskrypcja po nazwie (też alternatywne
   const again = b.start(); assert.strictEqual(b.status().missing, null); await again; assert.deepStrictEqual(b.status().missing, ['JP225']);
   assert.strictEqual(S.sent.find(m => m.payloadType === PT.SUBSCRIBE_SPOTS_REQ).payload.symbolId.length, 11);
   const bars = S.sent.filter(m => m.payloadType === PT.GET_TRENDBARS_REQ && [50, 51, 52].includes(m.payload.symbolId)).map(m => m.payload.period);
-  assert.ok(bars.length && !bars.includes(1) && !bars.includes(5), 'bez M1 i M5 dla instrumentów dodatkowych');
-  b.stop();
+  // od 17.12.2026 Scalping M1 działa też na instrumentach dodatkowych: M1 tak, M5 (tylko CPR) nadal nie
+  assert.ok(bars.length && bars.includes(1) && !bars.includes(5), 'M1 tak, M5 nie dla instrumentów dodatkowych');
+  } finally { b.stop(); } // przy nieudanym teście połączenie i timery nie mogą zawiesić całego zestawu testów
 });
