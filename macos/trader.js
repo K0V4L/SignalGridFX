@@ -4,7 +4,7 @@
 //   - automat na koncie live dopiero po 5 zleceniach potwierdzonych ręcznie na tym koncie;
 //     na koncie demo automat można włączyć od razu (decyzja użytkownika, 15.12.2026).
 // Limity: ryzyko na transakcję w % salda (wielkość z odległości SL), dzienna strata w % (potem blokada do północy),
-// maks. 5 pozycji (od 15.12.2026, wcześniej 3), jedna na parę, łączna dźwignia (wartość pozycji / saldo) najwyżej 1:100 na demo i na live
+// maks. 5 pozycji (od 15.12.2026, wcześniej 3), jedna na parę, łączna dźwignia (wartość pozycji / saldo) najwyżej 1:500 na demo i na live (od 17.12.2026, wcześniej 1:100)
 // (decyzje użytkownika 15.12.2026: najpierw demo, potem także live — LIVE_LEV).
 // Źródło wejść (decyzja użytkownika 15.12.2026): domyślnie sieć decyzyjna — werdykt pary wchodzi w ALERT (≥ 70) → zlecenie rynkowe.
 //   Sygnały strategii (reguła progu na świecy) są wtedy tylko informacją; ustawienie source = 'strat' przywraca stary sposób.
@@ -45,9 +45,9 @@ const LABEL = 'SGFX';
 // Zlecenia ręczne przy WYŁĄCZONYM handlu aplikacji (prośba użytkownika 17.12.2026, gdy handluje serwer VPS): osobna etykieta,
 // więc ani handel aplikacji, ani serwer (server/) nie liczą ich do limitów, nie zamieniają i nie prowadzą trailingiem — chronią je SL i TP u brokera.
 const LABEL_M = 'SGFX-M';
-const LIVE_LEV = 100;
-const DEF = { v: 4, source: 'net', enabled: false, exec: 'confirm', riskPct: 1, dailyLossPct: 5, maxOpen: 5, maxLeverage: 100, useH4: true, minConf: 0.6, confirmSec: 30, maxSlipPips: 3, accountId: null, trailOn: TRAIL.DEF.on, trailBeR: TRAIL.DEF.beR, trailAtr: TRAIL.DEF.atrK, manualNoConfirm: false };
-const CAP = { riskPct: [0.05, 2], dailyLossPct: [0.5, 10], maxOpen: [1, 5], maxLeverage: [1, 100], minConf: [0, 0.99], confirmSec: [5, 120], maxSlipPips: [0.2, 20], trailBeR: TRAIL.CAP.beR, trailAtr: TRAIL.CAP.atrK };
+const LIVE_LEV = 500;
+const DEF = { v: 5, source: 'net', enabled: false, exec: 'confirm', riskPct: 1, dailyLossPct: 5, maxOpen: 5, maxLeverage: 500, useH4: true, minConf: 0.6, confirmSec: 30, maxSlipPips: 3, accountId: null, trailOn: TRAIL.DEF.on, trailBeR: TRAIL.DEF.beR, trailAtr: TRAIL.DEF.atrK, manualNoConfirm: false };
+const CAP = { riskPct: [0.05, 2], dailyLossPct: [0.5, 10], maxOpen: [1, 5], maxLeverage: [1, 500], minConf: [0, 0.99], confirmSec: [5, 120], maxSlipPips: [0.2, 20], trailBeR: TRAIL.CAP.beR, trailAtr: TRAIL.CAP.atrK };
 const GATE = { demoClosed: 10, confirmed: 5 };
 const ROT = { minEdge: 10, tie: 3, minHoldMin: 5, gapSec: 60 };
 const SOURCES = { net: 'sieć decyzyjna (ALERT)', strat: 'sygnały strategii' };
@@ -57,8 +57,9 @@ function createTrader({ dir, broker, origin = '', confirm = async () => false, n
   let dtStorageFault = false;
   let st = { settings: { ...DEF }, counters: { demoClosed: 0, confirmed: {} }, day: null, history: [], expiry: {}, trail: {}, closed: [] };
   try { const s = JSON.parse(fs.readFileSync(file, 'utf8')); if (s.settings && !(s.settings.v >= 2)) { s.settings.maxOpen = DEF.maxOpen; s.settings.source = DEF.source; } // migracja: limit 3 → 5, wejścia z sieci
-    if (s.settings && !(s.settings.v >= 3)) s.settings.maxLeverage = DEF.maxLeverage; // migracja: dźwignia 1:10 → 1:100
+    if (s.settings && !(s.settings.v >= 3)) s.settings.maxLeverage = DEF.maxLeverage; // migracja: dźwignia 1:10 → 1:100 (teraz od razu domyślna)
     if (s.settings && !(s.settings.v >= 4)) { s.settings.v = 4; s.settings.riskPct = DEF.riskPct; s.settings.dailyLossPct = DEF.dailyLossPct; } // migracja: ryzyko 0,5% → 1%, dzienna strata 2% → 5% (decyzja użytkownika 15.12.2026)
+    if (s.settings && !(s.settings.v >= 5)) { s.settings.v = 5; s.settings.maxLeverage = DEF.maxLeverage; } // migracja: dźwignia 1:100 → 1:500 (decyzja użytkownika 17.12.2026)
     st = { ...st, ...s, settings: { ...DEF, ...(s.settings || {}) }, counters: { demoClosed: 0, confirmed: {}, ...(s.counters || {}) } }; }
   catch (e) { if (e.code !== 'ENOENT') { dtStorageFault = true; log('Daytrading: błąd odczytu stanu: ' + e.message); notify('Handel wstrzymany', 'Nie udało się odczytać stanu Daytradingu: ' + e.message); } }
   if (!SOURCES[st.settings.source]) st.settings.source = DEF.source;
