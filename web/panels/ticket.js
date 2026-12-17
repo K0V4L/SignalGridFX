@@ -1,6 +1,6 @@
 /* Panel transakcyjny (prośba użytkownika 17.12.2026: wyodrębniony z okienka „⇅ Handel” na belce jako osobny panel układu).
    Ręczne otwarcie pozycji rynkowej (od 16.12.2026).
-   Para (domyślnie wybrana na wykresie), kierunek KUP po ask / SPRZEDAJ po bid, SL i TP w pipsach — podpowiedź wg profilu
+   Para = wybrana w Kwotowaniach (UI.focus; bez własnej listy par — prośba użytkownika 17.12.2026), kierunek KUP po ask / SPRZEDAJ po bid, SL i TP w pipsach — podpowiedź wg profilu
    aktywnej strategii (VERD.levels), można zmienić. Wielkość pozycji liczy proces główny z ryzyka % w ustawieniach handlu,
    limitów i dźwigni; okienko potwierdzenia, chyba że włączono „bez potwierdzenia” na demo (fx.cmd('manual-trade') → trader.onSignal, src 'manual', via 'ticket').
    Otwarta pozycja na parze nie blokuje: ta sama strona = dobranie (osobna pozycja), przeciwna = proces główny pyta: nowa czy zamknąć część.
@@ -9,7 +9,7 @@
 {
   UI.css('tk-css', `
 .tk{position:absolute;inset:0;overflow:auto;padding:10px 12px;display:grid;gap:9px;align-content:start;font:12px/1.35 var(--mono)}
-.tk h3{margin:0;font:700 14px var(--sans);display:flex;align-items:center;gap:8px}.tk h3 small{margin-left:auto;color:var(--dim);font:400 11px var(--mono)}
+.tk h3{margin:0;font:700 16px var(--sans);display:flex;align-items:center;gap:8px}.tk h3 small{margin-left:auto;color:var(--dim);font:400 11px var(--mono)}
 .tk select,.tk input{font:600 13px var(--mono);color:var(--ink);background:#111827;border:1px solid var(--line);border-radius:8px;padding:7px 9px;min-height:34px;width:100%}
 .tk select:focus-visible,.tk input:focus-visible,.tk button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .tk .sd{display:grid;grid-template-columns:1fr auto 1fr;gap:6px;align-items:stretch}
@@ -29,8 +29,7 @@
   let pop, tick = () => {}, lastFocus = null;
   function build(body) {
   pop = document.createElement('div'); pop.className = 'tk'; pop.setAttribute('aria-label', 'Panel transakcyjny');
-  pop.innerHTML = `<h3>Otwórz pozycję <small id="tkacc"></small></h3>
-<label>Para <select id="tksym"></select></label>
+  pop.innerHTML = `<h3><span id="tksym" class="sy" title="Para wybrana w Kwotowaniach (kliknij wiersz, aby zmienić)">—</span> <small id="tkacc"></small></h3>
 <div class="sd"><button type="button" class="s" data-side="SELL">SPRZEDAJ<b id="tkbid">—</b></button><i id="tksp">—</i><button type="button" class="b" data-side="BUY">KUP<b id="tkask">—</b></button></div>
 <div class="row"><label>SL (pips) <input id="tksl" type="number" min="0.1" step="0.1" inputmode="decimal"></label><label>TP (pips) <input id="tktp" type="number" min="0.1" step="0.1" inputmode="decimal"></label></div>
 <button type="button" class="def" id="tkdef">↺ SL/TP wg strategii</button>
@@ -49,7 +48,7 @@
     slI.value = L.slPips.toFixed(1); tpI.value = L.tpPips.toFixed(1); touched = false;
     $('tkdef').textContent = `↺ SL/TP wg strategii (${L.from})`;
   }
-  function setSym(s) { sym = s; sel.value = s; touched = false; fill(); upd(); }
+  function setSym(s) { sym = s; sel.textContent = s || '—'; touched = false; fill(); upd(); }
   function why() { // powód, dla którego nie można złożyć zlecenia (albo '')
     const T = window.SG_TRADE_ST || {}, a = SIM.asset(sym);
     if (!window.fx) return 'Zlecenia działają tylko w aplikacji macOS po zalogowaniu do cTradera.';
@@ -85,11 +84,9 @@
     go.textContent = side ? `${posAt().some(p => p.side === side) ? '＋ ' : ''}${pl(side)} ${sym}${side ? ' @ ' + UI.px(a, e) : ''}` : 'Wybierz kierunek';
     plist(a);
   }
-  window.SG_TICKET = () => { if (typeof Layout !== 'undefined') Layout.open('ticket'); pop.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); sel.focus(); };
-  for (const a of SIM.assets) { const o = document.createElement('option'); o.value = o.textContent = a.sym; sel.appendChild(o); }
+  window.SG_TICKET = () => { if (typeof Layout !== 'undefined') Layout.open('ticket'); pop.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); pop.querySelector('.sd .b').focus(); };
   addEventListener('keydown', e => { if (!window.fx && e.altKey && e.metaKey && e.code === 'KeyO') { e.preventDefault(); window.SG_TICKET(); } });
   $('tkps').addEventListener('click', async e => { const b = e.target.closest('[data-close]'); if (!b || !window.fx) return; b.disabled = true; try { await window.fx.cmd('close-position', { id: +b.dataset.close }); } finally { psKey = ''; upd(); } });
-  sel.addEventListener('change', () => { lastFocus = sel.value; setSym(sel.value); UI.setFocus(sel.value); });
   pop.querySelectorAll('.sd button').forEach(b => b.addEventListener('click', () => { side = b.dataset.side; if (!touched) fill(); upd(); }));
   [slI, tpI].forEach(i => i.addEventListener('input', () => { touched = true; upd(); }));
   $('tkdef').addEventListener('click', () => { touched = false; fill(); upd(); });
