@@ -55,6 +55,7 @@ function initServices() {
   broker.on('symbols', list => toPage({ type: 'symbols', list }));
   broker.on('orders', list => toPage({ type: 'orders', list }));
   broker.on('account', () => { toPage({ type: 'status', ...broker.status() }); pushTrade(); });
+  broker.on('closed', () => pushTrade()); // historia zamkniętych z cTradera (Dziennik: zamknięte na koncie, także pozycje serwera VPS)
   calendar = createCalendar({ dir: app.getPath('userData'), log, onChange: c => toPage({ type: 'calendar', ...c }) });
   calendar.start();
   trader = createTrader({ dir: app.getPath('userData'), broker, confirm: confirmTrade, log, calendar: () => calendar.get().events,

@@ -141,3 +141,22 @@ test('broker: instrumenty dodatkowe — subskrypcja po nazwie (też alternatywne
   assert.ok(bars.length && bars.includes(1) && !bars.includes(5), 'M1 tak, M5 nie dla instrumentów dodatkowych');
   } finally { b.stop(); } // przy nieudanym teście połączenie i timery nie mogą zawiesić całego zestawu testów
 });
+
+test('broker: historia zamkniętych z cTradera (DealList) — etykieta z transakcji otwierającej, kierunek pozycji, wynik', async () => {
+  const dir = tmp(), { S, FakeWS } = makeFake(), T0 = Date.now() - 3600e3;
+  S.deals = [
+    { dealId: 1, positionId: 77, symbolId: 6, tradeSide: 2, volume: 2400000, filledVolume: 2400000, executionTimestamp: T0, executionPrice: 1.4456, dealStatus: 2, label: 'SGFX', comment: 'SGFX VPS 12' },
+    { dealId: 2, positionId: 77, symbolId: 6, tradeSide: 1, volume: 2400000, filledVolume: 2400000, executionTimestamp: T0 + 1800e3, executionPrice: 1.44366, dealStatus: 2, label: '', comment: '',
+      closePositionDetail: { entryPrice: 1.4456, grossProfit: 3226, swap: 0, commission: -144, closedVolume: 2400000, moneyDigits: 2 } },
+    { dealId: 3, positionId: 80, symbolId: 1, tradeSide: 1, volume: 100000, executionTimestamp: T0 - 9 * 86400e3, executionPrice: 1.1, dealStatus: 2 }, // otwarcie sprzed tygodnia (drugie zapytanie)
+    { dealId: 4, positionId: 80, symbolId: 1, tradeSide: 2, volume: 100000, executionTimestamp: T0 - 8 * 86400e3, executionPrice: 1.099, dealStatus: 2, closePositionDetail: { entryPrice: 1.1, grossProfit: -1000, closedVolume: 100000, moneyDigits: 2 } }];
+  const b = createBroker({ dir, crypt, WebSocketImpl: FakeWS });
+  try {
+    b.setApp('id1', 'sekret'); fs.writeFileSync(path.join(dir, 'ctrader-token.bin'), crypt.encrypt(JSON.stringify({ accessToken: 'T', refreshToken: 'R', expiresAt: Date.now() + 20 * 86400e3 })));
+    await b.start(); const L = await b.refreshClosed();
+    assert.strictEqual(L.length, 2);
+    assert.deepStrictEqual([L[0].sym, L[0].side, L[0].units, L[0].pnl, L[0].pips, L[0].label, L[0].comment, L[0].openT], ['USD/CAD', 'SELL', 24000, 30.82, 19.4, 'SGFX', 'SGFX VPS 12', T0]);
+    assert.deepStrictEqual([L[1].sym, L[1].side, L[1].pnl, L[1].label], ['EUR/USD', 'BUY', -10, '']);
+    assert.ok(S.sent.filter(m => m.payloadType === PT.DEAL_LIST_REQ).every(m => m.payload.toTimestamp - m.payload.fromTimestamp <= 7 * 86400e3), 'najwyżej tydzień na zapytanie');
+  } finally { b.stop(); }
+});

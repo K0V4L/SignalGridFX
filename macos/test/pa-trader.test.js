@@ -100,3 +100,15 @@ test('ręcznie z Kwotowań: zawsze z potwierdzeniem (także w automacie), bez fi
   const B4 = stub(), T4 = createTrader({ dir: fs.mkdtempSync(path.join(os.tmpdir(), 'sgfx-man-')), broker: B4, origin: 'VPS', now: () => B4.clock.get(), confirm: async () => true });
   assert.strictEqual((await T4.onSignal(paSig({ src: 'manual' }))).skip, 'handel wyłączony');
 });
+
+test('Portfel/Dziennik: zamknięte z historii cTradera (także pozycje serwera), kolumna „kto”', () => {
+  const B = stub(), T = mk(B), t = B.clock.get();
+  B.closedHist = [{ t, acc: 1, sym: 'USD/CAD', side: 'SELL', units: 24000, entry: 1.4456, exit: 1.44366, pips: 19.4, pnl: 30.82, label: 'SGFX', comment: 'SGFX VPS 12' },
+    { t: t - 1000, acc: 1, sym: 'EUR/USD', side: 'BUY', units: 1000, pnl: -5, label: 'SGFX-M', comment: 'SGFX M 3' },
+    { t: t - 2000, acc: 1, sym: 'EUR/USD', side: 'BUY', units: 1000, pnl: 7, label: '', comment: '' },
+    { t: t - 3000, acc: 2, sym: 'EUR/USD', side: 'BUY', units: 1000, pnl: 99, label: 'SGFX', comment: 'SGFX 1' }];
+  const W = T.wallet();
+  assert.deepStrictEqual(W.closed.map(c => c.by), ['serwer', 'aplikacja (ręcznie)', 'ręcznie'], 'tylko bieżące konto');
+  assert.strictEqual(W.stats.all.n, 2, 'wynik aplikacji: serwer + ręczne z aplikacji, bez ręcznych spoza aplikacji');
+  assert.strictEqual(W.stats.all.pnl, 25.82);
+});
