@@ -1,12 +1,13 @@
 // Synchronizacja z serwerem VPS (server/, prośba użytkownika 17.12.2026): ręczna zmiana strategii i włączenie/wyłączenie harmonogramu
 // w aplikacji wysyła to samo polecenie do usługi na serwerze przez SSH (`ssh login@host sgfx strategia <id>`).
 // Serwer nie otwiera żadnego portu; potrzebne jest tylko logowanie SSH kluczem (bez hasła), jak przy zwykłym `ssh` z Terminala.
+// Konto: aplikacja wysyła `sgfx konto <id> auto` przy każdej zmianie konta, serwer musi mieć zgodę OAuth także na to konto.
 // Przełączenia z harmonogramu nie są wysyłane — serwer ma ten sam harmonogram i przełącza się sam.
 'use strict';
 const { execFile } = require('child_process');
 
 const TARGET = /^[A-Za-z0-9._][A-Za-z0-9._-]*@[A-Za-z0-9.-]+$/; // login@host — bez spacji i bez znaku „-” na początku (żadnych opcji ssh)
-const ID = /^[a-z0-9]{1,16}$/;
+const ID = /^[a-z0-9]{1,16}$/, ACC = /^\d{1,15}$/;
 
 function normCfg(c) {
   const target = String((c && c.target) || '').trim(), port = Math.round(Number((c && c.port) || 22));
@@ -52,6 +53,8 @@ function createVpsSync({ getCfg, execFileImpl = execFile, log = () => {}, onResu
   V.enabled = () => { const c = getCfg(); return !!(c && c.target); };
   V.strategy = id => { if (!V.enabled() || !ID.test(String(id))) return false; queue.set('strategia', ['strategia', String(id)]); pump(); return true; };
   V.schedule = on => { if (!V.enabled()) return false; queue.set('harmonogram', ['harmonogram', on ? 'on' : 'off']); pump(); return true; };
+  // konto cTrader wybrane w aplikacji (ctidTraderAccountId) — serwer przełącza się na nie; „auto” = włączony automat wraca po połączeniu
+  V.account = id => { if (!V.enabled() || !ACC.test(String(id))) return false; queue.set('konto', ['konto', String(id), 'auto']); pump(); return true; };
   V.test = () => run(['status']);
   return V;
 }
