@@ -21,6 +21,7 @@ button:disabled{opacity:.45;cursor:default}
 .steps div.on{border-color:var(--buy)}.steps div.lock{opacity:.6}.steps b{display:block;font-size:13px}
 table{width:100%;border-collapse:collapse;font:12px ui-monospace,Menlo,monospace}th{color:var(--dim);font-weight:400;text-align:left;padding:4px 6px}td{padding:4px 6px;border-top:1px solid #1a2334;white-space:nowrap}
 .u{color:var(--buy)}.d{color:var(--sell)}.w{color:var(--warn)}.m{color:var(--dim)}
+#back{position:sticky;top:0;z-index:5;display:flex;justify-content:flex-end;margin:-18px -22px 6px;padding:10px 22px;background:#0c1019ee;border-bottom:1px solid var(--line)}
 #msg{position:fixed;left:22px;right:22px;bottom:10px;padding:8px 12px;border-radius:8px;background:#141b2c;border:1px solid #2a3550;display:none}
 #log{max-height:260px;overflow:auto}
 .sw{display:flex;align-items:center;gap:10px;margin:10px 0 2px;color:var(--ink);font-size:13px;cursor:pointer;width:max-content}
@@ -29,6 +30,7 @@ table{width:100%;border-collapse:collapse;font:12px ui-monospace,Menlo,monospace
 .sw input:checked+.tr{background:var(--buy)}.sw input:checked+.tr::after{left:21px}.sw input:focus-visible+.tr{outline:2px solid var(--acc);outline-offset:2px}
 .sw.off{opacity:.45;cursor:default}
 </style></head><body>
+<div id="back"><button class="p" id="close" title="Esc albo ⌘W">← Wróć do dashboardu</button></div>
 <h1>Konto i handel</h1>
 <p>Signal Grid FX łączy się z IC Markets przez cTrader Open API. Klucze i tokeny są szyfrowane w pęku kluczy macOS i nie trafiają do dashboardu.</p>
 

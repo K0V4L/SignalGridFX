@@ -56,4 +56,7 @@ $('vpsSave').onclick = async () => { const r = await V.set($('vpsTarget').value,
 $('vpsTest').onclick = async () => { $('vpsTest').disabled = true; vpsOut('Łączę…'); const r = await V.test(); $('vpsTest').disabled = false; vpsOut(r && r.error ? 'Błąd: ' + r.error : r.out); };
 $('vpsPush').onclick = async () => { const r = await V.push(); msg(r && r.error ? r.error : 'Wysyłam strategię, harmonogram, konto i limity na serwer…'); };
 V.onState(vpsDraw); V.get().then(vpsDraw);
+// wyjście z okna (prośba użytkownika 17.12.2026): przycisk, Esc i ⌘W zamykają tylko to okno i wracają do dashboardu
+$('close').onclick = () => T.close();
+document.addEventListener('keydown', e => { if (e.key === 'Escape' || ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'w')) { e.preventDefault(); T.close(); } });
 refresh(); setInterval(refresh, 5000);

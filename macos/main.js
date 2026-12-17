@@ -350,11 +350,14 @@ function openTradeWindow() {
     webPreferences: { preload: path.join(__dirname, 'preload-trade.js'), contextIsolation: true, sandbox: true } });
   tradeWin.setMenu(null); tradeWin.loadFile(path.join(__dirname, 'trade.html'));
   tradeWin.webContents.on('will-navigate', e => e.preventDefault());
-  tradeWin.on('closed', () => { tradeWin = null; });
+  tradeWin.on('closed', () => { tradeWin = null; backToMain(); });
 }
+// po zamknięciu okna pomocniczego wracamy do dashboardu (nie zostawiamy użytkownika bez okna)
+function backToMain() { if (!win || win.isDestroyed()) return; if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
 const fromTradeWin = e => tradeWin && e.sender === tradeWin.webContents;
 ipcMain.handle('sg:trade:status', e => fromTradeWin(e) ? { ...trader.status(), ct: broker.status() } : null);
 ipcMain.handle('sg:trade:set', async (e, patch) => fromTradeWin(e) ? setTrade(patch || {}) : null);
+ipcMain.handle('sg:trade:close', e => { if (fromTradeWin(e)) tradeWin.close(); });
 ipcMain.handle('sg:trade:kill', e => fromTradeWin(e) ? emergencyStop() : null);
 ipcMain.handle('sg:trade:open', (e, url) => { if (fromTradeWin(e) && /^https:\/\/(openapi\.ctrader\.com|help\.ctrader\.com|www\.icmarkets\.com)\//.test(url)) shell.openExternal(url); });
 ipcMain.handle('sg:ct:app', (e, id, secret) => fromTradeWin(e) ? broker.setApp(id, secret) : null);
