@@ -112,3 +112,22 @@ test('Portfel/Dziennik: zamknięte z historii cTradera (także pozycje serwera),
   assert.strictEqual(W.stats.all.n, 2, 'wynik aplikacji: serwer + ręczne z aplikacji, bez ręcznych spoza aplikacji');
   assert.strictEqual(W.stats.all.pnl, 25.82);
 });
+
+test('zlecenia ręczne bez potwierdzenia: tylko demo, przy włączonym i wyłączonym handlu', async () => {
+  let asked = 0;
+  const B = stub(), T = createTrader({ dir: fs.mkdtempSync(path.join(os.tmpdir(), 'sgfx-nc-')), broker: B, now: () => B.clock.get(), confirm: async () => { asked++; return true; } });
+  assert.strictEqual(T.noAsk(), false, 'domyślnie z potwierdzeniem');
+  T.setSettings({ manualNoConfirm: true });
+  assert.strictEqual(T.noAsk(), true);
+  const r = await T.onSignal(paSig({ src: 'manual', pa: undefined, riskMult: undefined })); // handel wyłączony → SGFX-M
+  assert.ok(r.ok, JSON.stringify(r)); assert.strictEqual(asked, 0, 'bez okienka (demo, wyłączony handel)');
+  const B2 = stub(), T2 = createTrader({ dir: fs.mkdtempSync(path.join(os.tmpdir(), 'sgfx-nc-')), broker: B2, now: () => B2.clock.get(), confirm: async () => { asked++; return true; } });
+  T2.setSettings({ enabled: true, manualNoConfirm: true });
+  assert.ok((await T2.onSignal(paSig({ src: 'manual', pa: undefined, riskMult: undefined }))).ok); assert.strictEqual(asked, 0, 'bez okienka (demo, włączony handel)');
+  // sygnał nie-ręczny przy wykonaniu „potwierdzaj” dalej pyta
+  const B3 = stub(), T3 = createTrader({ dir: fs.mkdtempSync(path.join(os.tmpdir(), 'sgfx-nc-')), broker: B3, now: () => B3.clock.get(), confirm: async () => { asked++; return false; } });
+  T3.setSettings({ enabled: true, manualNoConfirm: true, exec: 'confirm' });
+  await T3.onSignal(paSig()); assert.strictEqual(asked, 1, 'sygnał sieci nadal z potwierdzeniem');
+  // konto live: zawsze z potwierdzeniem
+  B.account.isLive = true; assert.strictEqual(T.noAsk(), false);
+});
