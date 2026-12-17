@@ -71,9 +71,73 @@
       if (!e || String(e.impact || '').toLowerCase() !== 'high') continue;
       const t = Date.parse(e.date); if (!isFinite(t)) continue;
       const ccy = String(e.country || e.currency || '').toUpperCase(); if (!/^[A-Z]{3}$/.test(ccy)) continue;
-      out.push({ t, ccy, title: String(e.title || '').slice(0, 80), impact: 'High', key: KEY_WORDS.test(e.title || ''), src });
+      const v = x => (x == null || String(x).trim() === '' ? undefined : String(x).trim().slice(0, 16));
+      const o = { t, ccy, title: String(e.title || '').slice(0, 80), impact: 'High', key: KEY_WORDS.test(e.title || ''), src };
+      if (v(e.forecast)) o.forecast = v(e.forecast); if (v(e.previous)) o.previous = v(e.previous); if (v(e.actual)) o.actual = v(e.actual);
+      out.push(o);
     }
     return out.sort((a, b) => a.t - b.t);
+  }
+  // ===== ogłoszone wyniki =====
+  // Forex Factory JSON podaje tylko prognozę i poprzednią wartość. Wynik („actual”) bierzemy z publicznego kalendarza
+  // TradingView (bez klucza, nieoficjalny adres — może się zmienić; wtedy po prostu nie ma wyniku, wyciszanie działa dalej).
+  const ACTUALS_URL = (from, to) => 'https://economic-calendar.tradingview.com/events?from=' + new Date(from).toISOString() + '&to=' + new Date(to).toISOString() +
+    '&countries=US,EU,DE,FR,IT,GB,JP,CA,AU,NZ,CH,CN';
+  const TV_CCY = { US: 'USD', EU: 'EUR', DE: 'EUR', FR: 'EUR', IT: 'EUR', ES: 'EUR', GB: 'GBP', UK: 'GBP', JP: 'JPY', CA: 'CAD', AU: 'AUD', NZ: 'NZD', CH: 'CHF', CN: 'CNY' };
+  function fmtNum(x, unit, scale) {
+    if (x == null || x === '') return undefined;
+    if (typeof x === 'string') return x.trim().slice(0, 16) || undefined;
+    if (!isFinite(x)) return undefined;
+    const n = Math.abs(x) >= 100 ? +x.toFixed(1) : +x.toFixed(Math.abs(x) >= 10 ? 2 : 3);
+    return (String(n) + (scale || '') + (unit || '')).slice(0, 16);
+  }
+  function normalizeActuals(json) {
+    const arr = Array.isArray(json) ? json : json && Array.isArray(json.result) ? json.result : [];
+    const out = [];
+    for (const e of arr) {
+      if (!e) continue;
+      const t = Date.parse(e.date); if (!isFinite(t)) continue;
+      const ccy = String(e.currency || TV_CCY[String(e.country || '').toUpperCase()] || '').toUpperCase(); if (!/^[A-Z]{3}$/.test(ccy)) continue;
+      const actual = fmtNum(e.actual, e.unit, e.scale); if (actual === undefined) continue;
+      out.push({ t, ccy, title: String(e.title || e.indicator || ''), actual, forecast: fmtNum(e.forecast, e.unit, e.scale), previous: fmtNum(e.previous, e.unit, e.scale) });
+    }
+    return out;
+  }
+  // Dopasowanie wyniku do wydarzenia: ta sama waluta, czas ±5 min, potem najwięcej wspólnych słów w nazwie.
+  const SYN = [[/non[- ]?farm (employment change|payrolls?)|\bnfp\b/g, 'nonfarm payrolls'], [/\bcpi\b/g, 'consumer price index'], [/\bppi\b/g, 'producer price index'],
+    [/\bgdp\b/g, 'gross domestic product'], [/\bpmi\b/g, 'purchasing managers index'], [/\bm\/m\b|\bmom\b/g, 'mom'], [/\by\/y\b|\byoy\b/g, 'yoy'],
+    [/\bq\/q\b|\bqoq\b/g, 'qoq'], [/cash rate|official bank rate|main refinancing rate|overnight rate|federal funds rate|policy rate|interest rate decision|rate decision/g, 'interest rate'],
+    [/unemployment claims|jobless claims/g, 'jobless claims'], [/employment change/g, 'employment change'], [/average (hourly )?earnings/g, 'average earnings']];
+  const STOP = /^(the|of|and|s|a|rate|index|change|prelim|flash|final|sa|nsa)$/;
+  function words(title) {
+    let s = String(title || '').toLowerCase(); for (const [re, to] of SYN) s = s.replace(re, ' ' + to + ' ');
+    return new Set(s.replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter(w => w && !STOP.test(w)));
+  }
+  function matchScore(a, b) {
+    const A = words(a), B = words(b); let n = 0; for (const w of A) if (B.has(w)) n++;
+    const per = ['mom', 'yoy', 'qoq'], pa = per.filter(w => A.has(w)), pb = per.filter(w => B.has(w));
+    if (pa.length && pb.length && !pa.some(w => pb.includes(w))) return 0; // m/m ≠ r/r
+    return n;
+  }
+  function mergeActuals(events, actuals) {
+    let n = 0;
+    for (const e of events || []) {
+      if (e.actual !== undefined) continue;
+      const near = (actuals || []).filter(a => a.ccy === e.ccy && Math.abs(a.t - e.t) <= 5 * 60e3);
+      let best = null, bs = 0;
+      for (const a of near) { const s = matchScore(e.title, a.title); if (s > bs) { bs = s; best = a; } }
+      if (!best) continue;
+      e.actual = best.actual; if (e.forecast === undefined && best.forecast !== undefined) e.forecast = best.forecast; if (e.previous === undefined && best.previous !== undefined) e.previous = best.previous;
+      n++;
+    }
+    return n;
+  }
+  // Porównanie wyniku z prognozą: 1 powyżej, -1 poniżej, 0 równo, null gdy nie da się porównać (to NIE ocena „dobrze/źle” — zależy od wskaźnika).
+  function vsForecast(e) {
+    const num = s => { const m = String(s == null ? '' : s).replace(',', '.').match(/-?\d+(\.\d+)?/); if (!m) return NaN; const k = /[kK]/.test(s) ? 1e3 : /M/.test(s) ? 1e6 : /B/.test(s) ? 1e9 : /T/.test(s) ? 1e12 : 1; return +m[0] * k; };
+    const a = num(e && e.actual), f = num(e && e.forecast);
+    if (!isFinite(a) || !isFinite(f)) return null;
+    return Math.abs(a - f) < 1e-9 ? 0 : a > f ? 1 : -1;
   }
   // Zapasowa reguła, gdy kalendarz jest niedostępny (np. backtest na starszej historii): NFP — pierwszy piątek miesiąca, 8:30 NY.
   // To przybliżenie: w niektórych miesiącach publikacja wypada w innym terminie.
@@ -98,6 +162,7 @@
   }
 
   const MARKET = { NY, tzOffset, local, at, isOpen, nextOpen, nextClose, SESSIONS, sessionOpen, activeSessions, sessionSpans, normalizeFeed, nfpRule, mutedBy, ccysOf,
+    normalizeActuals, mergeActuals, matchScore, vsForecast, ACTUALS_URL,
     FEED_URL: 'https://nfs.faireconomy.media/ff_calendar_thisweek.json' };
   if (typeof module !== 'undefined' && module.exports) module.exports = MARKET; else root.MARKET = MARKET;
 })(typeof window !== 'undefined' ? window : globalThis);
