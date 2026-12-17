@@ -5,8 +5,8 @@
    w Price Action przy ALERCIE także setup A+ albo B.
    Pierwszeństwo mają: rynek zamknięty i wyciszenie przed danymi makro. Wcześniej był tu podgląd oceny Swing H4 z M15 (próg ±0,38).
    Przycisk KUP / SPRZEDAJ (ALERT i OBSERWUJ, prośba użytkownika 16.12.2026): otwiera pozycję z SL/TP wg profilu aktywnej strategii
-   (VERD.manual → fx.cmd('manual-trade'); w aplikacji zawsze okienko potwierdzenia z wielkością pozycji). Gdy na parze jest
-   pozycja w przeciwną stronę, przycisk „zamknij …” tylko ją zamyka (fx.cmd('close-position'), też z potwierdzeniem) — nowej nie otwiera.
+   (VERD.manual → fx.cmd('manual-trade'); okienko potwierdzenia, chyba że włączono „bez potwierdzenia” na demo). Przy pozycji w tę samą
+   stronę „＋” dobiera nową; przy przeciwnej proces główny pyta: otworzyć nową czy zamknąć część (50% / całość) otwartej (17.12.2026).
    Kliknięcie wiersza wybiera parę dla wykresu i panelu oceny.
    ＋ instrumenty (prośba użytkownika 16.12.2026): wybór instrumentów dodatkowych (inne pary walutowe, ropa WTI/Brent, gaz, srebro, indeksy)
    z katalogu FX.EXTRA. Działają tylko w strategiach Swing H4, Scalping M1, Price Action i Daytrading; w pozostałych wiersz pokazuje „tylko Swing / M1 / PA / DT”.
@@ -53,9 +53,10 @@
     const btn = (cls, txt, t) => `<button class="qb ${cls}" data-sym="${sym}" title="${t}"${busy[sym] ? ' disabled' : ''}>${txt}</button>`;
     let act = '';
     if (dec === 'ALERT' || dec === 'OBSERWUJ') {
-      if (pos && pos.side !== want) act = btn('x', `✕ zamknij ${pl(pos.side)}`, UI.esc(`Sieć wskazuje ${pl(want)}: kliknięcie zamknie pozycję ${pl(pos.side)} na ${sym} (bez otwierania nowej).`));
-      else if (pos && dec !== 'ALERT') act = `<span class="m" title="${tip}">pozycja ${pl(pos.side)}</span>`;
-      else if (!pos) act = btn(up ? 'u' : 'd', `${up ? '▲ KUP' : '▼ SPRZEDAJ'}`, UI.esc(`Kliknij, aby otworzyć ${pl(want)} ${sym} z SL/TP wg strategii (z potwierdzeniem).`));
+      // przy otwartej pozycji też wolno: ta sama strona = dobranie (osobna pozycja), przeciwna = pytanie w okienku: nowa czy zamknąć część (prośba użytkownika 17.12.2026)
+      if (pos && pos.side !== want) act = btn(up ? 'u' : 'd', `${up ? '▲ KUP' : '▼ SPRZEDAJ'}`, UI.esc(`Na ${sym} jest pozycja ${pl(pos.side)}: zapytam, czy otworzyć nową ${pl(want)}, czy zamknąć część otwartej.`));
+      else if (pos) act = btn(up ? 'u' : 'd', `＋ ${up ? 'KUP' : 'SPRZEDAJ'}`, UI.esc(`Dobierz ${pl(want)} ${sym}: nowa pozycja obok otwartej, SL/TP wg strategii.`));
+      else act = btn(up ? 'u' : 'd', `${up ? '▲ KUP' : '▼ SPRZEDAJ'}`, UI.esc(`Kliknij, aby otworzyć ${pl(want)} ${sym} z SL/TP wg strategii.`));
     }
     if (dec === 'ALERT') return [`<span class="${up ? 'u' : 'd'}" title="${tip}"><b>ALERT</b> ${o.verdict}${o.grade ? ' ' + o.grade : ''}</span> `, act];
     if (dec === 'OBSERWUJ') return ['', act];
@@ -72,11 +73,10 @@
     const want = o.dir > 0 ? 'BUY' : 'SELL', pos = posOf(sym);
     busy[sym] = true; render();
     try {
-      if (pos && pos.side !== want) { await window.fx.cmd('close-position', { id: pos.id }); return; } // przeciwna pozycja: tylko zamknięcie
-      if (pos) return say('err', `${sym}: pozycja ${pos.side === 'BUY' ? 'KUP' : 'SPRZEDAJ'} już otwarta.`);
       const m = VERD.manual(sym); if (m.error) return say('err', m.error);
       const r = await window.fx.cmd('manual-trade', m.sig) || {};
-      if (r.ok) say('ok', `${sym}: ${want === 'BUY' ? 'KUP' : 'SPRZEDAJ'} ${r.pos ? r.pos.units + ' jedn. @ ' + r.pos.price + ' · SL ' + r.pos.sl + ' · TP ' + r.pos.tp : ''}`);
+      if (r.ok && r.closed) say('ok', `${sym}: zamknięto ${r.closed}`);
+      else if (r.ok) say('ok', `${sym}: ${want === 'BUY' ? 'KUP' : 'SPRZEDAJ'} ${r.pos ? r.pos.units + ' jedn. @ ' + r.pos.price + ' · SL ' + r.pos.sl + ' · TP ' + r.pos.tp : ''}`);
       else say('err', `${sym}: zlecenie nie zostało złożone — ${r.skip || r.error || 'brak odpowiedzi'}${r.skip === 'handel wyłączony' ? ' (włącz: menu Handel → Handel włączony)' : ''}`);
     } catch (e) { say('err', `${sym}: ${e && e.message || e}`); }
     finally { busy[sym] = false; render(); }
