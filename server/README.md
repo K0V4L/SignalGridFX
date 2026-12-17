@@ -88,6 +88,10 @@ Ustawienia i limity są takie same jak w aplikacji (`macos/trader.js`): ryzyko 0
 z blokadą do północy (czas polski), maks. 5 pozycji, dźwignia do 1:500, SL/TP zawsze u brokera razem ze zleceniem.
 Gdy usługa nie działa (restart, awaria VPS), otwarte pozycje zostają u brokera ze swoim SL i TP.
 
+Włączony automat serwer pamięta (plik `serwer.json`, tylko konto demo): po restarcie usługi, aktualizacji kodu i ponownym
+logowaniu (`sgfx zaloguj`) wraca sam, gdy serwer połączy się z tym samym kontem demo. Nie wraca po `sgfx automat off`,
+STOP (`sgfx stop`), wylogowaniu i ręcznej zmianie konta. Na koncie live nie włączy się nigdy.
+
 ## Zmiana strategii z Maca
 
 Ręczna zmiana strategii w aplikacji na Macu (lista w nagłówku albo menu Sygnały → Strategia) oraz włączenie albo wyłączenie
