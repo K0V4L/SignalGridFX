@@ -6,8 +6,8 @@
 
    1) grid    — Swing H4 (obecna, domyślna; dawniej „Signal Grid”): 6 wskaźników → ocena, próg ±0,38 na M15, SL 1,5×ATR, TP 3×SL.
    2) sx      — Scalping M1 (specyfikacja użytkownika 16.12.2026; zastępuje Scalping M5 i M5 v2). Szczegóły przy prepSx niżej.
-   3) london  — Poranne wybicie z sesji londyńskiej (M15): zakres cen z nocy 00:00–07:00 czasu Londynu,
-                pierwsze zamknięcie świecy nad/pod zakresem między 07:00 a 10:00 = sygnał (najwyżej jeden na parę dziennie);
+   3) london  — Poranne wybicie z sesji londyńskiej (M15): zakres cen z nocy 00:00–08:00 czasu Londynu (do otwarcia sesji),
+                pierwsze zamknięcie świecy nad/pod zakresem między 08:00 a 11:00 = sygnał (najwyżej jeden na parę dziennie);
                 SL w środku zakresu (co najmniej 1×ATR), TP 2×SL, wyjście po czasie o 16:00 czasu Londynu.
 
    4) pa      — Price Action (bez wskaźników; prośba użytkownika 16.12.2026). Analiza od góry:
@@ -66,7 +66,7 @@
     sx: SX,
     pa: { patternMin: 60, swingK: 2, h4Look: 120, zoneAtr: 0.35, nearAtr: 0.3, minTouches: 2, pinWick: 2 / 3, minRangeAtr: 0.5, bufAtr: 0.1,
       validBars: 4, chaseSl: 0.5, minRr: 2, maxRr: 5, openRr: 3, ibMult: 2, ibAggrAtr: 2.5, engMaxSlAtr: 2.5, rank: ['fakey', 'pin', 'engulf', 'inside'], maxCostShare: 0.15, lookback: 400 },
-    london: { rangeFrom: 0, rangeTo: 7 * 60, tradeTo: 10 * 60, exitAt: 16 * 60, minRangeBars: 20, minRangeAtr: 2, maxRangeAtr: 12, minSlAtr: 1, rr: 2, maxCostShare: 0.15 }
+    london: { rangeFrom: 0, rangeTo: 8 * 60, tradeTo: 11 * 60, exitAt: 16 * 60, minRangeBars: 20, minRangeAtr: 2, maxRangeAtr: 12, minSlAtr: 1, rr: 2, maxCostShare: 0.15 }
   };
 
   const LIST = [
@@ -75,7 +75,7 @@
     { id: 'sx', name: 'Scalping M1 (VWAP, EMA, Stochastic, BB, Price Action)', short: 'Scalping M1', tf: 'M1', extras: true, h4: false, noTrail: true, btTfs: ['M1'], btDays: 90, rr: SX.minRr, maxCostShare: SX.maxCostShare, maxSpread: SX.maxSpread, lookback: SX.lookback,
       desc: SX_DESC },
     { id: 'london', name: 'Wybicie sesji londyńskiej (rano)', short: 'London breakout', tf: 'M15', btTfs: ['M15'], rr: CFG.london.rr, maxCostShare: CFG.london.maxCostShare,
-      desc: 'Zakres z nocy 00:00–07:00 czasu Londynu. Pierwsze zamknięcie świecy M15 nad zakresem (KUP) albo pod nim (SPRZEDAJ) między 07:00 a 10:00, najwyżej raz dziennie na parę. SL w środku zakresu, TP 2×SL, wyjście o 16:00 czasu Londynu. Pomija sygnał, gdy spread + prowizja > 15% SL.' },
+      desc: 'Zakres z nocy 00:00–08:00 czasu Londynu (do otwarcia sesji londyńskiej). Pierwsze zamknięcie świecy M15 nad zakresem (KUP) albo pod nim (SPRZEDAJ) między 08:00 a 11:00 (pierwsze 3 godziny sesji Londynu), najwyżej raz dziennie na parę. SL w środku zakresu, TP 2×SL, wyjście o 16:00 czasu Londynu. Pomija sygnał, gdy spread + prowizja > 15% SL.' },
     { id: 'dt', name: 'Daytrading (wybicie, trend, impet, powrót do średniej)', short: 'Daytrading', tf: 'M15', extras: true, h4: false, noTrail: true, btTfs: ['M15'], rr: DT.rr, maxCostShare: DT.maxCostShare, lookback: DT.lookback,
       desc: DT_DESC },
     { id: 'pa', name: 'Price Action (Pin Bar, Inside Bar, objęcie, Fakey)', short: 'Price Action', tf: 'M15', extras: true, h4: false, btTfs: ['M15'], rr: CFG.pa.openRr, maxCostShare: CFG.pa.maxCostShare, lookback: CFG.pa.lookback,
@@ -280,7 +280,7 @@
     };
   }
 
-  // zakres nocy 00:00–07:00 czasu Londynu dla dnia londyńskiego chwili t (dla sieci decyzyjnej w trybie London breakout)
+  // zakres nocy 00:00–08:00 czasu Londynu dla dnia londyńskiego chwili t (dla sieci decyzyjnej w trybie London breakout)
   // ok = zakres kompletny i o szerokości w granicach jak w strategii (2–12 × ATR)
   function londonRange(bars, t, tf = 'M15') {
     const K = CFG.london, durMin = FX.TF_MIN[tf], T = MARKET.local(LON, t), A = FX.atr(bars, 14); let R = null;
@@ -773,7 +773,7 @@
         if (y) L.push({ lo: y.h, hi: y.h, n: 0, txt: 'maksimum wczoraj' }, { lo: y.l, hi: y.l, n: 0, txt: 'minimum wczoraj' }); }
       return { levels: near(L, 4), src: 'szczyty/dołki M15 i ekstrema dnia' }; }
     if (id === 'london') { const b = a.bars || [], R = b.length ? londonRange(b, b[b.length - 1].t) : null;
-      return { levels: R ? [{ lo: R.h, hi: R.h, n: 0, txt: 'góra zakresu 00–07 Londyn' }, { lo: R.l, hi: R.l, n: 0, txt: 'dół zakresu 00–07 Londyn' }] : [], src: 'zakres nocny przed Londynem' }; }
+      return { levels: R ? [{ lo: R.h, hi: R.h, n: 0, txt: 'góra zakresu 00–08 Londyn' }, { lo: R.l, hi: R.l, n: 0, txt: 'dół zakresu 00–08 Londyn' }] : [], src: 'zakres nocny przed Londynem' }; }
     return null;
   }
 

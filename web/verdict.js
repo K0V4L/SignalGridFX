@@ -17,7 +17,7 @@
        macierz M1: struktura Price Action 35, kontekst VWAP+EMA21/200 25, wolumen+BB 20, momentum Stochastic(5,3,3) 20.
        Wejście na zamknięciu świecy od 70 pkt (połowa ryzyka), A+ od 85 (pełne); SL pod świecą sygnalną (min. 1,2 × ATR i 2,5 pips, maks. 5), TP lokalny szczyt (min. 1,5R).
        Wyjście: macierz STRAT.sxExit w handlu (macos/trader.js, zdarzenie 'sx-manage' z core.js).
-     London breakout → wejście Zakres nocy (00–07 Londyn) zamiast wskaźników M5; wejście tylko 07:00–10:00 Londynu, gdy cena jest
+     London breakout → wejście Zakres nocy (00–08 Londyn) zamiast wskaźników M5; wejście tylko 08:00–11:00 Londynu, gdy cena jest
        poza zakresem w kierunku werdyktu, najwyżej raz dziennie na parę; SL w środku zakresu (min. 1 × ATR M15), wyjście o 16:00 Londynu, koszt ≤ 15% SL.
      Swing H4 → wskaźniki M15 Z trendem (EMA9/21 M15) i trend H4 jako wejście; wejście tylko zgodnie z trendem H4 (jak filtr strategii),
        SL 1,5 × ATR(14) M15, bez wyjścia po czasie, ta sama para najwcześniej po 60 min; bez wejść 17:00–18:00 NY (rolowanie, szerokie spready).
@@ -56,9 +56,9 @@ const VERD = (() => {
     london: { id: 'london', name: 'London breakout', trend: false, base: 0.6, ex: { 'Zakres nocy': 0.4 },
       inputs: ['MACD', 'Momentum', 'Zakres nocy', 'Z-score', 'RSI', 'Zmienność ATR'],
       ag: { trend: { MACD: 0.3, Momentum: 0.3, 'Zakres nocy': 0.4 }, rewersja: { 'Z-score': 0.55, RSI: 0.45 }, zmiennosc: { 'Zmienność ATR': 1 }, poziomy: { 'Zakres nocy': 1 } },
-      roles: { trend: 'MACD, momentum i wybicie z zakresu nocy', rewersja: 'odchylenie od średniej (Z-score, RSI)', poziomy: 'zakres nocy 00–07 Londynu: cena nad szczytem / pod dołkiem' },
+      roles: { trend: 'MACD, momentum i wybicie z zakresu nocy', rewersja: 'odchylenie od średniej (Z-score, RSI)', poziomy: 'zakres nocy 00–08 Londynu: cena nad szczytem / pod dołkiem' },
       net: { rr: STRAT.CFG.london.rr, minSlAtr: 1, maxCostShare: 0.15 },
-      desc: 'tylko 07:00–10:00 Londynu, cena poza zakresem nocy, raz dziennie na parę; SL w środku zakresu, TP 2 × SL, wyjście 16:00 Londynu' },
+      desc: 'tylko 08:00–11:00 Londynu, cena poza zakresem nocy, raz dziennie na parę; SL w środku zakresu, TP 2 × SL, wyjście 16:00 Londynu' },
     swing: { id: 'swing', name: 'Swing H4', trend: true, base: 0.8, ex: { 'Trend H4': 0.2 },
       inputs: ['MACD', 'Momentum', 'Trend', 'Trend H4', 'Z-score', 'RSI', 'Zmienność ATR', 'CPR'],
       ag: { trend: { MACD: 0.25, Momentum: 0.25, Trend: 0.25, 'Trend H4': 0.25 }, rewersja: { 'Z-score': 0.55, RSI: 0.45 }, zmiennosc: { 'Zmienność ATR': 1 }, poziomy: { CPR: 1 } },

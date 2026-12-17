@@ -2,7 +2,7 @@
    strategia i świeca → wskaźniki → ocena → filtr H4 → koszt → dane makro → rynek → werdykt → dziennik → handel → wynik.
    Zbiera sygnały wszystkich strategii (także tych w tle, które idą tylko do dziennika). Wynik handlu przychodzi z aplikacji
    (zdarzenie 'sigres' z procesu głównego: zlecenie, pominięcie z powodem albo błąd). Nad śladem: stan „teraz” dla wybranej pary
-   według strategii wybranej w nagłówku (ręcznie albo z harmonogramu): Swing H4 = ocena vs próg i H4; Scalping M1 i Price Action = macierz wejścia; London breakout = zakres nocy i okno 07–10. Lista śladów
+   według strategii wybranej w nagłówku (ręcznie albo z harmonogramu): Swing H4 = ocena vs próg i H4; Scalping M1 i Price Action = macierz wejścia; London breakout = zakres nocy i okno 08–11. Lista śladów
    domyślnie tylko dla tej strategii (pole „tylko …” pokazuje też strategie w tle). */
 {
   UI.css('tr-css', `.trc{position:absolute;inset:0;display:flex;flex-direction:column;font:11px/1.45 var(--mono);overflow:hidden}
@@ -116,12 +116,12 @@
   function nowLondon(a) {
     const K = STRAT.CFG.london, B = a.bars || [], pip = a.cost.pip || a.pip, R = STRAT.londonRange(B, Date.now(), SIM.tf);
     if (SIM.tf !== 'M15') return `<div class="l"><span>zakres nocy liczony na świecach M15 — teraz aplikacja ma ${SIM.tf}</span></div>`;
-    if (!R) return `<div class="l"><span>zakres nocy 00:00–07:00 Londyn: <b>jeszcze brak świec dzisiaj</b></span><span>okno wybicia 07:00–10:00 Londyn</span></div>`;
+    if (!R) return `<div class="l"><span>zakres nocy 00:00–08:00 Londyn: <b>jeszcze brak świec dzisiaj</b></span><span>okno wybicia 08:00–11:00 Londyn</span></div>`;
     const px = a.mid, fmt = v => (+v).toFixed(a.digits), w = R.atr > 0 ? R.w / R.atr : 0, out = px > R.h ? 1 : px < R.l ? -1 : 0;
     const sl = Math.max(Math.abs(px - R.mid), K.minSlAtr * R.atr) / pip, pos = R.w > 0 ? 25 + (px - R.l) / R.w * 50 : 50;
     return `<div class="l"><span>zakres nocy <b>${fmt(R.l)}–${fmt(R.h)}</b> <em>(${(R.w / pip).toFixed(1)} pips)</em></span>`
       + `<span>szerokość ${yn(R.ok, w.toFixed(1).replace('.', ',') + '×ATR')} <em>(${K.minRangeAtr}–${K.maxRangeAtr}, świec ${R.n})</em></span>`
-      + `<span>okno 07–10 Londyn ${yn(R.window, R.window ? 'otwarte' : 'zamknięte')}</span>`
+      + `<span>okno 08–11 Londyn ${yn(R.window, R.window ? 'otwarte' : 'zamknięte')}</span>`
       + `<span>cena ${out ? yn(out > 0, out > 0 ? 'nad zakresem' : 'pod zakresem') : '<b>w zakresie</b>'}</span>${costSpan(a, sl, K.maxCostShare)}</div>`
       + gauge(pos, [25, 75], 'cena względem zakresu nocy · żółte kreski: dół i góra zakresu');
   }

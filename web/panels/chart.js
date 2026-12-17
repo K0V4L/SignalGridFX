@@ -6,7 +6,7 @@
    15m to te same świece, na których działa Swing H4; inne interwały aplikacja pobiera z cTradera osobno
    (3h i 3D sklejone z H1 i D1), a w symulacji są wygenerowane.
    Wsparcia i opory (prośba użytkownika 17.12.2026, przycisk „S/R”): poziomy AKTYWNEJ strategii (STRAT.srLevels): Price Action = strefy H4,
-   Scalping M1 = lokalne szczyty/dołki M1 i poziomy okrągłe, Daytrading = szczyty/dołki M15 i ekstrema dnia/wczoraj, London = zakres 00–07;
+   Scalping M1 = lokalne szczyty/dołki M1 i poziomy okrągłe, Daytrading = szczyty/dołki M15 i ekstrema dnia/wczoraj, London = zakres 00–08;
    Swing H4 nie używa wsparć i oporów. Poziom pod ceną = wsparcie (zielony), nad ceną = opór (czerwony); nie zależy od interwału wykresu. */
 {
   let O, ctx, tabs, cwEl, last = 0, tf = CHART_TF.DEFAULT;
