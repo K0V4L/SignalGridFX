@@ -112,6 +112,21 @@ test('Portfel/Dziennik: zamknięte z historii cTradera (także pozycje serwera),
   assert.deepStrictEqual(W.closed.map(c => c.by), ['serwer', 'aplikacja (ręcznie)', 'ręcznie'], 'tylko bieżące konto');
   assert.strictEqual(W.stats.all.n, 2, 'wynik aplikacji: serwer + ręczne z aplikacji, bez ręcznych spoza aplikacji');
   assert.strictEqual(W.stats.all.pnl, 25.82);
+  assert.deepStrictEqual(W.closed.map(c => c.strat), [null, null, null], 'bez znacznika strategii (stare zlecenia, ręczne)');
+  B.closedHist[0].comment = 'SGFX VPS 12 S:pa'; B.closedHist[1].comment = 'SGFX M 3 S:pa';
+  assert.deepStrictEqual(T.wallet().closed.map(c => c.strat), ['Price Action', null, null], 'kolumna „strategia”: tylko zlecenia automatu');
+});
+
+test('komentarz zlecenia automatu zawiera strategię (S:<id>), ręczne bez niej', async () => {
+  const { stratOf } = require('../trader');
+  assert.strictEqual(stratOf('SGFX VPS DT 1700000000000 5 S:dt'), 'Daytrading');
+  assert.strictEqual(stratOf('SGFX VPS 9 S:grid'), 'Swing H4');
+  assert.strictEqual(stratOf('SGFX VPS 9 S:xyz'), null);
+  assert.strictEqual(stratOf('SGFX 9'), null);
+  const B = stub(), seen = [], pm = B.placeMarket; B.placeMarket = async x => { seen.push(x.comment); return pm(x); };
+  const T = mk(B); assert.ok((await T.onSignal(paSig({ profile: 'pa' }))).ok);
+  assert.strictEqual(seen[0], 'SGFX 1 S:pa', 'wejście z sieci: strategia profilu');
+  assert.strictEqual(stratOf(seen[0]), 'Price Action');
 });
 
 test('zlecenia ręczne bez potwierdzenia: tylko demo, przy włączonym i wyłączonym handlu', async () => {
