@@ -66,6 +66,7 @@ test('zlecenie z potwierdzeniem: SL/TP u brokera, pominięcia z powodem', async 
   assert.ok((await T.onSignal(sig({ muted: 'NFP (USD)' }))).skip.includes('wyciszony'));
   assert.ok((await T.onSignal(sig({ passH4: false, trendH4: false }))).skip.includes('H4'));
   assert.ok((await T.onSignal(sig({ conf: 0.4 }))).skip.includes('pewność'));
+  assert.ok((await T.onSignal(sig({ riskMult: 0.5, sx: true, grade: 'B' }))).skip.includes('tylko ręcznie')); // setup B: automat pomija (18.12.2026)
   assert.ok((await T.onSignal(sig({ price: 1.1006 }))).skip.includes('uciekła'));
   const r = await T.onSignal(sig()); assert.ok(r.ok, JSON.stringify(r)); assert.strictEqual(asked, 1);
   const o = B.orders[0]; assert.ok(Math.abs(o.slDist - 0.0015) < 1e-12 && Math.abs(o.tpDist - 0.0045) < 1e-12); assert.strictEqual(o.label, 'SGFX');

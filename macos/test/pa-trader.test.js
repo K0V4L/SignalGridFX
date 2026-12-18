@@ -18,12 +18,12 @@ function stub() {
 }
 const tick = async (B, bid) => { B.quotes['EUR/USD'] = { bid, ask: +(bid + 0.00002).toFixed(5) }; B.emit('tick', { sym: 'EUR/USD', bid, ask: bid + 0.00002 }); await new Promise(r => setImmediate(r)); };
 const paSig = (o = {}) => ({ id: 1, src: 'net', sym: 'EUR/USD', side: 'BUY', price: 1.10002, conf: 0.75, sl: 1.09802, tp: 1.10802, atr: 0.001, live: true, passH4: true, trendH4: true,
-  riskMult: 0.5, pa: { key: 'k', pattern: 'pin', name: 'Pin Bar', grade: 'B', score: 75, tp1: 1.10502, tp2: 1.10802, partial: 0.5 }, ...o });
+  riskMult: 1, pa: { key: 'k', pattern: 'pin', name: 'Pin Bar', grade: 'A+', score: 88, tp1: 1.10502, tp2: 1.10802, partial: 0.5 }, ...o });
 const mk = B => { const T = createTrader({ dir: fs.mkdtempSync(path.join(os.tmpdir(), 'sgfx-pa-')), broker: B, now: () => B.clock.get(), confirm: async () => true }); T.setSettings({ enabled: true }); return T; };
 
 test('PA: setup B = połowa ryzyka, A+ = pełne', () => {
   const B = stub(), T = mk(B);
-  const b = T.size(paSig()), a = T.size(paSig({ riskMult: 1 })), x = T.size(paSig({ riskMult: 7 }));
+  const b = T.size(paSig({ riskMult: 0.5 })), a = T.size(paSig({ riskMult: 1 })), x = T.size(paSig({ riskMult: 7 }));
   assert.ok(Math.abs(a.riskAmt - 100) < 1, String(a.riskAmt)); assert.ok(Math.abs(b.riskAmt - 50) < 1, String(b.riskAmt)); assert.strictEqual(x.units, a.units, 'zły mnożnik = pełne ryzyko, nigdy więcej');
 });
 

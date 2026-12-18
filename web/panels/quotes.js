@@ -4,7 +4,7 @@
    decyzja (ALERT / POMIŃ / BLOKADA), kierunek i werdykt 0–100; OBSERWUJ bez etykiety, ALERT zamiast informacji o pozycji,
    w Price Action przy ALERCIE także setup A+ albo B.
    Pierwszeństwo mają: rynek zamknięty i wyciszenie przed danymi makro. Wcześniej był tu podgląd oceny Swing H4 z M15 (próg ±0,38).
-   Przycisk KUP / SPRZEDAJ (ALERT i OBSERWUJ, prośba użytkownika 16.12.2026): otwiera pozycję z SL/TP wg profilu aktywnej strategii
+   Przycisk KUP / SPRZEDAJ (od 18.12.2026 tylko przy ALERCIE ≥ 70 pkt; setup B 70–84 = wyłącznie ręcznie, automat otwiera tylko A+ ≥ 85): otwiera pozycję z SL/TP wg profilu aktywnej strategii
    (VERD.manual → fx.cmd('manual-trade'); okienko potwierdzenia, chyba że włączono „bez potwierdzenia” na demo). Przy pozycji w tę samą
    stronę „＋” dobiera nową; przy przeciwnej proces główny pyta: otworzyć nową czy zamknąć część (50% / całość) otwartej (17.12.2026).
    Kliknięcie wiersza wybiera parę dla wykresu i panelu oceny. Przeciągnięcie wiersza w górę / w dół zmienia kolejność par (zapamiętana, 18.12.2026).
@@ -52,14 +52,14 @@
     const pos = posOf(sym), want = up ? 'BUY' : 'SELL', pl = s => s === 'BUY' ? 'KUP' : 'SPRZEDAJ';
     const btn = (cls, txt, t) => `<button class="qb ${cls}" data-sym="${sym}" title="${t}"${busy[sym] ? ' disabled' : ''}>${txt}</button>`;
     let act = '';
-    if (dec === 'ALERT' || dec === 'OBSERWUJ') {
+    if (dec === 'ALERT') { // przyciski tylko przy ALERCIE (od 70 pkt); setup B (70–84) otwiera się wyłącznie stąd, automat go pomija (decyzja użytkownika 18.12.2026)
       // przy otwartej pozycji też wolno: ta sama strona = dobranie (osobna pozycja), przeciwna = pytanie w okienku: nowa czy zamknąć część (prośba użytkownika 17.12.2026)
       if (pos && pos.side !== want) act = btn(up ? 'u' : 'd', `${up ? '▲ KUP' : '▼ SPRZEDAJ'}`, UI.esc(`Na ${sym} jest pozycja ${pl(pos.side)}: zapytam, czy otworzyć nową ${pl(want)}, czy zamknąć część otwartej.`));
       else if (pos) act = btn(up ? 'u' : 'd', `＋ ${up ? 'KUP' : 'SPRZEDAJ'}`, UI.esc(`Dobierz ${pl(want)} ${sym}: nowa pozycja obok otwartej, SL/TP wg strategii.`));
       else act = btn(up ? 'u' : 'd', `${up ? '▲ KUP' : '▼ SPRZEDAJ'}`, UI.esc(`Kliknij, aby otworzyć ${pl(want)} ${sym} z SL/TP wg strategii.`));
     }
     if (dec === 'ALERT') return [`<span class="${up ? 'u' : 'd'}" title="${tip}"><b>ALERT</b> ${o.verdict}${o.grade ? ' ' + o.grade : ''}</span> `, act];
-    if (dec === 'OBSERWUJ') return ['', act];
+    if (dec === 'OBSERWUJ') return ['', ''];
     if (dec === 'BLOKADA') return [`<span class="w" title="${tip}">blokada</span>`, ''];
     return [`<span class="m" title="${tip}">pomiń ${o.verdict}</span>`, ''];
   }
