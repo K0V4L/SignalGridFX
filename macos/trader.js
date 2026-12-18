@@ -47,6 +47,10 @@ const LABEL = 'SGFX';
 const LABEL_M = 'SGFX-M';
 // pozycja otwarta ręcznie z aplikacji: etykieta SGFX-M (handel wyłączony) albo SGFX z komentarzem „SGFX R …” / „SGFX VPS R …” (handel włączony)
 const isManualPos = (label, comment) => label === LABEL_M || (label === LABEL && /^SGFX( VPS)? R( |$)/.test(comment || ''));
+// strategia zlecenia automatu (prośba użytkownika 18.12.2026: kolumna „strategia” w Dzienniku Taśmy): na końcu komentarza „ S:<id strategii>”,
+// np. „SGFX VPS 12 S:pa”. Wejście z sieci decyzyjnej = strategia jej profilu (swing → grid). Zlecenia sprzed zmiany i ręczne nie mają znacznika.
+const stratTag = sig => { const id = sig.src === 'net' ? (sig.profile === 'swing' ? 'grid' : sig.profile) : sig.strat; return id && STRAT.BY[id] ? ' S:' + id : ''; };
+const stratOf = comment => { const m = / S:([a-z0-9]+)$/.exec(comment || ''); return m && STRAT.BY[m[1]] ? STRAT.BY[m[1]].short : null; };
 const LIVE_LEV = 500;
 const DEF = { v: 5, source: 'net', enabled: false, exec: 'confirm', riskPct: 1, dailyLossPct: 5, maxOpen: 5, maxLeverage: 500, useH4: true, minConf: 0.6, confirmSec: 30, maxSlipPips: 3, accountId: null, trailOn: TRAIL.DEF.on, trailBeR: TRAIL.DEF.beR, trailAtr: TRAIL.DEF.atrK, manualNoConfirm: false };
 const CAP = { riskPct: [0.05, 2], dailyLossPct: [0.5, 10], maxOpen: [1, 5], maxLeverage: [1, 500], minConf: [0, 0.99], confirmSec: [5, 120], maxSlipPips: [0.2, 20], trailBeR: TRAIL.CAP.beR, trailAtr: TRAIL.CAP.atrK };
@@ -245,7 +249,7 @@ function createTrader({ dir, broker, origin = '', confirm = async () => false, n
       }
       const slDist = Math.abs(sig.price - sig.sl), tpDist = Math.abs(sig.tp - sig.price);
       let pos, dtInitialized = false;
-      const tag = (origin ? `SGFX ${origin}` : 'SGFX') + (manual ? ' R' : ''), comment = L ? `${tag} DT ${now()} ${sig.id}` : `${tag} ${sig.id}`; // origin 'VPS' = serwer (server/core.js), podpis „serwer” w kolumnie „kto”
+      const tag = (origin ? `SGFX ${origin}` : 'SGFX') + (manual ? ' R' : ''), comment = (L ? `${tag} DT ${now()} ${sig.id}` : `${tag} ${sig.id}`) + (manual ? '' : stratTag(sig)); // origin 'VPS' = serwer (server/core.js), podpis „serwer” w kolumnie „kto”
       if (L) {
         const event = MARKET.mutedBy(sig.sym, now(), calendar(), STRAT.DT.calMin, FX.CFG.muteAfterMin);
         if (event) return skip('wyciszony przed wysłaniem zlecenia: ' + event.title);
@@ -363,7 +367,7 @@ function createTrader({ dir, broker, origin = '', confirm = async () => false, n
       // zapis zamkniętej transakcji aplikacji (taśma transakcji i wynik od początku w Portfelu), osobno dla każdego konta
       const S = broker.symbols && broker.symbols[sym], side = Number(pos.tradeData.tradeSide) === 2 ? 'SELL' : 'BUY', entry = Number(cpd.entryPrice || pos.price) || null, exit = Number(deal.executionPrice) || null;
       st.closed.unshift({ t: now(), acc: a ? a.id : null, live: !!(a && a.isLive), sym, side, units: Number(cpd.closedVolume || pos.tradeData.volume || 0) / 100 || null, entry, exit,
-        pips: S && S.pip && entry && exit ? +((exit - entry) * (side === 'BUY' ? 1 : -1) / S.pip).toFixed(1) : null, pnl: +v.toFixed(2), openT: Number(pos.tradeData.openTimestamp) || null });
+        pips: S && S.pip && entry && exit ? +((exit - entry) * (side === 'BUY' ? 1 : -1) / S.pip).toFixed(1) : null, pnl: +v.toFixed(2), openT: Number(pos.tradeData.openTimestamp) || null, strat: hand ? null : stratOf(pos.tradeData.comment) });
       if (st.closed.length > 500) st.closed.length = 500;
       hist('zamknięta', `${sym}: ${v >= 0 ? '+' : ''}${v.toFixed(2)} ${broker.ccy || ''} (z prowizją i swapem)`, { sym, pnl: v });
       if (!hand) checkDailyLoss();
@@ -632,7 +636,7 @@ function createTrader({ dir, broker, origin = '', confirm = async () => false, n
     // wynik na tym koncie: dziś (zamknięte transakcje aplikacji + wszystkie otwarte pozycje) i od początku zapisu (tylko zamknięte)
     // zamknięte: historia transakcji konta z cTradera (broker.refreshClosed — także pozycje serwera VPS i zamknięte, gdy aplikacja nie działała),
     // a gdy jej jeszcze nie ma — zapis z tej aplikacji (st.closed). Wynik „aplikacji” = pozycje z etykietą SGFX (aplikacja i serwer) i SGFX-M (ręczne z aplikacji).
-    const H = Array.isArray(broker.closedHist) ? broker.closedHist.filter(c => c.acc === a.id).map(c => ({ ...c, by: byOf(c.label, c.comment), app: c.label === LABEL || c.label === LABEL_M })) : null;
+    const H = Array.isArray(broker.closedHist) ? broker.closedHist.filter(c => c.acc === a.id).map(c => ({ ...c, by: byOf(c.label, c.comment), strat: isManualPos(c.label, c.comment) || c.label !== LABEL ? null : stratOf(c.comment), app: c.label === LABEL || c.label === LABEL_M })) : null;
     const mine = H ? H.filter(c => c.app) : st.closed.filter(c => c.acc === a.id), today = localDate(now()), T = mine.filter(c => localDate(c.t) === today);
     const sum = L => ({ n: L.length, wins: L.filter(c => c.pnl > 0).length, pnl: +L.reduce((x, c) => x + (c.pnl || 0), 0).toFixed(2) });
     // otwarte: wszystkie pozycje konta, także ręczne (prośba użytkownika 18.12.2026), z prowizją i swapem — tak samo jak „Wynik otwartych” i Taśma
@@ -645,4 +649,4 @@ function createTrader({ dir, broker, origin = '', confirm = async () => false, n
   return { onSignal, noAsk: () => noAsk(acct()), setSettings, kill, poll, expire, status, wallet, size, trailCfg, trailTick, paTick, paManage, sxManage, dtManage, dtTick, amendManual, trailActive, _st: () => st, LABEL, GATE };
 }
 
-module.exports = { createTrader, DEF, CAP, GATE, LABEL, LABEL_M, isManualPos, ROT, SOURCES, LIVE_LEV };
+module.exports = { createTrader, DEF, CAP, GATE, LABEL, LABEL_M, isManualPos, stratOf, ROT, SOURCES, LIVE_LEV };
