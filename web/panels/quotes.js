@@ -7,6 +7,7 @@
    Przycisk KUP / SPRZEDAJ (od 18.12.2026 tylko przy ALERCIE ≥ 70 pkt; setup B 70–84 = wyłącznie ręcznie, automat otwiera tylko A+ ≥ 85): otwiera pozycję z SL/TP wg profilu aktywnej strategii
    (VERD.manual → fx.cmd('manual-trade'); okienko potwierdzenia, chyba że włączono „bez potwierdzenia” na demo). Przy pozycji w tę samą
    stronę „＋” dobiera nową; przy przeciwnej proces główny pyta: otworzyć nową czy zamknąć część (50% / całość) otwartej (17.12.2026).
+   Kliknięcie w napis ALERT (18.12.2026) = to samo co przycisk: ręczne otwarcie wg zasad; gdy automat (serwer / aplikacja) już otworzył pozycję w tym kierunku — napis „otwarte: serwer” i brak przycisków.
    Kliknięcie wiersza wybiera parę dla wykresu i panelu oceny. Przeciągnięcie wiersza w górę / w dół zmienia kolejność par (zapamiętana, 18.12.2026).
    ＋ instrumenty (prośba użytkownika 16.12.2026): wybór instrumentów dodatkowych (inne pary walutowe, ropa WTI/Brent, gaz, srebro, indeksy)
    z katalogu FX.EXTRA. Działają tylko w strategiach Swing H4, Scalping M1, Price Action i Daytrading; w pozostałych wiersz pokazuje „tylko Swing / M1 / PA / DT”.
@@ -23,7 +24,7 @@
 .qt .sym{font-weight:700;display:flex;gap:6px;align-items:center}.qt .sym i{width:7px;height:7px;border-radius:50%}
 .qt .bar{display:inline-block;width:58px;height:8px;border-radius:4px;background:#141b29;position:relative;vertical-align:middle}
 .qt .bar b{position:absolute;top:0;bottom:0;border-radius:4px}.qt .bar s{position:absolute;left:50%;top:-2px;bottom:-2px;width:1px;background:#3a4660}
-.qt .qb{font:inherit;font-size:10.5px;padding:2px 7px;border-radius:5px;border:1px solid currentColor;background:transparent;cursor:pointer;color:inherit}.qt .qb:hover{background:#ffffff10}.qt .qb:disabled{opacity:.5;cursor:default}.qt .qb.x{color:var(--warn)}
+.qt .qb{font:inherit;font-size:10.5px;padding:2px 7px;border-radius:5px;border:1px solid currentColor;background:transparent;cursor:pointer;color:inherit}.qt .qb:hover{background:#ffffff10}.qt .qb.qal{border-color:transparent;padding:2px 3px;text-decoration:underline dotted}.qt .qb:disabled{opacity:.5;cursor:default}.qt .qb.x{color:var(--warn)}
 .qtb{position:absolute;left:0;right:0;top:0;height:28px;display:flex;align-items:center;gap:8px;padding:0 8px;font:11px var(--mono);color:var(--dim);border-bottom:1px solid #141b29}
 .qtb button{margin-left:auto;font:600 11px var(--mono);color:var(--ink);background:#111827;border:1px solid var(--line);border-radius:6px;padding:3px 9px;cursor:pointer}.qtb button:hover{border-color:var(--acc)}
 .qtb button:focus-visible,.qpk button:focus-visible,.qpk input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
@@ -51,6 +52,10 @@
     const up = o.dir > 0, side = up ? '▲ KUP' : '▼ SPRZ.', dec = o.decision, tip = UI.esc(`Sieć decyzyjna · ${VERD.profile().name}: ${dec === 'OBSERWUJ' ? '' : dec + ' '}${o.verdict} · ${up ? 'KUP' : 'SPRZEDAJ'} — ${o.reason || ''}`);
     const pos = posOf(sym), want = up ? 'BUY' : 'SELL', pl = s => s === 'BUY' ? 'KUP' : 'SPRZEDAJ';
     const btn = (cls, txt, t) => `<button class="qb ${cls}" data-sym="${sym}" title="${t}"${busy[sym] ? ' disabled' : ''}>${txt}</button>`;
+    // prośba użytkownika 18.12.2026: jeśli automat (serwer albo aplikacja) już otworzył pozycję w kierunku ALERTU, nic nie podsuwamy;
+    // w przeciwnym razie kliknięcie w napis ALERT otwiera pozycję ręcznie wg zasad strategii (klasa A+/B → ryzyko, SL/TP z sygnału) — to samo co przycisk
+    const autoPos = ((SIM.W && SIM.W.connected && SIM.W.positions) || []).find(p => p.sym === sym && p.side === want && (p.by === 'serwer' || p.by === 'aplikacja'));
+    if (dec === 'ALERT' && autoPos) return [`<span class="${up ? 'u' : 'd'}" title="${tip}"><b>ALERT</b> ${o.verdict}${o.grade ? ' ' + o.grade : ''}</span> <span class="m" title="Pozycję ${pl(want)} ${sym} otworzył automat (${UI.esc(autoPos.by)}).">· otwarte: ${UI.esc(autoPos.by)}</span>`, ''];
     let act = '';
     if (dec === 'ALERT') { // przyciski tylko przy ALERCIE (od 70 pkt); setup B (70–84) otwiera się wyłącznie stąd, automat go pomija (decyzja użytkownika 18.12.2026)
       // przy otwartej pozycji też wolno: ta sama strona = dobranie (osobna pozycja), przeciwna = pytanie w okienku: nowa czy zamknąć część (prośba użytkownika 17.12.2026)
@@ -58,7 +63,7 @@
       else if (pos) act = btn(up ? 'u' : 'd', `＋ ${up ? 'KUP' : 'SPRZEDAJ'}`, UI.esc(`Dobierz ${pl(want)} ${sym}: nowa pozycja obok otwartej, SL/TP wg strategii.`));
       else act = btn(up ? 'u' : 'd', `${up ? '▲ KUP' : '▼ SPRZEDAJ'}`, UI.esc(`Kliknij, aby otworzyć ${pl(want)} ${sym} z SL/TP wg strategii.`));
     }
-    if (dec === 'ALERT') return [`<span class="${up ? 'u' : 'd'}" title="${tip}"><b>ALERT</b> ${o.verdict}${o.grade ? ' ' + o.grade : ''}</span> `, act];
+    if (dec === 'ALERT') return [`<button class="qb qal ${up ? 'u' : 'd'}" data-sym="${sym}" title="${tip} · kliknij, aby otworzyć ${pl(want)} ${sym} ręcznie wg zasad strategii (${o.grade === 'B' ? 'setup B: połowa ryzyka' : o.grade === 'A+' ? 'setup A+: pełne ryzyko' : 'SL/TP z sygnału'})"${busy[sym] ? ' disabled' : ''}><b>ALERT</b> ${o.verdict}${o.grade ? ' ' + o.grade : ''}</button> `, act];
     if (dec === 'OBSERWUJ') return ['', ''];
     if (dec === 'BLOKADA') return [`<span class="w" title="${tip}">blokada</span>`, ''];
     return [`<span class="m" title="${tip}">pomiń ${o.verdict}</span>`, ''];

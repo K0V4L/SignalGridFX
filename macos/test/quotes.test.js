@@ -75,14 +75,23 @@ test('kwotowania: OBSERWUJ bez przycisku, ALERT (B i A+) z przyciskiem i pozwala
   click(); await new Promise(resolve => setImmediate(resolve));
   assert.equal(commands[3][0], 'manual-trade');
 
-  let now = 6000;
+  // 18.12.2026: napis ALERT jest klikalny (ręczne otwarcie wg zasad); gdy automat już otworzył pozycję w tym kierunku — bez przycisków
+  SIM.W.positions = []; panel.frame(6000);
+  assert.match(row._lab.innerHTML, /<button class="qb qal[^"]*"[^>]*>.*ALERT/);
+  SIM.W.positions = [{ sym: asset.sym, side: 'BUY', id: 44, by: 'serwer' }]; panel.frame(7000);
+  assert.match(row._lab.innerHTML, /otwarte: serwer/); assert.doesNotMatch(row._lab.innerHTML, /<button/);
+  assert.equal(row._btn.innerHTML, '');
+  SIM.W.positions = [{ sym: asset.sym, side: 'BUY', id: 45, by: 'aplikacja (ręcznie)' }]; panel.frame(8000);
+  assert.match(row._btn.innerHTML, /＋ KUP/, 'ręczna pozycja nie blokuje dobrania');
+
+  let now = 9000;
   for (const [decision, label] of [['POMIŃ', /pomiń/], ['BLOKADA', /blokada/]]) {
     verdict.decision = decision; panel.frame(now); now += 1000;
     assert.match(row._lab.innerHTML, label);
     assert.equal(row._btn.innerHTML, '');
   }
-  asset.muted = { title: 'makro' }; panel.frame(10000);
+  asset.muted = { title: 'makro' }; panel.frame(13000);
   assert.match(row._lab.innerHTML, /wyciszony/);
-  asset.muted = null; asset.open = false; panel.frame(11000);
+  asset.muted = null; asset.open = false; panel.frame(14000);
   assert.match(row._lab.innerHTML, /zamknięty/);
 });
