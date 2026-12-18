@@ -447,10 +447,15 @@ ipcMain.handle('sg:token:set', (e, t) => { const ok = updater.setToken(t); if (o
 function showUpdate(U) {
   const v = app.getVersion();
   const m = { checking: ['busy', 'Sprawdzam aktualizacje…', 0], current: ['ok', `Masz najnowszą wersję (${v})`, 5000], available: ['info', `Dostępna wersja ${U.latest && U.latest.ver} — menu Aktualizacje`, 15000],
-    downloading: ['busy', `Pobieram wersję ${U.latest && U.latest.ver}…`, 0], ready: ['ok', `Wersja ${U.staged && U.staged.ver} gotowa — zainstaluje się przy ponownym uruchomieniu`, 20000], error: ['err', 'Aktualizacje: ' + U.error, 12000] }[U.state];
+    downloading: ['busy', `Pobieram wersję ${U.latest && U.latest.ver}… ${U.pct ? U.pct + '%' : ''}`.trim(), 0], ready: ['ok', `Wersja ${U.staged && U.staged.ver} gotowa — zainstaluje się przy ponownym uruchomieniu`, 20000], error: ['err', 'Aktualizacje: ' + U.error, 12000] }[U.state];
   if (m) toPage({ type: 'update', k: m[0], text: m[1], ms: m[2] });
 }
-updater.U.onchange = U => { buildMenu(); showUpdate(U); };
+let updRetry = null;
+updater.U.onchange = U => {
+  buildMenu(); showUpdate(U);
+  // po błędzie (np. zerwane pobieranie) kolejna próba za 15 min, a nie dopiero za 6 h
+  if (U.state === 'error' && !updRetry) updRetry = setTimeout(() => { updRetry = null; updater.check({ auto: !!cfg.autoUpdate }); }, 15 * 60e3);
+};
 
 function create() {
   win = new BrowserWindow({ ...cfg.bounds, minWidth: 900, minHeight: 600, title: NAME, backgroundColor: '#07090f',
@@ -499,6 +504,10 @@ app.whenReady().then(() => {
   initServices(); buildMenu(); create();
   app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) create(); });
   const tick = () => updater.check({ auto: !!cfg.autoUpdate });
+  // poprzednia aktualizacja się nie zainstalowała (np. brak uprawnień do folderu) — powiedz o tym zamiast próbować w kółko po cichu
+  const fail = updater.failedInstall();
+  if (fail) setTimeout(() => dialog.showMessageBox({ type: 'warning', message: `Nie udało się zainstalować wersji ${fail.to}`,
+    detail: `Nadal działa wersja ${app.getVersion()}. Spróbuję jeszcze raz. Jeśli to się powtarza: pobierz paczkę ręcznie z GitHub Releases (K0V4L/SignalGridFX) i przeciągnij do folderu Aplikacje.` + (fail.log ? '\n\nDziennik:\n' + fail.log : '') }), 2500);
   if (win) win.webContents.once('did-finish-load', () => setTimeout(tick, 800)); else setTimeout(tick, 1500);
   setInterval(tick, 6 * 3600 * 1000);
   // harmonogram: sprawdzany co 10 s; macOS nie usypia aplikacji (App Nap), żeby przełączenie i handel działały przy schowanym oknie
