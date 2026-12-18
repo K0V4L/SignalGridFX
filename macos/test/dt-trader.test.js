@@ -16,14 +16,14 @@ function stub() {
     clock: { get: () => t, add: ms => { t += ms; } } };
   return B;
 }
-const dtSig = (o = {}) => ({ id: 1, src: 'net', profile: 'dt', verdict: 78, riskMult: 0.5, dt: { grade: 'B', score: 78, setup: 'brk', name: 'wybicie', tp1R: 1.5, mr: false },
+const dtSig = (o = {}) => ({ id: 1, src: 'net', profile: 'dt', verdict: 88, riskMult: 1, dt: { grade: 'A+', score: 88, setup: 'brk', name: 'wybicie', tp1R: 1.5, mr: false },
   sym: 'EUR/USD', side: 'BUY', price: 1.10002, conf: 0.78, sl: 1.09902, tp: 1.10302, atr: 0.0008, live: true, passH4: true, trendH4: true, exp: NOW + 6 * 3600e3, ...o });
 const mk = B => { const T = createTrader({ dir: fs.mkdtempSync(path.join(os.tmpdir(), 'sgfx-dt-')), broker: B, now: () => B.clock.get(), confirm: async () => true }); T.setSettings({ enabled: true }); return T; };
 const bar = (k, o = {}) => ({ t: Math.floor(NOW / M15) * M15 + k * M15, dur: M15, o: 1.1001, h: 1.1004, l: 1.0999, c: 1.1003, e20: 1.0998, e50: 1.0990, rsi: 60, rsiPrev: 58, revBuy: null, revSell: null, ...o });
 
 test('daytrading: B = połowa ryzyka, A+ pełne; bez trailingu ATR; wyjście najpóźniej 16:55 NY (21:55 UTC zimą)', async () => {
   const B = stub(), T = mk(B);
-  assert.ok(Math.abs(T.size(dtSig()).riskAmt - 50) < 1); assert.ok(Math.abs(T.size(dtSig({ riskMult: 1 })).riskAmt - 100) < 1);
+  assert.ok(Math.abs(T.size(dtSig({ riskMult: 0.5 })).riskAmt - 50) < 1); assert.ok(Math.abs(T.size(dtSig({ riskMult: 1 })).riskAmt - 100) < 1);
   const r = await T.onSignal(dtSig({ exp: NOW + 20 * 3600e3 })); assert.ok(r.ok, JSON.stringify(r));
   assert.ok(T._st().dt[7]); assert.strictEqual(T._st().trail[7], undefined); assert.strictEqual(T._st().dt[7].tp1, 1.10152);
   assert.strictEqual(T._st().expiry[7], Date.UTC(2026, 11, 16, 21, 55)); assert.strictEqual(T._st().nyCut[7], true);

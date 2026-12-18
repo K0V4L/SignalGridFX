@@ -2,7 +2,7 @@
 const test = require('node:test'), assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
 
-test('kwotowania ukrywają OBSERWUJ, pokazują ALERT i pozwalają dobierać przy otwartej pozycji', async () => {
+test('kwotowania: OBSERWUJ bez przycisku, ALERT (B i A+) z przyciskiem i pozwalają dobierać przy otwartej pozycji', async () => {
   const elements = [];
   function element(tag) {
     const el = { tag, children: [], style: {}, dataset: {}, classList: { add() {}, remove() {} },
@@ -38,6 +38,10 @@ test('kwotowania ukrywają OBSERWUJ, pokazują ALERT i pozwalają dobierać przy
   const button = { disabled: false };
   const click = () => row.click({ target: { closest: () => button }, stopPropagation() {} });
   assert.equal(row._lab.innerHTML, '');
+  assert.equal(row._btn.innerHTML, '', 'OBSERWUJ: bez przycisku (18.12.2026: przyciski tylko przy ALERCIE)');
+  verdict.decision = 'ALERT'; verdict.grade = 'B'; verdict.verdict = 75; // setup B: tylko ręcznie
+  panel.frame(500);
+  assert.match(row._lab.innerHTML, /ALERT.*75 B/);
   assert.match(row._btn.innerHTML, /KUP/);
   click(); await new Promise(resolve => setImmediate(resolve));
   assert.equal(commands[0][0], 'manual-trade');
@@ -56,7 +60,7 @@ test('kwotowania ukrywają OBSERWUJ, pokazują ALERT i pozwalają dobierać przy
   verdict.decision = 'ALERT'; verdict.grade = 'A+';
   SIM.W.positions = [{ sym: asset.sym, side: 'BUY' }];
   panel.frame(3000);
-  assert.match(row._lab.innerHTML, /ALERT.*55 A\+/);
+  assert.match(row._lab.innerHTML, /ALERT.*75 A\+/);
   assert.match(row._btn.innerHTML, /＋ KUP/);
   SIM.W.positions = [];
   panel.frame(4000);

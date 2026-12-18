@@ -20,7 +20,7 @@
 // Nowy SL jest wysyłany do brokera (ProtoOAAmendPositionSLTPReq, z niezmienionym TP) najwyżej co 5 s na pozycję i tylko w stronę zysku.
 // Dotyczy wyłącznie pozycji otwartych przez aplikację (etykieta SGFX). Wyłączenie trailingu zostawia SL u brokera tam, gdzie już jest.
 // Price Action z sieci decyzyjnej (prośba użytkownika 16.12.2026, sig.pa):
-//   - wielkość: setup A+ (≥ 85 pkt) pełne ryzyko riskPct, setup B (70–84) połowa (sig.riskMult),
+//   - wielkość: setup A+ (≥ 85 pkt) pełne ryzyko riskPct, setup B (70–84) połowa (sig.riskMult) — B tylko ręcznie (automat pomija, 18.12.2026),
 //   - wyjście wg priorytetu: 1) SL u brokera (unieważnienie formacji) — zawsze 100%; 2) TP1 = najbliższa przeciwna strefa H4:
 //     zamknięcie 50% pozycji i stop na wejście, reszta do TP u brokera (kolejny poziom H4); 3) przed TP1 silna formacja przeciwna
 //     (objęcie albo Fakey) na zamkniętej świecy H1 → zamknięcie całości; 4) po TP1 trailing po strukturze: stop pod kolejny dołek H1 (KUP)
@@ -189,6 +189,8 @@ function createTrader({ dir, broker, origin = '', confirm = async () => false, n
     if (SCHED.isIntraday(sig)) { const cut = SCHED.scalpCutoff(now()); if (!sig.exp || cut < sig.exp) sig = { ...sig, exp: cut, nyCut: true }; }
     if (sig.exp && sig.exp <= now() + 60e3) return skip('za mało czasu do wyjścia po czasie');
     if (!manual && s.useH4 && !sig.passH4) return skip(sig.trendH4 == null ? 'brak danych trendu H4' : 'kierunek przeciw trendowi H4');
+    // decyzja użytkownika 18.12.2026: setup B (70–84 pkt, połowa ryzyka) automat NIE otwiera — tylko ręcznie (KUP/SPRZEDAJ w kolumnie Stan Kwotowań); automat otwiera wyłącznie A+ (≥ 85)
+    if (!manual && sig.riskMult > 0 && sig.riskMult < 1) return skip(`setup ${(sig.pa && sig.pa.grade) || (sig.dt && sig.dt.grade) || sig.grade || 'B'} (70–84 pkt): tylko ręcznie — przycisk KUP/SPRZEDAJ w Kwotowaniach`);
     if (!manual && sig.conf < s.minConf) return skip(`pewność ${Math.round(sig.conf * 100)}% < ${Math.round(s.minConf * 100)}%`);
     if (a.isLive && !gates().liveUnlocked) return skip('konto live jeszcze zablokowane');
     if (s.exec === 'auto' && !gates().autoUnlocked) { s.exec = 'confirm'; changed(); }

@@ -16,14 +16,14 @@ function stub() {
     clock: { get: () => t, add: ms => { t += ms; } } };
   return B;
 }
-const sxSig = (o = {}) => ({ id: 1, src: 'net', profile: 'sx', sx: true, grade: 'B', verdict: 75, riskMult: 0.5, sym: 'EUR/USD', side: 'BUY', price: 1.10002, conf: 0.75,
+const sxSig = (o = {}) => ({ id: 1, src: 'net', profile: 'sx', sx: true, grade: 'A+', verdict: 88, riskMult: 1, sym: 'EUR/USD', side: 'BUY', price: 1.10002, conf: 0.75,
   sl: 1.09952, tp: 1.10092, atr: 0.0005, live: true, passH4: true, trendH4: true, exp: NOW + 60 * 60e3, ...o });
 const mk = B => { const T = createTrader({ dir: fs.mkdtempSync(path.join(os.tmpdir(), 'sgfx-sx-')), broker: B, now: () => B.clock.get(), confirm: async () => true }); T.setSettings({ enabled: true }); return T; };
 const bar = (k, o = {}) => ({ t: Math.floor(NOW / M5) * M5 + k * M5, o: 1.1001, h: 1.1003, l: 1.0999, c: 1.1002, e21: 1.0998, vwap: 1.0995, atr: 0.0005, wickBuy: false, wickSell: false, stBuy: false, stSell: false, ...o });
 
 test('scalping: 70–84 pkt = połowa ryzyka, bez trailingu ATR', async () => {
   const B = stub(), T = mk(B);
-  assert.ok(Math.abs(T.size(sxSig()).riskAmt - 50) < 1); assert.ok(Math.abs(T.size(sxSig({ riskMult: 1 })).riskAmt - 100) < 1);
+  assert.ok(Math.abs(T.size(sxSig({ riskMult: 0.5 })).riskAmt - 50) < 1); assert.ok(Math.abs(T.size(sxSig({ riskMult: 1 })).riskAmt - 100) < 1);
   const r = await T.onSignal(sxSig()); assert.ok(r.ok, JSON.stringify(r)); assert.ok(T._st().sx[7]); assert.strictEqual(T._st().trail[7], undefined);
 });
 
