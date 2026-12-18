@@ -45,6 +45,8 @@ const LABEL = 'SGFX';
 // Zlecenia ręczne przy WYŁĄCZONYM handlu aplikacji (prośba użytkownika 17.12.2026, gdy handluje serwer VPS): osobna etykieta,
 // więc ani handel aplikacji, ani serwer (server/) nie liczą ich do limitów, nie zamieniają i nie prowadzą trailingiem — chronią je SL i TP u brokera.
 const LABEL_M = 'SGFX-M';
+// pozycja otwarta ręcznie z aplikacji: etykieta SGFX-M (handel wyłączony) albo SGFX z komentarzem „SGFX R …” / „SGFX VPS R …” (handel włączony)
+const isManualPos = (label, comment) => label === LABEL_M || (label === LABEL && /^SGFX( VPS)? R( |$)/.test(comment || ''));
 const LIVE_LEV = 500;
 const DEF = { v: 5, source: 'net', enabled: false, exec: 'confirm', riskPct: 1, dailyLossPct: 5, maxOpen: 5, maxLeverage: 500, useH4: true, minConf: 0.6, confirmSec: 30, maxSlipPips: 3, accountId: null, trailOn: TRAIL.DEF.on, trailBeR: TRAIL.DEF.beR, trailAtr: TRAIL.DEF.atrK, manualNoConfirm: false };
 const CAP = { riskPct: [0.05, 2], dailyLossPct: [0.5, 10], maxOpen: [1, 5], maxLeverage: [1, 500], minConf: [0, 0.99], confirmSec: [5, 120], maxSlipPips: [0.2, 20], trailBeR: TRAIL.CAP.beR, trailAtr: TRAIL.CAP.atrK };
@@ -118,7 +120,11 @@ function createTrader({ dir, broker, origin = '', confirm = async () => false, n
   const toAcc = (amount, ccy) => FX.convert(amount, ccy, broker.ccy, broker.mids());
   function upnl(p) { const q = broker.quotes[p.sym]; if (!q || !(q.bid > 0)) return 0; const px = p.side === 'BUY' ? q.bid : q.ask, v = (px - p.price) * (p.side === 'BUY' ? 1 : -1) * p.units; return toAcc(v, quoteCcy(p.sym)) || 0; }
   const appPositions = () => (broker.positions || []).filter(p => p.label === LABEL && p.sym);
-  function dayPnl() { rollDay(); const u = appPositions().reduce((s, p) => s + upnl(p), 0); return { realized: st.day.realized, upnl: u, pnl: st.day.realized + u }; }
+  // pula automatu (prośba użytkownika 18.12.2026): pozycje otwarte ręcznie (KUP/SPRZEDAJ, panel Handel; komentarz „SGFX R …” albo etykieta SGFX-M)
+  // nie liczą się do limitu pozycji, blokady „para ma już otwartą pozycję”, zamiany przy pełnym limicie ani dziennego limitu straty
+  const autoPositions = () => appPositions().filter(p => !isManualPos(p.label, p.comment));
+  const manualPositions = () => (broker.positions || []).filter(p => p.sym && isManualPos(p.label, p.comment));
+  function dayPnl() { rollDay(); const u = autoPositions().reduce((s, p) => s + upnl(p), 0); return { realized: st.day.realized, upnl: u, pnl: st.day.realized + u }; }
   function checkDailyLoss() {
     const d = dayPnl(), lim = (st.day.startBalance || broker.balance || 0) * st.settings.dailyLossPct / 100;
     if (!st.day.halted && lim > 0 && d.pnl <= -lim) { st.day.halted = true; hist('blokada', `Dzienna strata ${d.pnl.toFixed(2)} ${broker.ccy} przekroczyła limit ${st.settings.dailyLossPct}% (${lim.toFixed(2)}). Nowe zlecenia wstrzymane do północy. Otwarte pozycje mają SL/TP u brokera.`); notify('Handel: blokada do północy', 'Przekroczono dzienny limit straty.'); }
@@ -202,11 +208,11 @@ function createTrader({ dir, broker, origin = '', confirm = async () => false, n
         const event = MARKET.mutedBy(sig.sym, now(), calendar(), STRAT.DT.calMin, FX.CFG.muteAfterMin);
         if (event) return skip('wyciszony: ' + event.title);
       }
-      const open = appPositions();
+      const open = autoPositions(), mine = manualPositions();
       if (!manual && open.some(p => p.sym === sig.sym)) return skip('para ma już otwartą pozycję'); // ręcznie wolno dobierać (prośba użytkownika 17.12.2026)
       let rot = null;
-      if (manual && open.length >= s.maxOpen) return skip(`otwartych pozycji ${open.length}/${s.maxOpen} — zamknij którąś ręcznie`);
-      if (open.length >= s.maxOpen) {
+      if (manual && mine.length >= s.maxOpen) return skip(`ręcznych pozycji ${mine.length}/${s.maxOpen} — zamknij którąś`);
+      if (!manual && open.length >= s.maxOpen) {
         if (open.length > s.maxOpen) return skip(`otwartych pozycji ${open.length}/${s.maxOpen}`);
         const r = pickRotation(sig, open); if (!r.pick) return skip(`otwartych pozycji ${open.length}/${s.maxOpen}; ${r.why}`);
         rot = r;
@@ -233,11 +239,11 @@ function createTrader({ dir, broker, origin = '', confirm = async () => false, n
           hist('zamiana', `Limit ${s.maxOpen} pozycji: zamykam ${rotTxt} ${sig.sym}.`, { sym: v.sym }); }
         catch (e) { hist('błąd', `Nie udało się zamknąć ${v.sym} przed zamianą: ${e.message}. Nowej pozycji nie otwieram.`, { sym: v.sym }); return { error: e.message }; }
         await broker.reconcile().catch(() => {});
-        if (appPositions().length >= s.maxOpen) return skip('po zamknięciu nadal pełny limit pozycji');
+        if (autoPositions().length >= s.maxOpen) return skip('po zamknięciu nadal pełny limit pozycji');
       }
       const slDist = Math.abs(sig.price - sig.sl), tpDist = Math.abs(sig.tp - sig.price);
       let pos, dtInitialized = false;
-      const tag = origin ? `SGFX ${origin}` : 'SGFX', comment = L ? `${tag} DT ${now()} ${sig.id}` : `${tag} ${sig.id}`; // origin 'VPS' = serwer (server/core.js), podpis „serwer” w kolumnie „kto”
+      const tag = (origin ? `SGFX ${origin}` : 'SGFX') + (manual ? ' R' : ''), comment = L ? `${tag} DT ${now()} ${sig.id}` : `${tag} ${sig.id}`; // origin 'VPS' = serwer (server/core.js), podpis „serwer” w kolumnie „kto”
       if (L) {
         const event = MARKET.mutedBy(sig.sym, now(), calendar(), STRAT.DT.calMin, FX.CFG.muteAfterMin);
         if (event) return skip('wyciszony przed wysłaniem zlecenia: ' + event.title);
@@ -310,7 +316,7 @@ function createTrader({ dir, broker, origin = '', confirm = async () => false, n
     busy = true;
     try {
       await broker.reconcile().catch(() => {});
-      const mine = (broker.positions || []).filter(p => p.label === LABEL_M && p.sym);
+      const mine = manualPositions();
       if (mine.length >= s.maxOpen) return skip(`ręcznych pozycji ${mine.length}/${s.maxOpen} — zamknij którąś`);
       const drift = () => { const q = broker.quotes[sig.sym], S = broker.symbols[sig.sym]; if (!q || !S) return Infinity; return Math.abs((sig.side === 'BUY' ? q.ask : q.bid) - sig.price) / S.pip; };
       if (drift() > s.maxSlipPips) return skip(`cena uciekła o ${drift().toFixed(1)} pips`);
@@ -346,11 +352,11 @@ function createTrader({ dir, broker, origin = '', confirm = async () => false, n
     const pos = p.position, deal = p.deal;
     const fresh = () => Promise.all([broker.reconcile(), broker.refreshTrader && broker.refreshTrader()]).then(changed).catch(() => {});
     if (!pos || !pos.tradeData || !(pos.tradeData.label === LABEL || (pos.tradeData.label === LABEL_M && !origin))) return void fresh(); // pozycja otwarta poza aplikacją: tylko odśwież portfel
-    const cpd = deal && deal.closePositionDetail;
+    const cpd = deal && deal.closePositionDetail, hand = isManualPos(pos.tradeData.label, pos.tradeData.comment);
     if (cpd) {
       const md = Number(cpd.moneyDigits || broker.moneyDigits || 2), v = (Number(cpd.grossProfit || 0) + Number(cpd.swap || 0) + Number(cpd.commission || 0)) / 10 ** md;
-      rollDay(); st.day.realized += v;
-      const a = acct(); if (a && !a.isLive && Number(pos.positionStatus) === 2) st.counters.demoClosed++;
+      rollDay(); if (!hand) st.day.realized += v; // wynik pozycji ręcznej nie wchodzi do dziennego limitu straty automatu
+      const a = acct(); if (!hand && a && !a.isLive && Number(pos.positionStatus) === 2) st.counters.demoClosed++;
       const sym = broker.bySymId[Number(pos.tradeData.symbolId)] || '?';
       // zapis zamkniętej transakcji aplikacji (taśma transakcji i wynik od początku w Portfelu), osobno dla każdego konta
       const S = broker.symbols && broker.symbols[sym], side = Number(pos.tradeData.tradeSide) === 2 ? 'SELL' : 'BUY', entry = Number(cpd.entryPrice || pos.price) || null, exit = Number(deal.executionPrice) || null;
@@ -358,7 +364,7 @@ function createTrader({ dir, broker, origin = '', confirm = async () => false, n
         pips: S && S.pip && entry && exit ? +((exit - entry) * (side === 'BUY' ? 1 : -1) / S.pip).toFixed(1) : null, pnl: +v.toFixed(2), openT: Number(pos.tradeData.openTimestamp) || null });
       if (st.closed.length > 500) st.closed.length = 500;
       hist('zamknięta', `${sym}: ${v >= 0 ? '+' : ''}${v.toFixed(2)} ${broker.ccy || ''} (z prowizją i swapem)`, { sym, pnl: v });
-      checkDailyLoss();
+      if (!hand) checkDailyLoss();
     }
     fresh();
   }
@@ -606,7 +612,7 @@ function createTrader({ dir, broker, origin = '', confirm = async () => false, n
       day: { ...d, limit: (st.day.startBalance || broker.balance || 0) * st.settings.dailyLossPct / 100, halted: st.day.halted }, history: st.history.slice(0, 120), connected: broker.connected() };
   }
   // kolumna „kto”: kto otworzył pozycję (etykieta i komentarz zlecenia)
-  const byOf = (label, comment) => label === LABEL_M ? 'aplikacja (ręcznie)' : label !== LABEL ? 'ręcznie' : / VPS( |$)/.test(comment || '') ? 'serwer' : 'aplikacja';
+  const byOf = (label, comment) => isManualPos(label, comment) ? 'aplikacja (ręcznie)' : label !== LABEL ? 'ręcznie' : / VPS( |$)/.test(comment || '') ? 'serwer' : 'aplikacja';
   // Portfel: stan całego konta (także pozycje otwarte ręcznie). Kapitał = saldo + wynik otwartych pozycji (z prowizją i swapem).
   function wallet() {
     const a = acct(), ccy = broker.ccy || '';
@@ -637,4 +643,4 @@ function createTrader({ dir, broker, origin = '', confirm = async () => false, n
   return { onSignal, noAsk: () => noAsk(acct()), setSettings, kill, poll, expire, status, wallet, size, trailCfg, trailTick, paTick, paManage, sxManage, dtManage, dtTick, amendManual, trailActive, _st: () => st, LABEL, GATE };
 }
 
-module.exports = { createTrader, DEF, CAP, GATE, LABEL, LABEL_M, ROT, SOURCES, LIVE_LEV };
+module.exports = { createTrader, DEF, CAP, GATE, LABEL, LABEL_M, isManualPos, ROT, SOURCES, LIVE_LEV };

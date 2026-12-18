@@ -17,7 +17,7 @@ function stubBroker(o = {}) {
     connected: () => true, mids() { const m = {}; for (const s in B.quotes) m[s] = (B.quotes[s].bid + B.quotes[s].ask) / 2; return m; },
     reconcile: async () => B.positions,
     placeMarket: async x => { B.orders.push(x); if (o.reject) throw new Error('Brak środków'); const price = B.quotes[x.sym][x.side === 'BUY' ? 'ask' : 'bid'], d = x.side === 'BUY' ? 1 : -1;
-      const p = { id: 500 + B.orders.length, sym: x.sym, side: x.side, units: x.units, price, sl: o.noSLTP ? null : price - d * x.slDist, tp: o.noSLTP ? null : price + d * x.tpDist, label: x.label }; B.positions.push(p); return p; },
+      const p = { id: 500 + B.orders.length, sym: x.sym, side: x.side, units: x.units, price, sl: o.noSLTP ? null : price - d * x.slDist, tp: o.noSLTP ? null : price + d * x.tpDist, label: x.label, comment: x.comment }; B.positions.push(p); return p; },
     amendSLTP: async (id, sl, tp) => { if (o.failAmend) throw new Error('Złe poziomy'); B.amends.push([id, sl, tp]); },
     closePosition: async (id, units) => { B.closes.push([id, units]); B.positions = B.positions.filter(p => p.id !== id); }
   };
@@ -280,4 +280,22 @@ test('między sesjami (po NY, przed Tokio) automat nie otwiera; ręczne zlecenie
   const B = stubBroker(), T = mk(B, { now: () => gap }); T.setSettings({ enabled: true, exec: 'auto' });
   const r = await T.onSignal(sig()); assert.ok(r.skip && r.skip.startsWith('między sesjami'), r.skip); assert.strictEqual(B.orders.length, 0);
   assert.ok((await T.onSignal(sig({ src: 'manual' }))).ok, 'ręcznie dozwolone');
+});
+
+test('pozycje ręczne (KUP/SPRZEDAJ, panel Handel) nie liczą się do puli automatu: limit, para, zamiana, dzienna strata', async () => {
+  const B = stubBroker(), T = mk(B); T.setSettings({ enabled: true, exec: 'auto', maxOpen: 1 });
+  const m = await T.onSignal(sig({ id: 7, src: 'manual', via: 'ticket' }));
+  assert.ok(m.ok, JSON.stringify(m)); assert.match(B.orders[0].comment, /^SGFX R /); assert.strictEqual(B.orders[0].label, 'SGFX');
+  // automat: ta sama para i limit 1 pozycji — ręczna nie blokuje i nie jest zamykana przy zamianie
+  const a = await T.onSignal(sig({ id: 8 }));
+  assert.ok(a.ok, JSON.stringify(a)); assert.strictEqual(a.rotated, null); assert.strictEqual(B.closes.length, 0); assert.strictEqual(B.positions.length, 2);
+  // kolejny sygnał automatu przy pełnym limicie: zamiana dotyczy tylko pozycji automatu, ręczna zostaje
+  const auto1 = a.pos.id, r9 = await T.onSignal(sig({ id: 9, sym: 'GBP/USD', price: 1.25002, sl: 1.24852, tp: 1.25452, verdict: 99 }));
+  assert.strictEqual(r9.rotated, auto1, JSON.stringify(r9)); assert.ok(B.positions.some(p => /^SGFX R /.test(p.comment)), 'ręczna nietknięta');
+  // strata pozycji ręcznej nie wchodzi do dziennego limitu
+  const mp = B.positions.find(p => /^SGFX R /.test(p.comment));
+  B.positions = B.positions.filter(p => p.id !== mp.id);
+  B.emit('execution', { position: { positionId: mp.id, positionStatus: 2, tradeData: { symbolId: 1, label: 'SGFX', comment: mp.comment } }, deal: { closePositionDetail: { grossProfit: -90000, swap: 0, commission: 0, moneyDigits: 2 } } });
+  assert.strictEqual(T.status().day.realized, 0); assert.strictEqual(T.status().day.halted, false);
+  assert.strictEqual(T.wallet().positions.find(p => p.id === mp.id), undefined);
 });
