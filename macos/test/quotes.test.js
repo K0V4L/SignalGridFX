@@ -5,7 +5,7 @@ const fs = require('node:fs'), path = require('node:path'), vm = require('node:v
 test('kwotowania ukrywają OBSERWUJ, pokazują ALERT i pozwalają dobierać przy otwartej pozycji', async () => {
   const elements = [];
   function element(tag) {
-    const el = { tag, children: [], style: {}, classList: { add() {}, remove() {} },
+    const el = { tag, children: [], style: {}, dataset: {}, classList: { add() {}, remove() {} },
       appendChild(child) { this.children.push(child); return child; },
       addEventListener(name, fn) { this[name] = fn; },
       setAttribute() {}, insertBefore() {},
@@ -13,6 +13,7 @@ test('kwotowania ukrywają OBSERWUJ, pokazują ALERT i pozwalają dobierać przy
         if (selector === 'tbody') return this.tbody ||= element('tbody');
         if (selector === 'table') return this.table ||= element('table');
         if (selector === 'button') return this.button ||= element('button');
+        if (selector === 'thead th') return this.th ||= element('th');
         return null;
       },
       querySelectorAll() { return []; } };
