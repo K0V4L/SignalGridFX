@@ -129,6 +129,11 @@ test('portfel: saldo, kapitał z wynikiem otwartych pozycji (z prowizją i swape
   assert.ok(Math.abs(w.positions[0].pnl - 8.84) < 1e-9); assert.strictEqual(w.positions[0].app, true);
   assert.strictEqual(w.positions[1].pnl, null); assert.strictEqual(w.positions[1].app, false); assert.strictEqual(w.missing, 1);
   assert.ok(Math.abs(w.equity - 10008.84) < 1e-9); assert.strictEqual(w.margin, 320); assert.ok(Math.abs(w.free - 9688.84) < 1e-9);
+  // wynik dziś i „Otwarte” liczą wszystkie otwarte pozycje konta, także ręczne (bez kursu: 0)
+  B.positions.push({ id: 3, sym: 'EUR/USD', symbolId: 1, side: 'SELL', units: 1000, price: 1.101, sl: null, tp: null, label: 'SGFX-M', usedMargin: 22, swap: 0, commission: -0.07 });
+  const w2 = T.wallet();
+  assert.strictEqual(w2.stats.today.open, 3, 'aplikacja + ręczne spoza aplikacji + ręczne z aplikacji');
+  assert.strictEqual(w2.stats.today.upnl, +w2.open.toFixed(2)); assert.strictEqual(w2.stats.today.pnl, w2.stats.today.upnl, 'bez zamkniętych dziś');
   B.connected = () => false; assert.deepStrictEqual(T.wallet(), { connected: false });
 });
 

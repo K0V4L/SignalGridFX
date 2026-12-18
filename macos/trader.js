@@ -621,13 +621,15 @@ function createTrader({ dir, broker, origin = '', confirm = async () => false, n
     const open = positions.reduce((s, p) => s + (p.pnl || 0), 0), margin = positions.reduce((s, p) => s + p.usedMargin, 0);
     const balance = broker.balance != null ? broker.balance : null, equity = balance == null ? null : balance + open;
     rollDay(); const d = dayPnl();
-    // wynik transakcji aplikacji na tym koncie: dziś (zamknięte + otwarte) i od początku zapisu (tylko zamknięte)
+    // wynik na tym koncie: dziś (zamknięte transakcje aplikacji + wszystkie otwarte pozycje) i od początku zapisu (tylko zamknięte)
     // zamknięte: historia transakcji konta z cTradera (broker.refreshClosed — także pozycje serwera VPS i zamknięte, gdy aplikacja nie działała),
     // a gdy jej jeszcze nie ma — zapis z tej aplikacji (st.closed). Wynik „aplikacji” = pozycje z etykietą SGFX (aplikacja i serwer) i SGFX-M (ręczne z aplikacji).
     const H = Array.isArray(broker.closedHist) ? broker.closedHist.filter(c => c.acc === a.id).map(c => ({ ...c, by: byOf(c.label, c.comment), app: c.label === LABEL || c.label === LABEL_M })) : null;
     const mine = H ? H.filter(c => c.app) : st.closed.filter(c => c.acc === a.id), today = localDate(now()), T = mine.filter(c => localDate(c.t) === today);
     const sum = L => ({ n: L.length, wins: L.filter(c => c.pnl > 0).length, pnl: +L.reduce((x, c) => x + (c.pnl || 0), 0).toFixed(2) });
-    const stats = { today: { ...sum(T), open: appPositions().length, upnl: +d.upnl.toFixed(2), pnl: +d.pnl.toFixed(2) }, all: { ...sum(mine), since: mine.length ? mine[mine.length - 1].t : null } };
+    // otwarte: wszystkie pozycje konta, także ręczne (prośba użytkownika 18.12.2026), z prowizją i swapem — tak samo jak „Wynik otwartych” i Taśma
+    const closedToday = sum(T).pnl;
+    const stats = { today: { ...sum(T), open: positions.length, upnl: +open.toFixed(2), pnl: +(closedToday + open).toFixed(2) }, all: { ...sum(mine), since: mine.length ? mine[mine.length - 1].t : null } };
     return { connected: true, stats, closed: (H || mine).slice(0, 60), account: { id: a.id, login: a.login, isLive: !!a.isLive, broker: a.broker || '' }, ccy, balance, equity, open, margin,
       free: equity == null ? null : equity - margin, level: margin > 0 && equity != null ? equity / margin * 100 : null, leverage: broker.leverage || null,
       positions, missing, day: { pnl: d.pnl, limit: (st.day.startBalance || balance || 0) * st.settings.dailyLossPct / 100, halted: st.day.halted }, t: now() };
