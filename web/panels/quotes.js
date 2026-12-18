@@ -7,7 +7,7 @@
    Przycisk KUP / SPRZEDAJ (ALERT i OBSERWUJ, prośba użytkownika 16.12.2026): otwiera pozycję z SL/TP wg profilu aktywnej strategii
    (VERD.manual → fx.cmd('manual-trade'); okienko potwierdzenia, chyba że włączono „bez potwierdzenia” na demo). Przy pozycji w tę samą
    stronę „＋” dobiera nową; przy przeciwnej proces główny pyta: otworzyć nową czy zamknąć część (50% / całość) otwartej (17.12.2026).
-   Kliknięcie wiersza wybiera parę dla wykresu i panelu oceny.
+   Kliknięcie wiersza wybiera parę dla wykresu i panelu oceny. Przeciągnięcie wiersza w górę / w dół zmienia kolejność par (zapamiętana, 18.12.2026).
    ＋ instrumenty (prośba użytkownika 16.12.2026): wybór instrumentów dodatkowych (inne pary walutowe, ropa WTI/Brent, gaz, srebro, indeksy)
    z katalogu FX.EXTRA. Działają tylko w strategiach Swing H4, Scalping M1, Price Action i Daytrading; w pozostałych wiersz pokazuje „tylko Swing / M1 / PA / DT”.
    Zapis: w aplikacji fx.cmd('set-extras') → proces główny łączy się ponownie z cTraderem i przeładowuje stronę; poza aplikacją localStorage. */
@@ -19,7 +19,7 @@
 .qt th{position:sticky;top:0;background:#0c1019;color:var(--dim);font-weight:400;text-align:right;padding:6px 8px;font-size:10.5px;z-index:1}
 .qt th:first-child,.qt td:first-child{text-align:left}
 .qt td{padding:6px 8px;border-top:1px solid #141b29;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
-.qt tr{cursor:pointer}.qt tr:hover td{background:#ffffff06}.qt tr.f td{background:#8f7bff14}
+.qt tr{cursor:pointer}.qt tr.drag td{background:#8f7bff22}.qt tr.drag{opacity:.85}.qt tbody.dg tr{cursor:grabbing}.qt tbody{user-select:none}.qt tr:hover td{background:#ffffff06}.qt tr.f td{background:#8f7bff14}
 .qt .sym{font-weight:700;display:flex;gap:6px;align-items:center}.qt .sym i{width:7px;height:7px;border-radius:50%}
 .qt .bar{display:inline-block;width:58px;height:8px;border-radius:4px;background:#141b29;position:relative;vertical-align:middle}
 .qt .bar b{position:absolute;top:0;bottom:0;border-radius:4px}.qt .bar s{position:absolute;left:50%;top:-2px;bottom:-2px;width:1px;background:#3a4660}
@@ -185,13 +185,51 @@
       });
     });
   }
+  // ===== kolejność par (prośba użytkownika 18.12.2026) =====
+  // przeciągnij wiersz w górę / w dół (od ~5 px ruchu; zwykłe kliknięcie dalej wybiera parę). Przy krawędzi listy panel sam się przewija.
+  // Kolejność zapamiętana w localStorage; nowe instrumenty trafiają na koniec. Dwuklik nagłówka „para” = kolejność domyślna.
+  const ORDER_KEY = 'sgfx-kwotowania-kolejnosc';
+  function sortRows(tb) {
+    let ord = []; try { ord = JSON.parse(localStorage.getItem(ORDER_KEY) || '[]'); } catch (e) {}
+    if (!Array.isArray(ord)) ord = [];
+    const syms = SIM.assets.map(a => a.sym), pos = s => { const i = ord.indexOf(s); return i < 0 ? ord.length + syms.indexOf(s) : i; };
+    syms.slice().sort((x, y) => pos(x) - pos(y)).forEach(s => tb.appendChild(rows[s]));
+  }
+  function saveOrder(tb) { try { localStorage.setItem(ORDER_KEY, JSON.stringify([...tb.children].map(r => r.dataset.sym))); } catch (e) {} }
+  let dragged = false;
+  function draggable(tb) {
+    tb.addEventListener('pointerdown', e => {
+      if (e.button !== 0 || e.target.closest('.qb')) return;
+      const r = e.target.closest('tr'); if (!r || r.parentElement !== tb) return;
+      const y0 = e.clientY; let on = false, raf = 0, lastY = y0;
+      const place = () => {
+        for (const o of tb.children) { if (o === r) continue; const b = o.getBoundingClientRect();
+          if (lastY < b.top + b.height / 2) { if (o.previousElementSibling !== r) tb.insertBefore(r, o); return; } }
+        if (tb.lastElementChild !== r) tb.appendChild(r);
+      };
+      const scroll = () => { // przewijanie przy krawędzi panelu podczas przeciągania
+        const b = root.getBoundingClientRect(), top = b.top + 28, m = 26;
+        const v = lastY < top + m ? -Math.ceil((top + m - lastY) / 3) : lastY > b.bottom - m ? Math.ceil((lastY - b.bottom + m) / 3) : 0;
+        if (v) { root.scrollTop += v; place(); } raf = requestAnimationFrame(scroll);
+      };
+      const mv = ev => { lastY = ev.clientY;
+        if (!on) { if (Math.abs(lastY - y0) < 5) return; on = true; r.classList.add('drag'); tb.classList.add('dg'); try { tb.setPointerCapture(e.pointerId); } catch (err) {} raf = requestAnimationFrame(scroll); }
+        ev.preventDefault(); place(); };
+      const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
+        if (!on) return; cancelAnimationFrame(raf); r.classList.remove('drag'); tb.classList.remove('dg'); saveOrder(tb);
+        dragged = true; setTimeout(() => dragged = false, 0); };
+      addEventListener('pointermove', mv); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+    });
+  }
   Panels.register('quotes', {
     init(body) {
       picker(body);
       root = document.createElement('div'); root.className = 'qt wt';
       root.innerHTML = '<table><thead><tr><th>para</th><th>bid</th><th>ask</th><th title="spread w pipsach">spread</th><th title="zmiana od otwarcia dnia, w pipsach">dzień</th><th>ocena</th><th title="trend H4: EMA20 vs EMA50">H4</th><th title="werdykt sieci decyzyjnej aktywnej strategii: decyzja, kierunek, werdykt 0–100">stan (sieć)</th></tr></thead><tbody></tbody></table>';
       const tb = root.querySelector('tbody'); resizable(root.querySelector('table'));
-      for (const a of SIM.assets) { const r = document.createElement('tr'); r.addEventListener('click', e => { const b = e.target.closest('.qb'); if (b) { e.stopPropagation(); if (!b.disabled) act(a.sym); return; } UI.setFocus(a.sym); }); r.addEventListener('contextmenu', e => rowMenu(e, a)); tb.appendChild(r); rows[a.sym] = r; }
+      for (const a of SIM.assets) { const r = document.createElement('tr'); r.dataset.sym = a.sym; r.title = 'przeciągnij w górę / w dół, aby zmienić kolejność'; r.addEventListener('click', e => { if (dragged) return; const b = e.target.closest('.qb'); if (b) { e.stopPropagation(); if (!b.disabled) act(a.sym); return; } UI.setFocus(a.sym); }); r.addEventListener('contextmenu', e => rowMenu(e, a)); tb.appendChild(r); rows[a.sym] = r; }
+      sortRows(tb); draggable(tb);
+      const th0 = root.querySelector('thead th'); th0.title = 'dwuklik = domyślna kolejność par'; th0.addEventListener('dblclick', e => { if (e.target.closest('.rz')) return; try { localStorage.removeItem(ORDER_KEY); } catch (err) {} sortRows(tb); });
       body.appendChild(root); render(); UI.onFocus(render);
     },
     frame(now) { if (now - last > 400) { last = now; render(); } }
